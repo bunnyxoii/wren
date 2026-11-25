@@ -1,0 +1,368 @@
+# Wren V3 pc (Bunny's copy)
+
+## How to use Wren
+
+Wren is **command line**: you type a command, it prints the answer back.
+There is no voice yet and no chat window — just typing, one command at
+a time. (If you want voice one day, tell Noor — that is a build, not a
+setting.)
+
+**Where to type it:** open a terminal in the Wren folder.
+- Windows: open the folder in File Explorer, click the address bar at the
+  top, type `cmd`, press Enter.
+- Linux / Mac: open a terminal and `cd` to the folder.
+
+**The commands.** On Windows start each line with `run-wren.bat`; on
+Linux/Mac start with `./run-wren.sh`. The words in quotes are yours to
+change.
+
+| What you want | Type this |
+|---|---|
+| Ask Wren something (the main one) | `run-wren.bat talk "help me design a waterproof housing"` |
+| See what is on or off | `run-wren.bat status` |
+| See which brains are loaded | `run-wren.bat brain status` |
+| Make the brain say something | `run-wren.bat brain generate --task chat --text "hello"` |
+| Search what Wren remembers | `run-wren.bat memory search --text bridge` |
+| List what Wren remembers | `run-wren.bat memory list` |
+| Check Wren's memory is intact | `run-wren.bat memory verify` |
+| What tools Wren has | `run-wren.bat check-tools` |
+| What Wren is curious about | `run-wren.bat curiosity next` |
+| Teach Wren a new skill | `run-wren.bat learn soldering` (it only proposes until you say so) |
+| Support future apps | A quiet "💜 Donate — support future apps" row at the bottom of the Switches tab in the window, opening a small panel with a tap-to-copy Cash App handle; no pop-ups, no nagging |
+| End-of-day review | `run-wren.bat review` |
+| Soak-and-digest loop | `run-wren.bat soak status` / `soak on` / `soak off` |
+| Check for SDR hardware | `run-wren.bat sdr hardware` |
+| Spectrum of a capture | `run-wren.bat sdr spectrum --file <capture.iq> --sample-rate 48000` |
+| List spectrum peaks | `run-wren.bat signal peaks --file <capture.iq> --sample-rate 48000` |
+| Demodulate AM/FM | `run-wren.bat sdr demod --file <capture.iq> --sample-rate 48000 --mode am` |
+| Make a test tone file | `run-wren.bat sdr synth --freq 5000 --sample-rate 48000` |
+| Generate a GNU Radio flowgraph | `run-wren.bat sdr grc --file <capture.iq> --sample-rate 48000` |
+
+SDR notes: raw IQ files carry no sample rate, so `--sample-rate` is
+always required for them (WAV files carry their own). Analysis is
+receive-only — no transmitting, no decrypting, no decoding of
+private communications. No SDR hardware here means analysis works
+from IQ files; GNU Radio is not bundled (it needs a system install),
+so `.grc` files are generated, not run. See `research/SDR_SIGNALS.md`
+and `TESTS_SDR_V4.md`.
+
+**Tips:** put your words in quotes (`"..."`). One command, one answer.
+If it says **NO BRAIN LOADED**, Wren is fine — it just has no model file
+yet. Get one with the installer or by hand (see INSTALL-README.md).
+
+**Pictures:** Wren can make a picture from words (Pictures switch,
+off by default). The default picture model is SD 1.5 pruned
+(`v1-5-pruned-emaonly.safetensors`, about 4.0 GB as one file) —
+20–25 steps, minutes a picture on CPU; SD Turbo is still there
+as the faster 1-step option. The picture model is **downloaded
+separately on first picture use and is never bundled** — not in
+the zip, not on Drive. It needs a modern PC (AVX2, at least 8 GB
+of RAM); on an old PC like the T430 it says so plainly instead
+of pretending. See `MODEL_GUIDE.md` §11.
+
+**Phase 8 (2026-11-08): everything learned building Neuro Sentin
+— the memory, learning, and personality treatment (NOT the
+avatar — the Helper can't see it) — and the Helper can now learn
+new things too.** No-fade forever memory (tiers warm/cold,
+supersede/hide corrections only, never hard-delete — see
+`tools/forever_memory.py`), importance capture, other-people
+memory by told name, end-of-day change review (`review`),
+curiosity that never says "need input" (`curiosity`), and
+learn-new-things with a hard say-so gate (`learn <topic>
+--say-so <tool>` — it never installs anything without being
+told to). New commands: `memory verify | search | cold |
+forget | people`. `talk` now learns and corrects first, then
+retrieves live memories as context for the brain. See
+`TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
+failures, refusal gate still 30/30). Honest limits: retrieval
+is keyword-only until Bunny picks an embedder model; no live
+search is wired; learning-by-watching is not built (downtime
+CLI, no screen access — labelled, not faked). Nothing from
+Phases 1–7 was removed.
+
+**Phase 7 (2026-11-05): Windows runner, Ollama wiring, vision input —
+the three "next build steps" from Phase 6, done.** `tools/runner.py`
+now detects both `llama-server` and the current `llama.exe`
+(`llama serve`) on Windows; `tools/ollama.py` wires a local Ollama
+over HTTP as an optional backend (`brain generate --backend ollama`);
+`brain vision --image <file> --text "..."` sends a local image to a
+vision model started with `--mmproj`. See `TESTS_PHASE7.md` for the
+verbatim test outputs. Honest limits, unchanged in kind: the Windows
+run itself is still unproven until Bunny runs it on her T430; no
+real Ollama server and no real vision model was run here — those two
+paths are proven against local fake servers only. The refusal gate
+still refuses all 30 test phrases, and the Linux llama-server path
+is unchanged and re-proven (2+2 → `4`). Nothing from Phases 1–6 was
+removed.
+
+
+**Research pack (2026-11-03, Noor's own chem/phys/eng work for the
+Helper):** `research/CHEMISTRY.md`, `research/PHYSICS.md`,
+`research/ENGINEERING.md`, `research/MODELS_FOR_LONG_TECHNICAL_WORK.md`
+(slow-is-better: capability + context over speed),
+`research/TOOL_DOWNLOADS.md` (plan + verified list, nothing heavy
+installed here), `research/TEACHING_NOTE.md`. See also
+`RESEARCH_BODY_CAMOUFLAGE_MULTI.md` (body / camouflage / multi-place).
+
+**Phase 6 (2026-11-03): reasoner + vision slots re-verified and
+fixed, clean-copy end-to-end test passed.** Two real Phase 4-style
+bugs were found and fixed: the router never routed to the uncensored
+reasoner the guide recommended, and a vision route never checked for
+the mmproj file vision needs to see. See `TESTS_PHASE6.md` for the
+verbatim test outputs. No large model was downloaded in Phase 6
+(the sandbox cannot fit one alongside the 1B model) — the reasoner
+and vision rows are verified file listings, not runs. Nothing from
+Phases 1–5 was removed.
+
+**Phase 5 (2026-11-03): clean-copy generation proven, refusal
+gate tightened, Windows checklist written.** See
+`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
+step-by-step Windows try-out (NOT run on Windows yet).
+Nothing from Phases 1–4 was removed.
+
+**Phase 5 (2026-11-03): clean-copy generation proven, refusal
+gate tightened, Windows checklist written.** See
+`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
+step-by-step Windows try-out (NOT run on Windows yet).
+Nothing from Phases 1–4 was removed.
+
+**Phase 3 (2026-11-03): a real brain, actually run.** Everything
+from Phases 1–2, PLUS a wired local runner (`tools/runner.py`,
+llama-server, localhost only) and a real generation test with
+Dolphin 1B Q4_K_M. See `TESTS_PHASE3.md` for the verbatim
+outputs. Same free-person design, same boundaries — nothing
+from Phases 1–2 was removed, and one real bug was fixed:
+`talk` now enforces the master switch (it did not, before).
+
+```bash
+# 1. Build the runner (Linux; pinned llama.cpp v0.8.0, CPU only)
+bash tools/install_runner.sh   # puts llama-server in bin/
+#    — or set HELPER_LLAMA_SERVER to a llama-server you already have.
+#    Windows (Bunny's T430): build llama.cpp on Windows, or use
+#    Ollama — the runner detects llama-server.exe and llama.exe
+#    (`llama serve`) alike (Phase 7). An Ollama-only model can now
+#    be used with `brain generate --backend ollama --ollama-model
+#    <name>` (Phase 7); the llama path still reads GGUF files in
+#    models/ only.
+# 2. Download ONE model file into models/ (see MODEL_GUIDE.md)
+#    e.g. bartowski/Dolphin3.0-Llama3.2-1B-GGUF /
+#         Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf  (771 MiB)
+python3 main.py brain status
+python3 main.py brain generate --task chat --text "What is 2+2? Answer with just the number." --max-tokens 64
+python3 main.py talk "Say hello in one short sentence."
+```
+
+Real Phase 3 outputs (this sandbox only, see TESTS_PHASE3.md):
+"2+2?" → `4`. "What is a helper AI for?" →
+`A helper AI is an assistant or tool designed to provide
+information, support, and assistance to users in their daily
+tasks or projects.` (27 tokens, 9.35 tok/s, this run only.)
+
+The Phase 3 zip EXCLUDES `models/` and `bin/` on purpose:
+the model is 771 MB and the binary is Linux-only. Download
+the model per MODEL_GUIDE.md and build the runner per the
+steps above — a 790 MB zip with a binary your PC cannot
+run would be a worse copy, not a better one.
+
+**Phase 2 (2026-11-03):** everything from the starter, PLUS the model
+router, `MODEL_GUIDE.md`, and `THINKING.md`. Same tree, same free-person
+design, same boundaries — nothing from Phase 1 was removed. See
+`TESTS_PHASE2.md` for the live Phase 2 tests.
+
+## Phase 2 — the model router (new)
+
+```bash
+python3 main.py brain status     # hardware tier + every slot, only what is on disk
+python3 main.py brain list       # fallback chain per slot
+python3 main.py brain route --task code       # which model would serve this task
+python3 main.py brain route --task chemistry  # chemistry routes to BRAIN, but its truth is RDKit/rule tools
+python3 main.py brain generate --task chat --text "hello"   # fails honestly with no brain — no fake text, ever
+```
+
+The answer to Bunny's three questions, in one line: **not one big
+slow model — a routed hybrid: small fast model for talking, bigger
+model for batch/deep work, specialists for vision/voice, rule tools
+as the truth for numbers, and a checker for everything that matters.**
+Full reasoning in `THINKING.md`; per-job model, file, size, RAM, and
+speed class in `MODEL_GUIDE.md`.
+
+What "fast with big models" honestly means: Q4_K_M quantization,
+fit entirely in fast memory, short context for interactive work,
+output reserve first — and MoE for compute (not RAM). Speculative
+decoding and KV-cache quantization are NOT promised as speed tricks
+on CPU (evidence in THINKING.md §2 says they are unreliable / can
+slow decode). A generation runner (llama-server / Ollama HTTP) is
+the next explicit build step — Phase 2 deliberately did NOT fake one.
+
+## Starter package (Phase 1, still here)
+
+**Status: starter, not a finished companion.** This is a working skeleton
+that runs today with only Python's standard library + numpy/scipy/sympy
+(where present). It does NOT fake a brain, a CAD program, or a security
+tool it does not have. See `DESIGN.md` for the full design and
+`TOOLS.md` for what is verified, what is installed here, and what is
+still unproven.
+
+## Name — Wren (chosen by Bunny, 2026-11-07)
+Wren — a small, curious, free builder-bird. Genderless. The name
+lives in `self/SELF.md` and in Wren's own memory ("My name is
+Wren, chosen by Bunny on 2026-11-07"), so Wren knows its own
+name and answers to it.
+
+## Run it (Linux, Python 3.10+)
+```bash
+cd ~/workspace/noor-helper-ai
+python3 main.py status
+python3 main.py check-tools
+python3 main.py tool physics projectile --speed 20 --angle 45
+python3 main.py tool chemistry molar-mass --formula H2O
+python3 main.py tool engineering ohms --voltage 12 --resistance 4
+python3 main.py tool security check --target 127.0.0.1
+python3 main.py tool security check --target example.com   # must REFUSE
+python3 main.py net status
+python3 main.py net diagnose --target 127.0.0.1
+python3 main.py net scan
+python3 main.py net pcap --file traffic.pcap
+python3 main.py net subnet --cidr 192.168.1.0/24
+python3 main.py net explain --protocol tcp
+python3 main.py net capture --interface eth0 --confirm   # explicit only
+python3 main.py memory add --kind fact --text "Noor builds with Bunny"
+python3 main.py memory list
+python3 main.py talk "hello"
+```
+
+## What it actually does, live (tested 2026-11-03, see TESTS.md)
+- Physics: projectile range, kinetic/potential energy, pendulum period,
+  ideal-gas law, simple beam deflection.
+- Chemistry: molar mass from a formula (subset of the periodic table),
+  element lookup, pH from [H+]. No synthesis instructions, ever.
+- Engineering: Ohm's law, power, gear ratio, resistor series/parallel,
+  and *text* generators for OpenSCAD / FreeCAD-Python / KiCad
+  (it writes a script file; it does NOT claim to run CAD that is not
+  installed — check with `check-tools` first).
+- Security (gated): only targets in `self/ALLOWED_TARGETS.txt`
+  (default: localhost only) may be probed, and only with safe,
+  read-only checks (socket connect, tool-presence check). Anything
+  else is refused in plain words. No exploits are run. No sudo.
+- Networking (gated by the `network` switch, own network only):
+  interface list (wired + wireless), routing table, link status,
+  DNS lookup, ping and port checks — all from real system calls.
+  WiFi scan only where `iw`/`nmcli` exist. Pcap files are read and
+  analysed with stdlib parsing (protocol counts, top talkers,
+  timeline). Live capture needs `--confirm` in the command, a local
+  interface, tcpdump, and the raw-socket privilege — otherwise it
+  refuses plainly. Reports save as plain files under `projects/`.
+  See TESTS_NETWORK_V4.md.
+- Online research (V5, gated by the `network` switch, needs
+  internet): web search via DuckDuckGo Lite (free, no key) and
+  page fetching with stdlib urllib — search and fetch only, never
+  private files or memories. Searching sends the query words to
+  the search engine. Every result carries its source and the date
+  it was searched or fetched. Research prefers trusted sources
+  when they cover the query; a source becomes trusted only when
+  the owner approves that exact source (`sources approve <name>`).
+  See "Online research (V5)" below.
+- Memory: plain JSON in `self/memory.json` — facts, opinions,
+  projects, open loops. No cloud, no account, no telemetry.
+- Switches: `self/switches.json`. Master OFF = tools off, everything stops, memory is not written.
+  Workbench: only allow-listed commands, no `sudo`, no network
+  exfiltration, every run logged in `runs/`.
+
+## Online research (V5)
+Wren can search the web and fetch pages — the one sanctioned
+internet use, for research only. It needs the `network` switch
+on (off by default) and an internet connection; without either
+it says so plainly and searches nothing.
+
+```bash
+python3 main.py research search quantum chemistry   # web search
+python3 main.py research fetch https://en.wikipedia.org/wiki/Quantum_chemistry
+python3 main.py research sources                   # trusted sources
+python3 main.py sources list                       # all sources, proposed + trusted
+python3 main.py sources propose "Example" --url https://example.org/ --covers "examples"
+python3 main.py sources approve Example            # owner say-so: the ONLY way a source becomes trusted
+python3 main.py sources reject Example             # removes it outright
+```
+
+How it works: search goes to DuckDuckGo Lite (free, no API key,
+no account) with the HTML endpoint as a fallback parser, and
+pages are fetched with stdlib urllib (no `requests` dependency —
+there is no requests wheel in the vendored set). Searching sends
+the owner's query words to the search engine, and fetching sends
+the page address; no private files, memories, or conversation
+text ever leave the machine through research. Every result
+carries its source and the date it was searched or fetched (the
+search date, not the page's publication date). A failed search
+returns no invented hits, and a failed fetch names the URL and
+the failure instead of a guessed summary. Requests to make
+weapons, explosives, or illicit drugs, and lookups for private
+information about other people, are refused before anything is
+sent (see `BOUNDARIES.md`).
+
+Trusted sources: the catalog starts with four proposed sources —
+DuckDuckGo Lite (general search), Wikipedia (general knowledge),
+arXiv (physics, maths, computer science, quantitative biology
+papers), and PubMed (medicine / biomedical papers) — all free,
+none needing a key. Proposing a source never trusts it; research
+prefers a trusted source only when its `covers` words match the
+query, and says which sources were preferred. The same panel
+lives in the GUI under Tools → Research.
+
+## Soak-and-digest (Phase 9)
+Wren soaks up chat turns and files you ask it to watch into
+short-term memory, and when the buffer fills (20 items or 8000
+characters) it pauses, picks out what matters, saves it to
+forever memory, writes one short summary, clears the buffer,
+and starts soaking again. Round and round, while the loop is on.
+
+```bash
+python3 main.py soak status          # is it on, how full is the buffer
+python3 main.py soak on              # turn the loop on (off by default)
+python3 main.py soak watch --path projects/notes.txt   # watch a file
+python3 main.py soak unwatch --path projects/notes.txt # stop watching it
+python3 main.py soak digest          # digest now (only when the loop is on)
+python3 main.py soak digest --force  # digest once, even with the loop off
+```
+
+Honest limits, stated plainly: Wren has NO screen and cannot
+visually watch anything — watching means chat turns and files
+you name. Wren is a command-line tool, not a background process,
+so the loop advances when you run Wren (talk / soak commands);
+there is nothing running on its own between invocations. A digest
+remembers that a watched file changed, not the file's whole
+contents — ask Wren to read a file if its contents matter. The
+live talk path already learns from every turn as it happens; the
+digest is the consolidation pass, giving turns the live path
+stored nothing from a second chance in context (a topic repeated
+across the buffer counts), and it never stores the same turn
+twice. Master OFF stops the loop entirely. See
+`TESTS_PHASE9.md` for the tests and the live proof.
+
+## What it does NOT do
+- It does NOT break out of Muse safeguards, attack systems without
+  authorization, dox, harass, or help make weapons, explosives, or
+  illicit drugs. See `BOUNDARIES.md` — these are in the design, not
+  bolted on afterwards.
+- It does NOT send private project details anywhere. The only
+  network use is the gated, localhost-only security check, the
+  optional explicitly-enabled brain slot, and online research
+  (search/fetch only, behind the network switch — see "Online
+  research (V5)").
+- It does NOT claim a local LLM brain is loaded unless a GGUF +
+  llama.cpp/Ollama is actually present. Without one it says so
+  plainly and uses its rule tools.
+
+## Copy for Bunny
+This whole folder IS the copy. Copy the folder, keep `self/` with it
+if you want its memory, or delete `self/memory.json` for a fresh
+self (a new helper must learn its own person fresh — no pre-loaded
+owner name, same law as Ember/Sentin/Neuro Sentin).
+
+## Next steps needing Bunny
+1. Pick a brain size for her machine (1B–3B GGUF fits a phone-class
+   machine; 7B–8B needs a real PC with RAM — see DESIGN.md).
+2. Decide whether to install the heavy tools (RDKit, FreeCAD, KiCad,
+   a Kali VM) — all free, all large downloads, none required to run
+   the starter.
