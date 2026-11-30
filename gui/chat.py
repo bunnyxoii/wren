@@ -258,6 +258,23 @@ def _handle_command_turn_inner(text, store, people, day, paths=None,
             text, base=_tree_base(paths))
         if _mf_reply is not None:
             return _mf_reply
+        # Existence check (Nov 29): "Play me a song called X"
+        # was answered by the brain with a promise to play a song
+        # that does not exist — no door owned the turn (music_gen
+        # only matches make/compose/generate, missing_file only
+        # covers a named FILE). A named song is checked against
+        # real sources (files on disk, memory, a web search when
+        # the network is on) before the brain ever sees it: not
+        # found / cannot verify is a plain refusal, found stashes
+        # the fact for the talk reply. Right after the
+        # missing-file door, with the other questions answered
+        # from a record instead of a guess.
+        from tools import existence as _exmod
+        _ex_reply = _exmod.handle_chat_turn(
+            text, store=store, base=_tree_base(paths),
+            switches=_sw, switches_path=paths.get("switches"))
+        if _ex_reply is not None:
+            return _ex_reply
         from tools import past_talk as pastmod
         if pastmod.is_past_talk_question(text) and \
                 _sw.get("memory_recall", True):
@@ -685,7 +702,9 @@ def _handle_command_turn_inner(text, store, people, day, paths=None,
                         _obs = (_execd.get("observation")
                                 or _execd.get("error") or "")
                         if _obs:
-                            _domod.stash_observation(text, _obs)
+                            _domod.stash_observation(
+                                text, _obs, action=_do_action,
+                                ok=bool(_execd.get("observation")))
                         elif _execd.get("action") == "reply":
                             return None
                         # An executed action with no observation
@@ -820,7 +839,8 @@ def _tree_base(paths):
         return None
 
 
-def chat_turn(text, paths=None, owner_rec=None, attachments=None):
+def chat_turn(text, paths=None, owner_rec=None, attachments=None,
+              name_flow=None):
     """Run one owner turn and return a result dict:
 
     {"ok": True, "reply": str, "rule_only": bool,
@@ -837,6 +857,16 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None):
     "it's me" also binds the face in view for this session,
     and a pending "which face are you?" is answered first.
     Without it the talker check runs exactly as before.
+
+    ``name_flow`` is an optional BindingChatFlow (Nov 28,
+    V40.2 — Q1): when given, a binding turn — "That is
+    Person 1, Violet", or a bare "That's Violet" answering
+    the room's "Who is that?" — is answered here, after the
+    talker check and before the command branches, without
+    reaching the brain. The binding lives in RAM for this
+    session only. The flow never swallows ordinary chat:
+    handle() returns handled=False unless the turn names a
+    face in view.
     """
     paths = paths or {}
     text = (text or "").strip()
@@ -974,6 +1004,67 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None):
         return {"ok": True, "reply": _talker_reply,
                 "rule_only": False, "model": None, "curiosity": None,
                 "correction": False, "error": None}
+    # Session-only name binding (Nov 28, V40.2 — Q1): the room
+    # asked "Who is that?" about a face, and the owner answers
+    # in chat — "That is Person 1, Violet", or a bare "That's
+    # Violet". The binding is confirmed in the flow, lives in
+    # RAM for this session only, and the turn is answered here
+    # without reaching the brain — a name answer is not a
+    # question for Wren. The flow never swallows ordinary chat:
+    # handle() returns handled=False unless the turn names a
+    # face in view.
+    if name_flow is not None:
+        try:
+            # The relation rides separately (Nov 28, V40.2 —
+            # voice binding, §11): "That's Violet, she's my
+            # girlfriend" reaches the flow as "That's Violet"
+            # with "my girlfriend" as the note, so the flow's
+            # bare-name pattern matches and the record keeps
+            # the relation.
+            _flow_text, _rel_note = fm.strip_pronoun_relation(text)
+            _handled, _name_reply = name_flow.handle(
+                _flow_text, note=_rel_note)
+        except Exception:
+            _handled, _name_reply = False, ""
+        if _handled:
+            _log_chat("owner", text, paths.get("chat_log"),
+                      project=projectmod.current_slug())
+            _log_chat("helper", _name_reply, paths.get("chat_log"))
+            # A confirmed binding files the person record —
+            # the NAME, never the face: the face link is
+            # session-only and never lands in memory, but the
+            # name must be remembered like any told name, so
+            # later turns can recall who Violet is. The record
+            # holds the name only (no label, no face); the
+            # chat log above holds the turn itself, so the day
+            # review sees it too. Only a confirmation files
+            # anything — the question turn files nothing.
+            try:
+                _bound = getattr(name_flow, "last_bound", None)
+                if _bound:
+                    _bname = _bound[1] if len(_bound) > 1 else None
+                    _bnote = _bound[2] if len(_bound) > 2 else ""
+                    if _bname:
+                        fm.remember_person(
+                            people, _bname, note="met in the room",
+                            speaker_role="named other", date=day)
+                        if _bnote:
+                            # The relation the owner told with
+                            # the name ("she's my girlfriend")
+                            # rides the binding as its note.
+                            fm.remember_person(
+                                people, _bname, note=_bnote,
+                                speaker_role="named other", date=day)
+                        _save_all()
+                    try:
+                        name_flow.last_bound = None
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            return {"ok": True, "reply": _name_reply,
+                    "rule_only": False, "model": None, "curiosity": None,
+                    "correction": False, "error": None}
     # Command branches (V15): people questions, past-talk,
     # briefing, reply drafting, chores, skill requests — answered
     # deterministically, before any correction or learning runs
@@ -1302,12 +1393,25 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None):
     # into a later turn. Same as the CLI talk path (main.py).
     try:
         from tools import do_channel as _domod
-        _do_obs = _domod.take_observation(text)
+        _do_obs, _do_action, _do_ok = \
+            _domod.take_observation_with_action(text)
     except Exception:
         _do_obs = None
+        _do_action = None
+        _do_ok = False
     if _do_obs:
         prompt = ("Something I just did for this turn:\n" + _do_obs
                   + "\n\n" + prompt)
+    # Guard firing log (Nov 29): runs/guard-firings.jsonl under
+    # this turn's tree (the temp base in tests, the live tree in
+    # production) — one JSON line per firing, so a live run can
+    # prove the guard fired.
+    try:
+        _gb = _tree_base(paths)
+        _guard_log = str((Path(_gb) if _gb else BASE)
+                         / "runs" / "guard-firings.jsonl")
+    except Exception:
+        _guard_log = None
     if r.get("model"):
         try:
             # No max_tokens cap here: the tier's full output
@@ -1338,6 +1442,32 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None):
                     g = dict(g, text=_guarded)
             except Exception:
                 pass
+            # Whether a lookup actually ran this turn (Nov 29,
+            # hallucination fix): the do-channel action was
+            # research AND it succeeded. A failed lookup grounds
+            # nothing — the brain was told it failed.
+            _lookup_ran = bool(_do_action == "research" and _do_ok)
+            _lookup_text = _do_obs if _lookup_ran else None
+            # Mechanical ungrounded-specifics guard (Nov 29,
+            # lever 3, 1st pass): a specific time/date/title
+            # with no grounding anywhere in this turn, or a
+            # lookup-claim when no lookup ran, is replaced with
+            # a plain "I don't know" before the reply is shown
+            # or saved. The grounded set is the owner's words
+            # plus the prompt the brain was given (memory,
+            # identity, project note, today) and the lookup
+            # result when a lookup ran. A check that errors
+            # leaves the reply exactly as the brain wrote it.
+            try:
+                _guarded2, _fired2, _findings2 = \
+                    _idguard.guard_ungrounded(
+                        g["text"], text, [prompt],
+                        _lookup_ran, lookup_text=_lookup_text,
+                        log_path=_guard_log)
+                if _fired2:
+                    g = dict(g, text=_guarded2)
+            except Exception:
+                pass
             # Checker-gated self-reflection (Nov 21, direction
             # 5): the reply's claims about the owner, checked
             # against live memory rows — one re-prompt at most,
@@ -1352,7 +1482,12 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None):
                             g["text"], prompt, store, people,
                             lambda p: brain.generate(
                                 "chat", p,
-                                allow_request_split=True))
+                                allow_request_split=True),
+                            speaker_name=fm.owner_name(
+                                people, store),
+                            lookup_text=_lookup_text,
+                            grounded_texts=[prompt],
+                            user_text=text)
                     if _did_reflect:
                         g = dict(g, text=_reflected)
                 except Exception:
@@ -1393,6 +1528,20 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None):
                         app_names=fm.app_names(store))
                 if _did_strip:
                     g = dict(g, text=_stripped)
+            except Exception:
+                pass
+            # Mechanical guard, 2nd pass (Nov 29): the checker
+            # re-prompt above can invent a fresh specific, so
+            # the guard runs once more on the final text. Same
+            # grounded set as the 1st pass.
+            try:
+                _guarded3, _fired3, _findings3 = \
+                    _idguard.guard_ungrounded(
+                        g["text"], text, [prompt],
+                        _lookup_ran, lookup_text=_lookup_text,
+                        log_path=_guard_log)
+                if _fired3:
+                    g = dict(g, text=_guarded3)
             except Exception:
                 pass
             # Same automatic note update as the CLI talk path:

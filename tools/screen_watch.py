@@ -29,6 +29,12 @@ except Exception:
 
 DEFAULT_INTERVAL_SECONDS = 2.0
 
+# Real-time vision (Nov 28, V40.2): the screen half samples
+# every half second while the mode is Real-time — a hash-
+# compare loop, so an unchanged screen costs nothing but the
+# grab. The pictures interval stays 2.0 seconds.
+REALTIME_INTERVAL_SECONDS = 0.5
+
 
 def capture_screenshot(path=None):
     """One full-size screen capture, saved as a PNG file.

@@ -276,7 +276,9 @@ def handle_chat_turn(text, switches=None, base=None,
                     _obs = (_execd.get("observation")
                             or _execd.get("error") or "")
                     if _obs:
-                        _dc.stash_observation(text, _obs)
+                        _dc.stash_observation(
+                            text, _obs, action="research",
+                            ok=bool(_execd.get("observation")))
                 return None
             if _pm.match_exact(stripped, _TEACH):
                 _clear_pending(base=base)

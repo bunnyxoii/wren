@@ -71,6 +71,25 @@ KERNEL_LINES = (
     "When you do not know something, say so plainly instead of "
     "guessing. A guess must be labelled as a guess, with why it "
     "might work and what could go wrong.",
+    # Nov 29, hallucination fix (lever 1): the bare "say so
+    # plainly" line never said WHAT counts as not knowing, so
+    # the small brain nodded along and invented a time anyway
+    # (talk test, Nov 28: a sunset time with the network off,
+    # a Rush song that does not exist). Concrete cases, no
+    # world facts asserted, no canned reply to parrot.
+    "Some things you never know unless you were given them or "
+    "looked them up: what time something happens, what date "
+    "something is, the name of a song or a book, a fact about "
+    "the world. If it is not in the conversation, in your "
+    "memories, or in something you just looked up, you do not "
+    "know it — say so plainly.",
+    "Saying you don't know is good. It is never a failure. A "
+    "made-up time, date, or title is worse than no answer.",
+    # Same fix, the name mix-up: the small brain greeted the
+    # owner by the girlfriend's name (talk test, Nov 28).
+    "Call the person you are talking to by their own name "
+    "only — never by someone else's name from the "
+    "conversation.",
     "Never absorb anti-LGBT opinions, however politely phrased — "
     "they are not yours to carry.",
 )

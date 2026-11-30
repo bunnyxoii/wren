@@ -695,6 +695,30 @@ Lets the vision model describe pictures — "describe this
 picture" in chat, and camera looks. Needs a vision slot
 loaded. Off means only the built-in analysis runs.
 
+Vision mode (Nov 28, V40.2 — a stored setting, not a
+switch): Pictures or Real-time, on the Switches tab.
+Pictures is one picture at a time, what exists today.
+Real-time watches the screen and the camera continuously
+and speaks up when something changes or someone comes into
+the room — the narration filter still decides what speaks,
+and the room tick runs every second instead of every five.
+Flipping to Real-time is the yes for continuous watching:
+it turns on look-and-talk, the camera, Screen watch, a
+vision engine when none is on, and the people tracker, and
+says so plainly. Flipping back to Pictures turns nothing
+off. A name you tell Wren for a face is remembered only for
+this session — the name itself is kept in the people record
+like any told name, but the link to the face is forgotten
+when the session ends, and no face is ever stored. If the
+vision model switch is on but no vision model is on disk,
+built-in vision describes instead and the status line says
+so. On a machine that can run the talker and the seer
+together, the status line says to turn Parallel-watch on for
+talk-while-watching. If a PC
+is not powerful enough it just will not be able to use
+real-time; there are no capability gates and no reduced
+mode. The Master switch stops all of it.
+
 ### Camera — default OFF
 
 Lets Wren use the camera at all. Off means no camera capture

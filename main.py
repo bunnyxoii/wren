@@ -147,6 +147,12 @@ _DEFAULT_SWITCHES = {
     "ml_training": False,
     "screen": False, "vision_builtin": True, "vision_vlm": False,
     "camera": False, "look_and_talk": False,
+    # --- vision mode (Nov 28, V40.2 — real-time vision): a
+    # stored string, not a switch — "pictures" or "realtime".
+    # Mirrors gui/switches_info._DEFAULTS (see
+    # test_gui_defaults_match_main_defaults in
+    # tests/test_capabilities.py).
+    "vision_mode": "pictures",
     # --- eyes-free mode (Stage 2 S0): one switch that turns on
     # screen watch, look-and-talk and spoken replies together, so
     # the app can be used without looking at the screen. Default
@@ -1518,6 +1524,17 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
         _mf_reply = _mfmod.handle_chat_turn(text, base=BASE)
         if _mf_reply is not None:
             return _mf_reply
+        # Existence check (Nov 29): "Play me a song called X"
+        # was answered by the brain with a promise to play a song
+        # that does not exist — no door owned the turn. Same door
+        # as the GUI half (see gui/chat.py): checked against
+        # real sources before the brain ever sees it.
+        from tools import existence as _exmod
+        _ex_reply = _exmod.handle_chat_turn(
+            text, store=store, base=BASE, switches=s,
+            switches_path=BASE / "self" / "switches.json")
+        if _ex_reply is not None:
+            return _ex_reply
         # Past-talk relevance guard (#23): only relevant rows
         # may answer; "I don't know" when nothing qualifies.
         from tools import past_talk as pastmod
@@ -1945,7 +1962,9 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
                         _obs = (_execd.get("observation")
                                 or _execd.get("error") or "")
                         if _obs:
-                            _domod.stash_observation(text, _obs)
+                            _domod.stash_observation(
+                                text, _obs, action=_do_action,
+                                ok=bool(_execd.get("observation")))
                         elif _execd.get("action") == "reply":
                             return None
                         # An executed action with no observation
@@ -3364,9 +3383,12 @@ def cmd_talk(a):
     # into a later turn.
     try:
         from tools import do_channel as _domod
-        _do_obs = _domod.take_observation(a.text)
+        _do_obs, _do_action, _do_ok = \
+            _domod.take_observation_with_action(a.text)
     except Exception:
         _do_obs = None
+        _do_action = None
+        _do_ok = False
     if _do_obs:
         prompt = ("Something I just did for this turn:\n" + _do_obs
                   + "\n\n" + prompt)
@@ -3447,6 +3469,29 @@ def cmd_talk(a):
                     g = dict(g, text=_guarded)
             except Exception:
                 pass
+            # Whether a lookup actually ran this turn (Nov 29,
+            # hallucination fix): the do-channel action was
+            # research AND it succeeded. A failed lookup grounds
+            # nothing — the brain was told it failed.
+            _lookup_ran = bool(_do_action == "research" and _do_ok)
+            _lookup_text = _do_obs if _lookup_ran else None
+            # Mechanical ungrounded-specifics guard (Nov 29,
+            # lever 3, 1st pass): a specific time/date/title
+            # with no grounding anywhere in this turn, or a
+            # lookup-claim when no lookup ran, is replaced with
+            # a plain "I don't know" before the reply is shown
+            # or saved. Same grounded set as the GUI chat path.
+            try:
+                _guarded2, _fired2, _findings2 = \
+                    _idguard.guard_ungrounded(
+                        g["text"], a.text, [prompt],
+                        _lookup_ran, lookup_text=_lookup_text,
+                        log_path=str(BASE / "runs"
+                                     / "guard-firings.jsonl"))
+                if _fired2:
+                    g = dict(g, text=_guarded2)
+            except Exception:
+                pass
             # Checker-gated self-reflection (Nov 21, direction
             # 5): the reply's claims about the owner, checked
             # against live memory rows — one re-prompt at most,
@@ -3457,7 +3502,11 @@ def cmd_talk(a):
                 _reflected, _did_reflect = _idguard.reflect_reply(
                     g["text"], prompt, store, people,
                     lambda p: brain.generate(
-                        "chat", p, allow_request_split=True))
+                        "chat", p, allow_request_split=True),
+                    speaker_name=fm.owner_name(people, store),
+                    lookup_text=_lookup_text,
+                    grounded_texts=[prompt],
+                    user_text=a.text)
                 if _did_reflect:
                     g = dict(g, text=_reflected)
             except Exception:
@@ -3497,6 +3546,21 @@ def cmd_talk(a):
                         app_names=fm.app_names(store))
                 if _did_strip:
                     g = dict(g, text=_stripped)
+            except Exception:
+                pass
+            # Mechanical guard, 2nd pass (Nov 29): the checker
+            # re-prompt above can invent a fresh specific, so
+            # the guard runs once more on the final text. Same
+            # grounded set as the 1st pass.
+            try:
+                _guarded3, _fired3, _findings3 = \
+                    _idguard.guard_ungrounded(
+                        g["text"], a.text, [prompt],
+                        _lookup_ran, lookup_text=_lookup_text,
+                        log_path=str(BASE / "runs"
+                                     / "guard-firings.jsonl"))
+                if _fired3:
+                    g = dict(g, text=_guarded3)
             except Exception:
                 pass
             # The reply may end with NOTE: / QUESTION: lines the

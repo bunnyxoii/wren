@@ -146,6 +146,14 @@ _DEFAULTS = {
     "ml_training": False,
     "screen": False, "vision_builtin": True, "vision_vlm": False,
     "camera": False, "look_and_talk": False,
+    # --- vision mode (Nov 28, V40.2 — real-time vision): a
+    # stored string, not a switch — "pictures" (one picture at
+    # a time, what exists today) or "realtime" (screen AND
+    # camera, continuous). A switch is on or off; the mode holds
+    # two values. The segmented Vision mode row in the Switches
+    # tab is its only writer, through set_vision_mode below.
+    # Unknown values fall back to "pictures".
+    "vision_mode": "pictures",
     # --- eyes-free mode (Stage 2 S0): one switch that turns on
     # screen watch, look-and-talk and spoken replies together.
     # Default OFF. The Master switch still stops all of it. NVDA
@@ -676,6 +684,53 @@ def set_avatar_pair(on, size, switches_path=None):
     return True
 
 
+def set_vision_mode(mode, switches_path=None):
+    """Store the vision mode ("pictures" / "realtime"). The mode
+    is a stored string, not a switch — the segmented Vision mode
+    row in the Switches tab is its only writer. Unknown values
+    fall back to "pictures".
+
+    Flipping to "realtime" is the owner's yes for continuous
+    watching (Nov 28, V40.2 — Q3), so it bundles on what the
+    mode needs — look-and-talk, the camera, the screen, a
+    vision engine when none is on, the people tracker — in one
+    atomic write, and says so plainly (the map is in
+    tools/switch_bundles.py). Flipping back to "pictures"
+    turns nothing off. Master is never cascaded. There is no
+    capability or RAM gate (Q5): the flip always lands, and a
+    half that cannot run says so plainly instead of refusing.
+    Returns (ok, message): the bundling announcement, or ""
+    when nothing else changed."""
+    mode = mode if mode in ("pictures", "realtime") else "pictures"
+    path = Path(switches_path) if switches_path else SWITCHES_FILE
+    try:
+        current = json.loads(path.read_text(encoding="utf-8")) \
+            if path.exists() else {}
+    except (OSError, ValueError):
+        current = {}
+    if not isinstance(current, dict):
+        current = {}
+    if current.get("vision_mode", "pictures") == mode:
+        return True, ""
+    current["vision_mode"] = mode
+    message = ""
+    if mode == "realtime":
+        from tools import switch_bundles as bundles
+        states = read_switches(str(path))
+        cascaded = bundles.resolve_on(
+            "vision_mode", lambda k: bool(states.get(k)))
+        for item in cascaded:
+            current[item.key] = True
+        message = bundles.announce_on("Real-time vision", cascaded)
+    ok, reason = _write_switches(path, current)
+    if not ok:
+        # The GUI status line only ever says the save failed,
+        # never why — the reason goes out loud here too.
+        print(reason)
+        return False, reason
+    return True, message
+
+
 def set_switch(key, value, switches_path=None, bundle=True):
     """Flip one switch the same way the CLI does. Returns
     (ok, message): on failure, ``message`` is a plain reason —
@@ -714,6 +769,14 @@ def set_switch(key, value, switches_path=None, bundle=True):
             # Flipping it as a boolean would corrupt the stored mode.
             return False, ("Hands-free mode is not a switch — pick 5s "
                            "or 7s with the radiobuttons in the Chat tab.")
+        if key == "vision_mode":
+            # Not a switch — a stored string ("pictures"/
+            # "realtime") set by the Vision mode row through
+            # set_vision_mode(). Flipping it as a boolean would
+            # corrupt the stored mode.
+            return False, ("Vision mode is not a switch — pick "
+                           "Pictures or Real-time with the Vision "
+                           "mode row in the Switches tab.")
         if key == "multimodel":
             # No bundles touch multi-model either way; the
             # setter keeps its own ok/error shape.

@@ -858,7 +858,7 @@ def sync_enabled(switches=None):
     """The sync switch, and the Master switch still stops it — the
     same shape as every other sense switch."""
     switches = switches or {}
-    return bool(switches.get("sync"))
+    return bool(switches.get("sync")) and switches.get("master", True)
 
 
 def sync_status(base=None, switches=None):

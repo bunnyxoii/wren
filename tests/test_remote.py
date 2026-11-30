@@ -739,8 +739,11 @@ def test_switch_trace_and_features_file():
     # no heading (documented in the existing Avatar section).
     # Private Mode removal (Nov 24) removes one switch —
     # the counts move 62 -> 61, 63 -> 62, 59 -> 58.
-    assert len(mainmod._DEFAULT_SWITCHES) == 61
-    assert len(switches_info._DEFAULTS) == 62
+    # The vision_mode setting (Nov 28, V40.2) adds one entry —
+    # the counts move 61 -> 62, 62 -> 63, 58 stays 58 — and
+    # no heading (documented in the existing Vision section).
+    assert len(mainmod._DEFAULT_SWITCHES) == 62
+    assert len(switches_info._DEFAULTS) == 63
     assert len(switches_info.SWITCHES) == 58
     text = (BASE / "SWITCHES_AND_FEATURES.md").read_text(
         encoding="utf-8")

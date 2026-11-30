@@ -868,6 +868,16 @@ def test_app_control_step_reaches_real_executor_and_refuses_plainly(tmp_path):
     # reaches the real desktop executor, which refuses plainly
     # on this machine — no Windows hands are installed — instead
     # of pretending it clicked anything.
+    # The honest outcome has three shapes, and which one comes
+    # back depends on the display (tests/test_desktop.py
+    # _blind_refusal, same fix): headless, pyautogui never
+    # loads, so the blind rung refuses "not installed" and the
+    # step fails; under xvfb (pack conditions) pyautogui loads,
+    # the blind rung is reached with a screen-capture witness,
+    # and the step names no element and no spot to click, so it
+    # comes back "no place to click" and the step waits for the
+    # owner instead — still no pretend click, still nothing
+    # done. Either shape is a refusal, never a success.
     jobs, runs, projs = _dirs(tmp_path)
     _project(projs, lines=["- [ ] tidy the desktop"])
     job = _job([{"text": "Click the save button in Discord",
@@ -876,12 +886,14 @@ def test_app_control_step_reaches_real_executor_and_refuses_plainly(tmp_path):
     rep = _run(job, jobs, runs, projs,
                switches=dict(ON, app_control=True, unattended=True),
                draft_fn=lambda prompt: "")
-    assert job["steps"][0]["status"] == "failed"
+    assert job["steps"][0]["status"] in ("failed", "needs_you")
     # No UI Automation here, and the blind rung refuses a click
-    # with no witness — whichever honest shape the refusal
-    # takes, it is a refusal, never a pretend click.
+    # with no witness — or names no place to click — whichever
+    # honest shape the refusal takes, it is a refusal, never a
+    # pretend click.
     assert ("not installed" in job["steps"][0]["note"]
-            or "will not click blind" in job["steps"][0]["note"])
+            or "will not click blind" in job["steps"][0]["note"]
+            or "no place to click" in job["steps"][0]["note"])
     assert rep["done"] == 0
 
 

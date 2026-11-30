@@ -223,6 +223,10 @@ class FakeLooker:
         self.started = False
         self.ended = False
         self.looks = 0
+        # Real-time vision (Nov 28, V40.2) added a continuous mode
+        # to the real Looker; the fake mirrors it so _look_tick's
+        # `.continuous` read (gui/app.py) works on the fake too.
+        self.continuous = False
         FakeLooker.instances.append(self)
 
     def start_session(self):
@@ -233,6 +237,12 @@ class FakeLooker:
         self.ended = True
         self.started = False
         return True
+
+    def start_continuous(self, on_boxes=None, describe_async_fn=None):
+        self.continuous = True
+
+    def stop_continuous(self):
+        self.continuous = False
 
     def look_once(self, path="/tmp/wren_look.jpg", now=None):
         self.looks += 1
@@ -307,7 +317,13 @@ def test_look_tick_starts_and_drives_looker(tmp_path, monkeypatch):
         assert looker.started is True
         assert looker.looks == 1
         assert app._looker is looker
-        assert looker.on_frame is None
+        # Real-time vision (Nov 28, V40.2) wires the pictures-mode
+        # still feed: _look_tick passes on_frame=_feed_look_still so
+        # a still feeds the room pipeline (the gap the GUI had).
+        # The old "on_frame is None" assertion predates that wiring.
+        # (== not `is`: each attribute access makes a new bound
+        # method object for the same underlying method.)
+        assert looker.on_frame == app._feed_look_still
         app._look_tick()
         assert looker.looks == 2  # same session, driven again
     finally:

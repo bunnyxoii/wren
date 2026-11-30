@@ -1190,7 +1190,7 @@ class TestPeopleSession(unittest.TestCase):
         flow = psmod.BindingChatFlow(tracker)
         handled, reply = flow.handle("that is Face 1, Violet")
         self.assertTrue(handled)
-        self.assertIn("Is Face 1 Violet", reply)
+        self.assertIn("Is Person 1 Violet", reply)
         handled, reply = flow.handle("yes")
         self.assertTrue(handled)
         self.assertEqual(flow.name_for("Face 1"), "Violet")
@@ -1366,7 +1366,8 @@ class TestSwitchesTrace(unittest.TestCase):
         gui_keys = {e["key"] for e in switches_info.SWITCHES}
         for key in main._DEFAULT_SWITCHES:
             if key in ("avatar_size", "avatar_variant",
-                       "handsfree_mode", "thinker_model"):
+                       "handsfree_mode", "thinker_model",
+                       "vision_mode"):
                 continue
             self.assertIn(key, gui_keys, "switch %s missing from GUI" % key)
         for key in gui_keys:

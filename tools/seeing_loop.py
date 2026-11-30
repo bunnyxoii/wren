@@ -352,9 +352,16 @@ class SeeingLoop:
         Together only when more than one piece is due AND the
         parallel watch switch allows it AND the RAM gate says
         both fit. Wren decides — the numbers come from
-        measurement, and a wrong guess here costs one tick."""
+        measurement, and a wrong guess here costs one tick.
+
+        In real-time vision (Nov 28, V40.2) the screen and the
+        camera are due on EVERY tick — that is what continuous
+        means. The together/separate split still follows the
+        parallel-watch rule above: with parallel watch off they
+        sample one at a time, in turn."""
         try:
             from tools import two_model as twomod
+            from tools import switches as switches_mod
             now = now if now is not None else time.time()
             switches = switches if switches is not None \
                 else self.switches
@@ -365,6 +372,20 @@ class SeeingLoop:
             result = twomod.decide_sampling(
                 now, last_sampled=self.last_sampled,
                 together_ok=together_ok)
+            if switches_mod.realtime_active(switches):
+                due = set(result.get("due", []))
+                due.update(("screen", "camera"))
+                result["due"] = sorted(due)
+                result["together"] = bool(
+                    len(result["due"]) > 1 and together_ok)
+                # Same shape as decide_sampling: together means
+                # separate is empty; otherwise every due piece
+                # is sampled separately, in turn.
+                result["separate"] = [] if result["together"] \
+                    else list(result["due"])
+                result["reason"] = (
+                    "Real-time vision: the screen and the camera "
+                    "are due every tick.")
             result["free_ram_bytes"] = free
             result["ram_floor_bytes"] = \
                 TOGETHER_FREE_RAM_FLOOR_BYTES

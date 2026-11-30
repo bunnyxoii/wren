@@ -40,10 +40,16 @@ hours. A visual trigger never speaks on its own.
 
 The privacy shape, asserted in the tests:
 
-- Faces are counted and positioned, never named. A
-  trigger carries a kind, an anonymous Face label, and a
-  plain sentence — never a name, never a template, never
-  a picture.
+- Faces are counted and positioned, and named ONLY in this
+  session from a name the owner told Wren (Nov 28, V40.2 —
+  Q1: session-only face-name matching, accepted by Bunny).
+  A trigger carries a kind, an anonymous Face label, and a
+  plain sentence — never a template, never a picture. The
+  sentence shows the told name when there is one, or
+  Person 1 / Person 2 when nobody has named the face yet.
+  The face-to-name link lives in RAM only and dies with the
+  session; the name and what the person said stay in
+  conversation memory, the face does not.
 - No face or voice identification, ever — no stored
   biometric templates, even privately or experimentally.
   The session tracker (``tools/people_session.py``)
@@ -101,6 +107,29 @@ STABLE_SIZE_MAX_PCT = 20
 # before it counts as looking at the camera. Starting
 # guess — the real room measures it.
 LOOK_FRAMES = 3
+
+
+def _box_iou(a, b):
+    """Overlap of two (x, y, w, h) boxes, 0.0 to 1.0 — how
+    much of the two boxes is the same place. Used to match a
+    mouth-motion box from the Looker to the face label the
+    tracker holds for the same detection. Never raises."""
+    try:
+        ax, ay, aw, ah = [float(v) for v in a]
+        bx, by, bw, bh = [float(v) for v in b]
+        if aw <= 0 or ah <= 0 or bw <= 0 or bh <= 0:
+            return 0.0
+        x0 = max(ax, bx)
+        y0 = max(ay, by)
+        x1 = min(ax + aw, bx + bw)
+        y1 = min(ay + ah, by + bh)
+        if x1 <= x0 or y1 <= y0:
+            return 0.0
+        inter = (x1 - x0) * (y1 - y0)
+        union = aw * ah + bw * bh - inter
+        return inter / union if union > 0 else 0.0
+    except Exception:
+        return 0.0
 
 # The rolling window: frames older than this are dropped.
 WINDOW_SECONDS = 30
@@ -165,6 +194,41 @@ def vlm_model_on_disk(models_dir=None):
         return False
 
 
+def _boxes_from_gray(gray, width, height):
+    """Face boxes from a greyscale frame, in the 0-1000
+    space. The shared core of detect_faces (a still on
+    disk) and detect_faces_array (a frame already in
+    memory, for the continuous real-time feed — no file is
+    ever written for it). Returns {"ok", "boxes", "error"}.
+    Never raises."""
+    try:
+        import cv2
+    except Exception:
+        return {"ok": False, "boxes": [],
+                "error": "OpenCV is not installed, so I cannot "
+                         "count faces in this picture."}
+    try:
+        cascade_path = Path(cv2.data.haarcascades) / \
+            "haarcascade_frontalface_default.xml"
+        classifier = cv2.CascadeClassifier(str(cascade_path))
+        found = classifier.detectMultiScale(
+            gray, scaleFactor=1.1, minNeighbors=5,
+            minSize=(30, 30))
+        boxes = []
+        for (x, y, w, h) in sorted(found, key=lambda b: b[0]):
+            boxes.append((
+                int(round(x * COORD_MAX / width)),
+                int(round(y * COORD_MAX / height)),
+                int(round(w * COORD_MAX / width)),
+                int(round(h * COORD_MAX / height)),
+            ))
+        return {"ok": True, "boxes": boxes, "error": ""}
+    except Exception as e:
+        return {"ok": False, "boxes": [],
+                "error": "Face detection failed (%s)."
+                         % e.__class__.__name__}
+
+
 def detect_faces(image_path):
     """Face boxes in one still, in the 0-1000 space.
 
@@ -194,21 +258,46 @@ def detect_faces(image_path):
             return {"ok": False, "boxes": [],
                     "error": "That picture has no size I can read."}
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        cascade_path = Path(cv2.data.haarcascades) / \
-            "haarcascade_frontalface_default.xml"
-        classifier = cv2.CascadeClassifier(str(cascade_path))
-        found = classifier.detectMultiScale(
-            gray, scaleFactor=1.1, minNeighbors=5,
-            minSize=(30, 30))
-        boxes = []
-        for (x, y, w, h) in sorted(found, key=lambda b: b[0]):
-            boxes.append((
-                int(round(x * COORD_MAX / width)),
-                int(round(y * COORD_MAX / height)),
-                int(round(w * COORD_MAX / width)),
-                int(round(h * COORD_MAX / height)),
-            ))
-        return {"ok": True, "boxes": boxes, "error": ""}
+        return _boxes_from_gray(gray, width, height)
+    except Exception as e:
+        return {"ok": False, "boxes": [],
+                "error": "Face detection failed (%s)."
+                         % e.__class__.__name__}
+
+
+def detect_faces_array(frame):
+    """Face boxes in one frame already in memory (a numpy
+    array from a live camera feed), in the 0-1000 space.
+
+    The continuous real-time feed (Nov 28, V40.2) detects
+    in memory so no still is ever written to disk for it.
+    Returns the same {"ok", "boxes", "error"} shape as
+    detect_faces. Never raises."""
+    if not face_detector_available():
+        return {"ok": False, "boxes": [],
+                "error": "No face detector is available — "
+                         "OpenCV's frontal-face cascade is not "
+                         "installed, so I cannot count faces in "
+                         "this picture."}
+    try:
+        import cv2
+    except Exception:
+        return {"ok": False, "boxes": [],
+                "error": "OpenCV is not installed, so I cannot "
+                         "count faces in this picture."}
+    try:
+        if frame is None or getattr(frame, "shape", None) is None:
+            return {"ok": False, "boxes": [],
+                    "error": "That frame has no size I can read."}
+        height, width = frame.shape[:2]
+        if width <= 0 or height <= 0:
+            return {"ok": False, "boxes": [],
+                    "error": "That frame has no size I can read."}
+        if len(frame.shape) == 2:
+            gray = frame
+        else:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        return _boxes_from_gray(gray, width, height)
     except Exception as e:
         return {"ok": False, "boxes": [],
                 "error": "Face detection failed (%s)."
@@ -290,9 +379,12 @@ class RoomVision:
     scripted frames in tests. A frame is boxes (face boxes
     in the 0-1000 space), an optional VLM description, and
     an optional injected hand signal. The pipeline never
-    touches a camera itself, never writes a file, and never
-    names anyone: triggers carry a kind, an anonymous Face
-    label, and a plain sentence.
+    touches a camera itself, never writes a file, and names
+    a face only from a name the owner told it in this
+    session (Nov 28, V40.2 — Q1): triggers carry a kind,
+    an anonymous Face label, and a plain sentence that
+    shows the told name when there is one, or Person 1 /
+    Person 2 when nobody has named the face yet.
 
     Consent lives with the caller: frames are only fed
     when the camera is on and the session allows looking.
@@ -307,8 +399,16 @@ class RoomVision:
         try:
             from tools import people_session as psmod
             self.tracker = tracker or psmod.SessionPeopleTracker()
+            # The session-only name book (Nov 28, V40.2 — Q1):
+            # told names attach to Face labels for this session
+            # only, after confirmation. The GUI passes this flow
+            # to the chat turn so the owner can answer
+            # "Who is that?" in chat.
+            self.name_flow = psmod.BindingChatFlow(self.tracker) \
+                if self.tracker is not None else None
         except Exception:
             self.tracker = None
+            self.name_flow = None
         self.switches = dict(switches or {})
         self.window_seconds = window_seconds
         self.look_frames = look_frames
@@ -324,6 +424,13 @@ class RoomVision:
         self._hand_latched = False
         self._looking_vlm_latched = False
         self._last_refusal = ""
+        # Mouth motion (Nov 28, V40.2 — voice binding, §11.12):
+        # label -> monotonic time its mouth was last seen
+        # moving. Session-only motion sensing: which face in
+        # view is speaking right now. Never a face print, never
+        # a picture — just a timestamp per label, forgotten
+        # with the session.
+        self._mouth_labels = {}
 
     # --- Session ---------------------------------------------------
 
@@ -346,14 +453,22 @@ class RoomVision:
         self._hand_latched = False
         self._looking_vlm_latched = False
         self._last_refusal = ""
+        self._mouth_labels = {}
         return True
 
     def end_session(self):
         """End the session: every label, every frame, every
-        latch is forgotten. Returns True."""
+        latch is forgotten. The name book forgets every
+        told-name link too — a face is never recognised in
+        a later session. Returns True."""
         try:
             if self.tracker is not None:
                 self.tracker.end_session()
+        except Exception:
+            pass
+        try:
+            if self.name_flow is not None:
+                self.name_flow.end_session()
         except Exception:
             pass
         self.started = False
@@ -367,6 +482,7 @@ class RoomVision:
         self._hand_latched = False
         self._looking_vlm_latched = False
         self._last_refusal = ""
+        self._mouth_labels = {}
         return True
 
     # --- Feeding ---------------------------------------------------
@@ -448,29 +564,141 @@ class RoomVision:
             at=at, switches=switches)
         return triggers, found.get("error") or ""
 
+    def note_mouth_moving(self, boxes, now=None):
+        """The Looker just saw mouth motion in these face
+        boxes (Nov 28, V40.2 — voice binding, §11.12): mark
+        the matching Face labels as speaking right now. The
+        boxes are the same detections the tracker holds, so
+        the match is by overlap — never by a face print, never
+        by a picture, never stored anywhere. A label whose
+        mouth has not moved in the window is forgotten by
+        mouth_moving_labels. ``now`` is the monotonic clock,
+        for tests. Never raises."""
+        try:
+            now = now if now is not None else time.monotonic()
+            if self.tracker is None:
+                return False
+            for box in (boxes or []):
+                best = None
+                best_iou = 0.0
+                for label, face in self.tracker.faces.items():
+                    iou = _box_iou(box, face.get("box"))
+                    if iou > best_iou:
+                        best_iou = iou
+                        best = label
+                if best is not None and best_iou > 0.25:
+                    self._mouth_labels[best] = now
+            return True
+        except Exception:
+            return False
+
+    def mouth_moving_labels(self, now=None, window=1.5):
+        """Face labels whose mouth moved within the last
+        ``window`` seconds (1.5 s by default — three frames
+        at the continuous Looker's ~2 fps, so a syllable
+        caught between two frames still counts). Empty when
+        nobody's mouth is moving, or when the camera is not
+        running. The always-listening loop asks this when a
+        turn is heard: exactly one moving face with a bound
+        name attributes the turn to that name; zero or two
+        or more moving faces never guess. Never raises."""
+        try:
+            now = now if now is not None else time.monotonic()
+            live = [label for label, at in self._mouth_labels.items()
+                    if now - at <= window]
+            self._mouth_labels = {
+                label: at for label, at in self._mouth_labels.items()
+                if now - at <= window}
+            return live
+        except Exception:
+            return []
+
     # --- Rules -----------------------------------------------------
+
+    def _display(self, label):
+        """What the owner sees for a face: its told name
+        when there is one, else Person N — with the owner
+        suffix when the face is the owner's. The trigger's
+        "label" stays the raw Face label; only the display
+        changes. Never raises."""
+        try:
+            if self.name_flow is not None:
+                return self.name_flow.display(label)
+            if self.tracker is not None:
+                return self.tracker.display_label(label)
+        except Exception:
+            pass
+        return label
+
+    def _held_labels(self):
+        """Labels the tracker is holding through a brief
+        detection gap (grace window): the face is not in
+        view this frame, but its label is not retired yet.
+        _entered treats them as still seen, so a face that
+        blinked off for a frame is not announced as
+        entering again when it comes back. Never raises."""
+        try:
+            if self.tracker is not None:
+                return set(self.tracker.held_labels())
+        except Exception:
+            pass
+        return set()
 
     def _entered(self, labels, at):
         """A label in this frame that was not in the last
         one — someone came into the room. The very first
         frame is the baseline: a face already there when
-        the session starts is not entering."""
+        the session starts is not entering. An unnamed face
+        is asked about once — "Who is that?" — so the owner
+        can tell Wren who it is (Nov 28, V40.2 — Q1). One
+        face at a time: when several unnamed faces enter in
+        one frame, only the leftmost is asked about — the
+        room asks one question, the owner answers one name,
+        and the others wait (they are asked only if they
+        leave and come back — the choice-1 default, §11.10).
+        The announcement still names every entrance, so
+        nothing is hidden. A face that blinks off for a
+        frame or two is not an entrance when it comes back:
+        the tracker holds its label through the grace
+        window, so the room does not announce a person
+        "coming in" who never left. The question rides the trigger
+        text, so the room tick speaking that sight IS the
+        ask, and note_asked is called at that same moment
+        (see the §11.12 note in the design doc: threading
+        the label through the sight path to the exact spoken
+        moment would mean rebuilding the observation/decider
+        path for one call — the pending's one-turn + 120 s
+        expiry bounds the gap to a question that can only
+        ever ask, never bind)."""
         current = set(labels or {})
+        held = self._held_labels()
         if not self._baseline_done:
             self._baseline_done = True
-            self._prev_labels = current
+            self._prev_labels = current | held
             return []
         new = sorted(current - self._prev_labels)
-        self._prev_labels = current
+        self._prev_labels = current | held
         fired = []
+        asked = False
         for label in new:
             if label in self._announced_labels:
                 continue
             self._announced_labels.add(label)
+            text = "%s just came into the room." \
+                % self._display(label)
+            if self.name_flow is not None \
+                    and self.name_flow.name_for(label) is None \
+                    and not asked:
+                text += " Who is that?"
+                try:
+                    self.name_flow.note_asked(label)
+                except Exception:
+                    pass
+                asked = True
             fired.append({
                 "kind": "entered",
                 "label": label,
-                "text": "%s just came into the room." % label,
+                "text": text,
                 "reason": "a new face appeared that was not "
                           "in the last frame",
                 "at": at,
@@ -515,7 +743,8 @@ class RoomVision:
             fired.append({
                 "kind": "looking",
                 "label": label,
-                "text": "%s is looking at the camera." % label,
+                "text": "%s is looking at the camera."
+                        % self._display(label),
                 "reason": ("a face stayed still, facing the "
                            "camera, for %d frames in a row"
                            % self.look_frames),
@@ -592,8 +821,8 @@ class RoomVision:
 
     def display_faces_now(self):
         """The faces in the room right now as display labels:
-        the owner face (Stage 5 S7) shows as 'Face N — Owner
-        (this session)', the rest as plain Face labels. The
+        a told name when there is one, else Person N — the
+        owner face (Stage 5 S7) with its owner suffix. The
         triggers themselves keep the raw labels — only the
         display changes. Empty when the people_tracker switch
         is OFF."""
@@ -601,7 +830,7 @@ class RoomVision:
             if not self.switches.get("people_tracker", False):
                 return []
             if self.tracker is not None:
-                return [self.tracker.display_label(label)
+                return [self._display(label)
                         for label in sorted(self.tracker.labels())]
         except Exception:
             pass

@@ -26,6 +26,13 @@ code gates in this tree — every entry names the proof:
   with (vision_builtin, the default-on built-in, or vision_vlm).
   The vision bundle fires only when NO vision engine is on at
   all: an engine already on is never swapped out.
+- vision_mode (Real-time, Nov 28, V40.2) needs look-and-talk
+  (the camera consent gate, which bundles the camera and an
+  engine itself), the camera, the screen, a vision engine and
+  the people tracker: the flip itself is the owner's yes for
+  continuous watching, so it turns on what the mode needs.
+  There is no OFF mirror: flipping back to Pictures turns
+  nothing off.
 - parallel_listen / parallel_watch / parallel_respond /
   parallel_act each need two_model ON (their explanations say
   so); parallel_all turns on all four at once (its explanation).
@@ -55,9 +62,12 @@ What is NOT in the map, and why (read from the same code):
 - Master is never turned on or off by a cascade at all.
   Unattended is never turned on OR off by a cascade — always
   the owner's own tap, every time.
-- The people tracker is never bundled: it rides on explicit
-  looks (tools/room_vision.py), not on the camera switch
-  itself — the camera gate still refuses plainly when off.
+- The people tracker is bundled ONLY by the Vision-mode flip
+  to Real-time (Nov 28, V40.2 — Q1: the tracker watches when
+  the mode is live). It is never bundled by the camera switch
+  or look-and-talk — the camera gate still refuses plainly
+  when off — and flipping back to Pictures turns it off for
+  no one: the owner flips it off themselves.
 - Teach-me is never bundled. Soak-and-digest has no single
   dependency: it works with any subset of senses.
 - System audio, screen watch, workbench, files, web, tools,
@@ -94,7 +104,10 @@ SHORT_LABELS = {
     "duplex_listening": "Duplex listening",
     "handsfree": "Hands-free listening",
     "camera": "Camera",
+    "people_tracker": "People tracker",
+    "screen": "Screen watch",
     "vision_builtin": "Built-in vision",
+    "vision_mode": "Vision mode",
     "vision_vlm": "Vision model",
     "look_and_talk": "Look-and-talk",
     "two_model": "Two-model",
@@ -147,6 +160,16 @@ _ON = (
      "A look needs the camera to see through"),
     ("look_and_talk", "vision_builtin",
      "A look needs a vision engine to see with"),
+    ("vision_mode", "look_and_talk",
+     "Real-time watching uses look-and-talk for the camera"),
+    ("vision_mode", "camera",
+     "Real-time camera needs the camera to see through"),
+    ("vision_mode", "screen",
+     "Real-time screen needs Screen watch to see the screen"),
+    ("vision_mode", "vision_builtin",
+     "Real-time vision needs a vision engine to see with"),
+    ("vision_mode", "people_tracker",
+     "Real-time vision watches who is in the room"),
     ("parallel_listen", "two_model",
      "Parallel listening needs the second model on"),
     ("parallel_watch", "two_model",

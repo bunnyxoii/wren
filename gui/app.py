@@ -773,6 +773,19 @@ class WrenGui:
         self._looker = None
         self._looker_failed = False
         self._watcher = None
+        # Real-time vision (Nov 28, V40.2): the screen-watch
+        # session the GUI never had a driver for (audit gap —
+        # nothing ever called attach_screen), the interval it
+        # runs at, and the held vision-model server for the
+        # real-time mode. None until their mode turns on; the
+        # screen session is re-created when its interval
+        # changes, so the two modes never share a stale one.
+        self._screen_session = None
+        self._screen_interval = None
+        self._screen_failed = False
+        self._latest_look_vlm = None
+        self._vision_server = None
+        self._vision_status_shown = ""
         # Stage 3 S3-7 — the live room tick: one decider tick
         # every 5 seconds while the room is live, so the
         # decider's picks actually happen in a room rather
@@ -803,7 +816,7 @@ class WrenGui:
         self._remote_hand_stopped = False
         self._remote_session_shown = False
         self._maybe_start_remote()
-        self.root.after(5000, self._room_tick)
+        self.root.after(self._room_tick_ms(), self._room_tick)
         # Steps engine (Stage 1): a half-finished job found on
         # reopen is paused, never running — Wren asks "halfway
         # through X — carry on?" and waits for the Carry on
@@ -1981,6 +1994,291 @@ class WrenGui:
             self._rebuild_avatar_panel(width)
         self._apply_avatar_layout()
 
+    def _vision_mode(self):
+        """The stored vision mode ("pictures" / "realtime").
+        Unknown or missing values fall back to "pictures"."""
+        try:
+            from tools import switches as switches_mod
+            return switches_mod.vision_mode(
+                switches_info.read_switches())
+        except Exception:
+            return "pictures"
+
+    def _set_vision_mode(self, mode):
+        """The Pictures/Real-time segmented row: writes the
+        stored mode, then starts or stops what the mode needs.
+        Flipping to Real-time bundles on what it needs
+        (look-and-talk, the camera, the screen, an engine
+        when none is on, the people tracker) and holds the
+        vision-model server while the vision model is on;
+        flipping back to Pictures turns nothing off and
+        releases the server. The first Real-time flip
+        explains itself once in chat. A failed save leaves
+        the mode as it was. Never raises."""
+        mode = mode if mode in ("pictures", "realtime") \
+            else "pictures"
+        try:
+            ok, msg = switches_info.set_vision_mode(mode)
+        except Exception:
+            ok, msg = False, ""
+        if not ok:
+            self._set_status(msg or "Vision mode did not change.")
+            return
+        self._refresh_vision_mode_row()
+        if mode == "realtime":
+            self._explain_realtime_once()
+        self._vision_server_sync()
+        self._set_vision_status()
+        # The halves start at once, not on the next minute
+        # tick — the flip is a deliberate act, and the mode
+        # should be live now. Both drivers are guarded and
+        # idempotent, so calling them here is the same as
+        # the tick calling them, only sooner.
+        try:
+            self._look_tick()
+        except Exception:
+            pass
+        try:
+            self._screen_tick()
+        except Exception:
+            pass
+        if msg:
+            # The bundling announcement names what came on
+            # and why — it goes in chat too, so she hears it,
+            # not just on the status line.
+            try:
+                self._notify_chat("Wren", msg)
+            except Exception:
+                pass
+
+    def _refresh_vision_mode_row(self):
+        """The Vision mode row's pressed states follow the
+        stored mode — the same shape as the Original/New
+        row. Never raises — a missing row is a no-op."""
+        try:
+            mode = self._vision_mode()
+            for value, btn in getattr(
+                    self, "_vision_mode_btns", {}).items():
+                try:
+                    btn.state(["pressed"] if value == mode
+                              else ["!pressed"])
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    def _explain_realtime_once(self):
+        """The first Real-time flip explains itself once, in
+        plain words, in chat — what the mode does, that the
+        camera and screen are watched continuously, that a
+        told name is remembered only for this session, and
+        that flipping back to Pictures stops it. A marker
+        file in self/ remembers it was said. Never raises."""
+        try:
+            marker = BASE / "self" / ".vision_realtime_explained"
+            if marker.exists():
+                return
+            self._notify_chat(
+                "Wren",
+                ("Real-time vision is on — I am watching the "
+                 "screen and the camera continuously now, and I "
+                 "will speak up when something changes or "
+                 "someone comes into the room. If someone new "
+                 "appears I will ask who they are, and I will "
+                 "remember their name only for this session — "
+                 "when the session ends I forget the face. "
+                 "Flip Vision mode back to Pictures any time "
+                 "to stop watching like this."))
+            try:
+                marker.write_text("explained\n", encoding="utf-8")
+            except OSError:
+                pass
+        except Exception:
+            pass
+
+    def _vision_server_sync(self):
+        """Reconcile the held vision-model server with the
+        current effective state (Nov 28, V40.2): hold the
+        seer while real-time vision is effectively running
+        AND the vision model is on AND a model is on disk;
+        release it otherwise. Idempotent — a flip that
+        touches no vision state is a no-op, the same shape
+        as _maybe_start_daemon. The start runs in a worker
+        thread (a model load takes seconds) and a failed
+        start degrades to built-in-only vision with a plain
+        status line, never a gate. Never raises."""
+        try:
+            from tools import switches as switches_mod
+            sw = switches_info.read_switches()
+            want = switches_mod.realtime_active(sw) \
+                and bool(sw.get("vision_vlm"))
+            if want:
+                try:
+                    from tools import room_vision as rvmod
+                    on_disk = rvmod.vlm_model_on_disk()
+                except Exception:
+                    on_disk = False
+                want = want and on_disk
+            if want and self._vision_server is None:
+                def _start():
+                    try:
+                        from tools import brain
+                        held = brain.hold_vision_server()
+                    except Exception:
+                        held = {"ok": False,
+                                "error": "the vision model could "
+                                         "not be started."}
+                    try:
+                        self.root.after(
+                            0,
+                            lambda: self._vision_server_started(held))
+                    except Exception:
+                        pass
+                try:
+                    import threading
+                    threading.Thread(target=_start,
+                                     daemon=True).start()
+                except Exception:
+                    pass
+            elif not want and self._vision_server is not None:
+                try:
+                    from tools import brain
+                    brain.release_vision_server(self._vision_server)
+                except Exception:
+                    pass
+                self._vision_server = None
+        except Exception:
+            pass
+
+    def _vision_server_started(self, held):
+        """The resident seer's start landed (main thread):
+        keep the hold when the mode still wants it, or
+        release it when the owner already flipped away —
+        a start that lands late must never hold a server
+        for a mode that is off. A failed start says so
+        plainly on the status line: real-time runs on
+        built-in vision instead. Never raises."""
+        try:
+            if isinstance(held, dict) and held.get("ok"):
+                try:
+                    from tools import switches as switches_mod
+                    sw = switches_info.read_switches()
+                    still_want = switches_mod.realtime_active(sw) \
+                        and bool(sw.get("vision_vlm"))
+                except Exception:
+                    still_want = False
+                if still_want:
+                    self._vision_server = held
+                else:
+                    try:
+                        from tools import brain
+                        brain.release_vision_server(held)
+                    except Exception:
+                        pass
+                    self._vision_server = None
+            else:
+                self._vision_server = None
+                err = (held or {}).get("error") or \
+                    "the vision model could not be started."
+                self._set_status(
+                    "Real-time vision is on, but %s Built-in "
+                    "vision describes what it sees instead."
+                    % err)
+        except Exception:
+            pass
+
+    def _vision_status_line(self):
+        """The vision state in one plain line for the status
+        line: the mode, which halves are running, and which
+        engine describes. No "reduced" tier (Nov 28 — Q5):
+        a half that cannot run is named, never tiered.
+        Never raises."""
+        try:
+            from tools import switches as switches_mod
+            sw = switches_info.read_switches()
+            mode = switches_mod.vision_mode(sw)
+            if mode != "realtime":
+                return "Vision mode: Pictures — one picture at a time."
+            if not sw.get("master", True):
+                return ("Vision mode: Real-time, but the Master "
+                        "switch is off — nothing is watching.")
+            halves = switches_mod.vision_halves(sw)
+            if not switches_mod.realtime_active(sw):
+                return ("Vision mode: Real-time, but no vision "
+                        "engine is on — pictures instead. Turn a "
+                        "vision engine on to watch live.")
+            running = []
+            if halves.get("camera"):
+                running.append("camera")
+            if halves.get("screen"):
+                running.append("screen")
+            if not running:
+                return ("Vision mode: Real-time, but neither half "
+                        "is running — turn the camera or Screen "
+                        "watch on.")
+            # The engine is the vision model only when its
+            # switch is on AND a model is actually on disk;
+            # a switch on with no model on disk means
+            # built-in describes, and the line says so plainly
+            # (§3: "no vision model — ... pictures mode still
+            # works" is the draft; the decided shape is
+            # built-in-only with the plain reason).
+            vlm_wanted = bool(sw.get("vision_vlm"))
+            vlm_on_disk = False
+            if vlm_wanted:
+                try:
+                    from tools import room_vision as rvmod
+                    vlm_on_disk = bool(rvmod.vlm_model_on_disk())
+                except Exception:
+                    vlm_on_disk = False
+            if vlm_wanted and vlm_on_disk:
+                engine = "the vision model"
+                note = ""
+            elif vlm_wanted:
+                engine = "built-in vision"
+                note = " No vision model is on disk."
+            else:
+                engine = "built-in vision"
+                note = ""
+            # §3 — on a machine where the parallel gate allows
+            # it, the status says plainly to turn Parallel-watch
+            # on for talk-while-watching. The gate is the
+            # together rule: two-model on, and enough free RAM
+            # for both models at once. Flipping parallel-watch
+            # on without two-model does nothing, so no
+            # recommendation then; and when parallel-watch (or
+            # parallel-all) is already on, there is nothing to
+            # recommend.
+            if not twomod.parallel_enabled(sw, "watch") \
+                    and bool(sw.get("two_model")):
+                try:
+                    from tools import seeing_loop as seemod
+                    free = seemod._free_ram_bytes()
+                    if free is not None and free >= \
+                            seemod.TOGETHER_FREE_RAM_FLOOR_BYTES:
+                        note += (" Turn Parallel-watch on for "
+                                 "talk-while-watching.")
+                except Exception:
+                    pass
+            return ("Vision mode: Real-time — watching live "
+                    "(%s), described by %s.%s"
+                    % (" + ".join(running), engine, note))
+        except Exception:
+            return "Vision mode: Pictures — one picture at a time."
+
+    def _set_vision_status(self):
+        """Put the vision line on the status line, once per
+        change — the status line is overwritten by
+        everything, so this only speaks when the vision
+        state actually changed. Never raises."""
+        try:
+            line = self._vision_status_line()
+            if line != getattr(self, "_vision_status_shown", ""):
+                self._vision_status_shown = line
+                self._set_status(line)
+        except Exception:
+            pass
+
     def _set_speak_btn(self):
         """The Speak button label follows the voice switch:
         "Speak" when off, "Stop speaking" when on (like
@@ -2283,6 +2581,10 @@ class WrenGui:
             pass
         try:
             self._look_tick()
+        except Exception:
+            pass
+        try:
+            self._screen_tick()
         except Exception:
             pass
         try:
@@ -2695,7 +2997,12 @@ class WrenGui:
         starts when look-and-talk (or eyes-free) turns on and
         ends when it turns off. The camera switch is the
         hardware gate — with it off, no look starts at all.
-        Guarded — a failed tick is quiet, never a crash."""
+        In real-time vision the Looker runs continuously
+        instead (Nov 28, V40.2): one held camera, frames
+        about twice a second, the room pipeline fed from the
+        frames, a describe every ten seconds through the
+        seeing loop. Guarded — a failed tick is quiet, never
+        a crash."""
         try:
             sw = switches_info.read_switches()
         except Exception:
@@ -2711,6 +3018,7 @@ class WrenGui:
                     pass
                 self._looker = None
             self._looker_failed = False
+            self._set_vision_status()
             return
         if getattr(self, "_looker", None) is None:
             if getattr(self, "_looker_failed", False):
@@ -2722,28 +3030,221 @@ class WrenGui:
                     on_look=self._feed_look,
                     on_looking=self._look_looking,
                     is_busy=self._look_busy,
-                    on_frame=None)
+                    on_frame=self._feed_look_still)
                 ok, _err = looker.start_session()
                 if not ok:
                     self._looker_failed = True
+                    self._set_vision_status()
                     return
                 self._looker = looker
             except Exception:
                 return
         try:
-            self._looker.look_once()
+            from tools import switches as switches_mod
+            realtime = switches_mod.realtime_active(sw)
+        except Exception:
+            realtime = False
+        if realtime:
+            if not self._looker.continuous:
+                try:
+                    self._looker.start_continuous(
+                        on_boxes=self._feed_look_boxes,
+                        describe_async_fn=self._describe_look_async)
+                except Exception:
+                    pass
+        else:
+            if self._looker.continuous:
+                try:
+                    self._looker.stop_continuous()
+                except Exception:
+                    pass
+            try:
+                self._looker.look_once()
+            except Exception:
+                pass
+        self._set_vision_status()
+
+    def _screen_tick(self):
+        """One screen-watch tick (Nov 28, V40.2): the driver
+        the GUI never had — nothing ever called attach_screen,
+        so the screen was never watched in the GUI even with
+        the switch on. The session starts when Screen watch
+        (or eyes-free) turns on and ends when it turns off;
+        the Master switch stops it. Real-time samples every
+        half second, pictures every two — the session is
+        re-created when the wanted interval changes, so the
+        two modes never share a stale one, and a session
+        that died on a capture failure is re-created on the
+        next tick. The session's events feed the seeing loop,
+        so the narration filter is still the only judge of
+        whether one speaks. Guarded — a failed tick is
+        quiet, never a crash."""
+        try:
+            from tools import switches as switches_mod
+            sw = switches_info.read_switches()
+        except Exception:
+            return
+        wanted = (bool(sw.get("screen")) or eyes_free_active(sw)) \
+            and bool(sw.get("master", True))
+        if not wanted:
+            if getattr(self, "_screen_session", None) is not None:
+                try:
+                    self._screen_session.stop()
+                except Exception:
+                    pass
+                self._screen_session = None
+                self._screen_interval = None
+            self._screen_failed = False
+            self._set_vision_status()
+            return
+        if getattr(self, "_screen_failed", False):
+            return
+        try:
+            from tools import screen_watch as swmod
+            interval = swmod.REALTIME_INTERVAL_SECONDS \
+                if switches_mod.realtime_active(sw) \
+                else swmod.DEFAULT_INTERVAL_SECONDS
+        except Exception:
+            interval = 2.0
+        session = getattr(self, "_screen_session", None)
+        if session is None or not getattr(session, "active", False) \
+                or self._screen_interval != interval:
+            try:
+                if session is not None:
+                    session.stop()
+            except Exception:
+                pass
+            try:
+                from tools import screen_watch as swmod
+                session = swmod.ScreenSession(
+                    lambda text: None, interval=interval)
+                loop = self._get_seeing_loop()
+                if loop is None:
+                    return
+                loop.attach_screen(session)
+                ok, _err = session.start()
+                if not ok:
+                    self._screen_failed = True
+                    self._screen_session = None
+                    self._screen_interval = None
+                    self._set_vision_status()
+                    return
+                self._screen_session = session
+                self._screen_interval = interval
+            except Exception:
+                self._screen_session = None
+                self._screen_interval = None
+                return
+        self._set_vision_status()
+
+    def _feed_look_still(self, path):
+        """A pictures-mode still into the room pipeline
+        (Nov 28, V40.2): the Looker's on_frame — the gap the
+        room pipeline never had in the GUI. A still fed the
+        senses stream but never the room's across-time rules;
+        now the still's faces feed entering/looking too.
+        Fresh switches every still, so a flip takes effect
+        at once. Never raises."""
+        try:
+            loop = self._get_seeing_loop()
+            vision = getattr(loop, "room_vision", None) \
+                if loop is not None else None
+            if vision is None:
+                return
+            vision.feed_image(
+                path, switches=switches_info.read_switches())
+        except Exception:
+            pass
+
+    def _feed_look_boxes(self, boxes):
+        """Continuous real-time frames into the room pipeline
+        (Nov 28, V40.2): the Looker's in-memory face boxes,
+        with the latest describe's words for the VLM leg —
+        consumed once, on the next frame, so a stale describe
+        never re-fires a trigger. Fresh switches every frame.
+        Never raises."""
+        try:
+            loop = self._get_seeing_loop()
+            vision = getattr(loop, "room_vision", None) \
+                if loop is not None else None
+            if vision is None:
+                return
+            vlm_text = getattr(self, "_latest_look_vlm", None)
+            if vlm_text is not None:
+                self._latest_look_vlm = None
+            vision.feed_frame(
+                boxes=list(boxes or []), vlm_text=vlm_text,
+                switches=switches_info.read_switches())
+            # Mouth motion (Nov 28, V40.2 — voice binding,
+            # §11.12): which face's mouth is moving in this
+            # frame, so a spoken turn can be filed under the
+            # face's bound name. The Looker scored it when
+            # the frame was read; the room pipeline maps the
+            # boxes to Face labels.
+            try:
+                looker = getattr(self, "_looker", None)
+                moving = looker.mouth_moving_boxes() \
+                    if looker is not None else []
+                if moving:
+                    vision.note_mouth_moving(moving)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    def _describe_look_async(self, path):
+        """One continuous-mode describe through the seeing
+        loop (Nov 28, V40.2): describe_async skips when a
+        describe is already running, so a busy describe
+        means this frame is skipped, never queued, and the
+        next interval describes the latest frame. §5 — a
+        describe never runs while Wren is speaking or the
+        mic is listening (the looker's is_busy rule): a busy
+        Wren means this frame is skipped too, and the next
+        interval tries again. Returns True when the describe
+        started. Never raises."""
+        try:
+            if self._look_busy():
+                return False
+            loop = self._get_seeing_loop()
+            if loop is None:
+                return False
+            return bool(loop.describe_async(
+                self._describe_look, path,
+                on_done=self._look_describe_done))
+        except Exception:
+            return False
+
+    def _look_describe_done(self, text):
+        """A continuous describe finished: its words go to
+        the room pipeline's VLM leg once, on the next frame
+        (see _feed_look_boxes). Never raises."""
+        try:
+            if (text or "").strip():
+                self._latest_look_vlm = text
         except Exception:
             pass
 
     def _describe_look(self, path):
         """Describe one camera still for the Looker: built-in
-        analysis plus the vision model when its switch is on.
-        Switches are read fresh on every look, so a flip takes
-        effect without restarting the session. Never raises."""
+        analysis plus the vision model when its switch is on
+        AND a model is actually on disk — asking for a model
+        that is not there would put a "Vision model: ..."
+        error line in every description, so the VLM half is
+        only asked for when it can answer. Switches are read
+        fresh on every look, so a flip takes effect without
+        restarting the session. Never raises."""
         try:
             sw = switches_info.read_switches()
+            use_vlm = bool(sw.get("vision_vlm"))
+            if use_vlm:
+                try:
+                    from tools import room_vision as rvmod
+                    use_vlm = bool(rvmod.vlm_model_on_disk())
+                except Exception:
+                    use_vlm = False
             return visionmod.describe_picture(
-                path, use_vlm=bool(sw.get("vision_vlm")), switches=sw)
+                path, use_vlm=use_vlm, switches=sw)
         except Exception:
             return ""
 
@@ -3021,6 +3522,21 @@ class WrenGui:
                     self._seeing_loop.attach_room_vision(vision)
                 except Exception:
                     pass
+            # The room pipeline's switches are refreshed on
+            # every use (Nov 28, V40.2): the pipeline was
+            # built with the switches at creation time, and a
+            # flip after that must take effect at once — the
+            # camera/people-tracker gates read them on every
+            # frame, and faces_now/display_faces_now read them
+            # too. Cheap (one file read) and idempotent.
+            try:
+                vision = getattr(self._seeing_loop,
+                                 "room_vision", None)
+                if vision is not None:
+                    vision.switches = dict(
+                        switches_info.read_switches())
+            except Exception:
+                pass
             return self._seeing_loop
         except Exception:
             return None
@@ -3354,6 +3870,23 @@ class WrenGui:
         except Exception:
             pass
 
+    def _room_tick_ms(self):
+        """How often the room tick runs: every second in
+        real-time vision (Nov 28, V40.2 — Q4: as fast as
+        possible, instant on powerful computers), every five
+        seconds in pictures mode, as before. The quiet-room
+        early return keeps the 1-second tick cheap — a quiet
+        room costs one decider pass that returns at once.
+        Never raises."""
+        try:
+            from tools import switches as switches_mod
+            if switches_mod.realtime_active(
+                    switches_info.read_switches()):
+                return 1000
+        except Exception:
+            pass
+        return 5000
+
     def _room_tick(self):
         """One live-room tick (Stage 3 S3-7): every 5 seconds
         while the room is live, run one decider tick, so the
@@ -3371,7 +3904,7 @@ class WrenGui:
         waits (the decider's busy rule), so nothing is
         picked twice and nothing is dropped."""
         try:
-            self.root.after(5000, self._room_tick)
+            self.root.after(self._room_tick_ms(), self._room_tick)
         except Exception:
             pass
         # Stage 5 S5: the remote endpoint is re-checked every
@@ -3480,7 +4013,19 @@ class WrenGui:
             self._room_answering = True
 
             def _work():
-                return chatmod.chat_turn(text)
+                # The name-binding flow only ever answers the
+                # OWNER: a remote message naming a face cannot
+                # bind it — the remote person cannot see the
+                # camera. (Nov 28, V40.2 — voice binding, §11.)
+                # Bunny herself messaging from Discord while
+                # in the room is still the owner, so her
+                # explicit "That is Person 2, Violet" still
+                # binds.
+                _flow = None
+                if (cand.get("role") or "general").lower() \
+                        == "owner":
+                    _flow = self._name_flow()
+                return chatmod.chat_turn(text, name_flow=_flow)
 
             def _done(ok, value):
                 self._room_answering = False
@@ -4886,8 +5431,13 @@ class WrenGui:
             # Stage 5 S7: the typed turn runs through the
             # owner recognition, so a typed "it's me" also
             # binds the face in view for this session.
+            # Nov 28, V40.2 — Q1: it also runs through the
+            # session-only name book, so an answer to the
+            # room's "Who is that?" binds the told name for
+            # this session only.
             return chatmod.chat_turn(
-                text, owner_rec=self._owner_recognition())
+                text, owner_rec=self._owner_recognition(),
+                name_flow=self._name_flow())
 
         def _done(ok, value):
             # The generation is over either way: Send is Send
@@ -5028,6 +5578,42 @@ class WrenGui:
         except Exception:
             rec.room = None
         return rec
+
+    def _name_flow(self):
+        """The room vision's session-only name book (Nov 28,
+        V40.2 — Q1): the BindingChatFlow the chat turn
+        answers "Who is that?" through. It comes from the
+        seeing loop's room vision, which comes and goes like
+        the owner recognition's room; None when there is no
+        loop yet — the chat turn then behaves exactly as
+        before. Never raises."""
+        try:
+            loop = getattr(self, "_seeing_loop", None)
+            vision = getattr(loop, "room_vision", None) \
+                if loop is not None else None
+            return getattr(vision, "name_flow", None) \
+                if vision is not None else None
+        except Exception:
+            return None
+
+    def _mouth_moving_labels(self):
+        """The Face labels whose mouth is moving right now
+        (Nov 28, V40.2 — voice binding, §11.12): the
+        always-listening loop asks this when a turn is heard,
+        so the turn can be filed under the speaking face's
+        bound name. It comes from the seeing loop's room
+        vision, which the Looker feeds every continuous
+        frame; [] when there is no loop, no vision, or no
+        camera running. Never raises."""
+        try:
+            loop = getattr(self, "_seeing_loop", None)
+            vision = getattr(loop, "room_vision", None) \
+                if loop is not None else None
+            if vision is None:
+                return []
+            return vision.mouth_moving_labels() or []
+        except Exception:
+            return []
 
     def _ensure_voice_session(self):
         """The GUI's voice-separation session, or None.
@@ -5380,6 +5966,8 @@ class WrenGui:
             owner_names_fn=self._always_listening_owner_names,
             on_status=self._always_listening_status,
             on_display=self._always_listening_display,
+            name_flow=self._name_flow(),
+            mouth_fn=self._mouth_moving_labels,
             headphones=headphones)
         self._always_listening_loop = loop
         self._append_chat(
@@ -7510,6 +8098,43 @@ class WrenGui:
         ttk.Button(text_box, text="Reset to default",
                    command=self._text_color_reset).pack(
                        anchor="w", padx=4, pady=2)
+        # Vision mode (Nov 28, V40.2 — real-time vision):
+        # Pictures (one picture at a time, what exists
+        # today) or Real-time (screen AND camera,
+        # continuous). A stored setting, not a switch — the
+        # same shape as the window/text colour above and
+        # the Original/New row: choosing is the control, so
+        # there is nothing to flip. First on the tab with
+        # the other settings, so it is found without
+        # scrolling. The pressed button follows the stored
+        # mode, refreshed in _refresh_switches.
+        vision_box = ttk.LabelFrame(inner, text="Vision mode")
+        vision_box.pack(fill="x", pady=3)
+        ttk.Label(
+            vision_box,
+            text=("Pictures: Wren looks at one picture at a time, "
+                  "when you ask or when it looks on its own. "
+                  "Real-time: Wren watches the screen and the "
+                  "camera continuously, and speaks up when "
+                  "something changes or someone comes into the "
+                  "room. Flipping to Real-time turns on what it "
+                  "needs — look-and-talk, the camera, Screen "
+                  "watch, a vision engine, the people tracker — "
+                  "and flipping back to Pictures turns nothing "
+                  "off. A name you tell Wren for a face is "
+                  "remembered only for this session."),
+            wraplength=880, justify="left").pack(
+                anchor="w", padx=4, pady=2)
+        vision_row = ttk.Frame(vision_box)
+        vision_row.pack(anchor="w", padx=4, pady=2)
+        self._vision_mode_btns = {}
+        for label, value in (("Pictures", "pictures"),
+                             ("Real-time", "realtime")):
+            btn = ttk.Button(
+                vision_row, text=label,
+                command=lambda v=value: self._set_vision_mode(v))
+            btn.pack(side="left", padx=2)
+            self._vision_mode_btns[value] = btn
         self._switch_vars = {}
         for info in switches_info.SWITCHES:
             box = ttk.LabelFrame(inner, text=info["label"])
@@ -7616,6 +8241,9 @@ class WrenGui:
             return
         for key, var in self._switch_vars.items():
             var.set(bool(current.get(key, False)))
+        # The Vision mode row's pressed states follow the
+        # stored mode, the same as the Original/New row.
+        self._refresh_vision_mode_row()
         # The Chat-tab Speak button follows the same switch, so
         # it stays in step when the switch changes on the
         # Switches tab too (V36).
@@ -7667,6 +8295,13 @@ class WrenGui:
                 # The switch going off ends the session at once:
                 # the voices are forgotten, not kept for later.
                 self._end_voice_session()
+            if key in ("vision_vlm", "vision_builtin"):
+                # The vision engine changed while real-time is
+                # live: the held seer follows the engine at
+                # once, and the status line says which engine
+                # describes now.
+                self._vision_server_sync()
+                self._set_vision_status()
             # A gate switch flipped — or a cascade flipped one
             # with it (App control bringing Automation on, for
             # example): the daemon starts with the program when

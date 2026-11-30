@@ -598,7 +598,8 @@ class AlwaysListeningLoop:
                  on_display=None,
                  headphones=None, switches_path=None,
                  trust_base=None, loopback_listener=None,
-                 voice_doors_fn=None,
+                 voice_doors_fn=None, name_flow=None,
+                 mouth_fn=None,
                  turn_seconds=TURN_SECONDS, max_turns=None):
         self.session = session
         self._hear_fn = hear_fn
@@ -640,6 +641,19 @@ class AlwaysListeningLoop:
         # pass a fake so a voice turn never touches the live
         # doors.
         self._voice_doors_fn = voice_doors_fn
+        # The name-binding flow (Nov 28, V40.2 — voice binding,
+        # §11): the room's BindingChatFlow, when the room is
+        # watching. None means no room is watching — a voice
+        # turn never binds a face it cannot see. Tests pass a
+        # flow built on a scripted tracker.
+        self._name_flow = name_flow
+        # Mouth-motion attribution (Nov 28, V40.2 — voice
+        # binding, §11.12): an optional callable returning the
+        # Face labels whose mouth is moving right now, from
+        # the room pipeline. None means no camera feed is
+        # running — attribution falls back to the voice
+        # binding ("I'm Violet") or a guest turn.
+        self._mouth_fn = mouth_fn
         self._turn_seconds = turn_seconds
         self._max_turns = max_turns
         self._stop = threading.Event()
@@ -975,6 +989,30 @@ class AlwaysListeningLoop:
                 summary["turns_logged"] += 1
                 self._feed_stream(text)
                 return None
+        # Mouth-motion attribution (Nov 28, V40.2 — voice
+        # binding, §11.12): when the voice is still unknown
+        # (not the owner, no voice-label name), the camera
+        # feed can say which face is speaking right now. If
+        # exactly one visible face's mouth is moving, and
+        # that face has a bound name, the turn is filed under
+        # that name — so Violet speaking while Person 2's
+        # mouth moves needs no "I'm Violet". Zero or two or
+        # more moving mouths never guess: the turn stays a
+        # guest turn. This attributes THIS turn only — it
+        # never binds the voice label, so one wrong
+        # attribution cannot misname the rest of the session.
+        if not is_owner and not name \
+                and self._mouth_fn is not None \
+                and self._name_flow is not None:
+            try:
+                moving = self._mouth_fn() or []
+            except Exception:
+                moving = []
+            if len(moving) == 1:
+                try:
+                    name = self._name_flow.name_for(moving[0])
+                except Exception:
+                    name = None
         # The room history (way 1): every person turn is kept,
         # under the name when known, "guest" when not — never a
         # session label.
@@ -1006,6 +1044,57 @@ class AlwaysListeningLoop:
             self._display("Wren", talker_reply)
             self._speak_and_wait(talker_reply)
             return None
+        if self._name_flow is not None:
+            # The voice name-binding flow (Nov 28, V40.2 —
+            # voice binding, §11): the owner answering the
+            # room's "Who is that?" out loud. The relation
+            # ("she's my girlfriend") is pulled off the turn
+            # first, so "That's Violet, she's my girlfriend"
+            # reaches the flow as "That's Violet" with the
+            # relation riding as the note. A handled turn is
+            # answered here and returns, the same shape as a
+            # talker reply — never filed as a fact, never
+            # answered twice. A "yes" also files the name in
+            # the people record, the way the typed path does.
+            # Only a fresh confirmation files: the question
+            # turn itself ("That is Person 2, Violet") leaves
+            # last_bound alone, so a stale binding is never
+            # re-filed.
+            try:
+                _before = self._name_flow.last_bound
+            except Exception:
+                _before = None
+            try:
+                from tools import forever_memory as fm
+                _flow_text, _rel_note = fm.strip_pronoun_relation(text)
+                _handled, _name_reply = self._name_flow.handle(
+                    _flow_text, note=_rel_note)
+            except Exception:
+                _handled, _name_reply = False, ""
+            if _handled:
+                try:
+                    _bound = self._name_flow.last_bound
+                except Exception:
+                    _bound = None
+                if _bound is not None and _bound is not _before:
+                    _blabel, _bname, _bnote = _bound
+                    if self._learn_person_fn is not None:
+                        try:
+                            self._learn_person_fn(
+                                _bname, "named other", "met in the room")
+                            if _bnote:
+                                self._learn_person_fn(
+                                    _bname, "named other", _bnote)
+                        except Exception:
+                            pass
+                    try:
+                        self._name_flow.last_bound = None
+                    except Exception:
+                        pass
+                self._log_turn("helper", _name_reply)
+                self._display("Wren", _name_reply)
+                self._speak_and_wait(_name_reply)
+                return None
         # The memory (way 2): the same importance pipeline as a
         # chat turn, filed under the speaker's name when known.
         ask_back = ""

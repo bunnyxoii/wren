@@ -2076,6 +2076,51 @@ class TestPeople(unittest.TestCase):
             fm.detect_introductions("This is Sam, my brother."),
             [("Sam", "named other", "my brother")])
 
+    def test_this_and_that_are_never_a_person(self):
+        # V40.2, voice binding build (Nov 28): "This is my
+        # girlfriend Violet" filed a person called "This"
+        # (the reversed-relation pattern reads the
+        # sentence-initial word as a name). A demonstrative
+        # is never a told name.
+        self.assertEqual(
+            fm.detect_introductions("This is my girlfriend Violet"), [])
+        self.assertEqual(
+            fm.detect_introductions("That is my brother Sam"), [])
+        # Real introductions still file.
+        self.assertEqual(
+            fm.detect_introductions("This is Violet, my girlfriend."),
+            [("Violet", "named other", "my girlfriend")])
+        self.assertEqual(
+            fm.detect_introductions("Sam is my brother"),
+            [("Sam", "named other", "my brother")])
+
+    def test_strip_pronoun_relation(self):
+        # V40.2, voice binding build (Nov 28): the trailing
+        # pronoun-relation clause splits off a binding turn
+        # so the flow sees the bare name and the relation
+        # rides as the note.
+        self.assertEqual(
+            fm.strip_pronoun_relation(
+                "That's Violet, she's my girlfriend"),
+            ("That's Violet", "my girlfriend"))
+        self.assertEqual(
+            fm.strip_pronoun_relation(
+                "This is Violet, she's my girlfriend."),
+            ("This is Violet", "my girlfriend"))
+        self.assertEqual(
+            fm.strip_pronoun_relation("Violet is my girlfriend"),
+            ("Violet is my girlfriend", ""))
+        self.assertEqual(
+            fm.strip_pronoun_relation("She's my girlfriend."),
+            ("", "my girlfriend"))
+        # A relation mentioned mid-turn is left alone.
+        self.assertEqual(
+            fm.strip_pronoun_relation(
+                "That's Violet, she's my girlfriend, and she "
+                "likes tea"),
+            ("That's Violet, she's my girlfriend, and she "
+             "likes tea", ""))
+
     def test_deterministic_answers_adversarial_rows(self):
         # The stoplist and the location-row check: a
         # possession ("has a dog") and a place ("lives in

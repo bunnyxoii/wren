@@ -66,8 +66,8 @@ def test_switch_flip_through_talk_path(tmp_path):
         "Voice is now on."
     assert json.loads(sp.read_text())["voice"] is True
     assert _cmd("is voice on?", tmp_path, paths) == "Voice is on."
-    assert "kill mode" in _cmd("turn off private mode",
-                               tmp_path, paths).lower()
+    # The "turn off private mode" leg is gone with the Nov 24,
+    # 2026 Private Mode removal — that switch no longer exists.
 
 
 def test_file_move_undo_edit_through_talk_path(tmp_path):

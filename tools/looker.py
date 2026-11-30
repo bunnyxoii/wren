@@ -19,10 +19,26 @@ is described by the VLM (#16) or, when no vision model is
 loaded, by the built-in analyse — only what was actually
 seen, never guessed.
 
+Real-time vision (Nov 28, V40.2) adds a continuous mode:
+one camera held open, frames read about twice a second,
+faces detected in memory (no still is ever written for the
+feed — only one temp still, overwritten, for the periodic
+describe), and the room pipeline fed from the frames. The
+random 3-15 minute timer is suspended while continuous is
+on — the feed replaces it — and resumes with a fresh delay
+when continuous stops. The periodic describe goes through
+the seeing loop's describe_async, which skips when a
+describe is already running: a busy describe means the
+frame is skipped, never queued, and the next interval
+describes the latest frame.
+
 Stdlib + OpenCV-when-present only. Never raises.
 """
 
+import os
 import random
+import tempfile
+import threading
 import time
 
 MIN_DELAY_SECONDS = 3 * 60
@@ -30,6 +46,65 @@ MAX_DELAY_SECONDS = 15 * 60
 # Content overlap over this with the last description spoken
 # is the same view, already said (§12.1).
 REPEAT_OVERLAP = 0.7
+# Continuous mode (Nov 28, V40.2): frames a second, and a
+# describe every ten seconds to start — a starting guess,
+# the machine sets the real pace.
+CONTINUOUS_FRAME_INTERVAL_SECONDS = 0.5
+CONTINUOUS_DESCRIBE_INTERVAL_SECONDS = 10.0
+
+# Mouth-motion sensing (Nov 28, V40.2 — voice binding,
+# §11.12): the mean pixel change in a face's mouth region
+# between two frames that counts as the mouth moving. A
+# speaking mouth reshapes a lot between two frames half a
+# second apart; a still mouth barely changes. Starting
+# guess — the real room measures it. The window a face
+# counts as speaking after its mouth last moved: 1.5 s,
+# three frames at ~2 fps, so a syllable caught between two
+# frames still counts.
+MOUTH_CHANGE_THRESHOLD = 8.0
+MOUTH_MOTION_WINDOW_SECONDS = 1.5
+
+
+def mouth_change(prev_gray, gray, box):
+    """Mean pixel change in the mouth region between two
+    grayscale frames — how much the mouth moved. ``box`` is
+    a face box in the 0-1000 space; the mouth is the lower
+    third of the face. Returns a 0-255-ish score, or 0.0
+    when the frames or the box are unusable. Pure numpy,
+    no camera, no files. Never raises."""
+    try:
+        import numpy as np
+    except Exception:
+        return 0.0
+    try:
+        if prev_gray is None or gray is None:
+            return 0.0
+        prev = np.asarray(prev_gray)
+        cur = np.asarray(gray)
+        if prev.shape != cur.shape or prev.ndim != 2:
+            return 0.0
+        height, width = prev.shape[:2]
+        if height <= 0 or width <= 0:
+            return 0.0
+        x, y, w, h = [float(v) for v in box]
+        # 0-1000 box space -> frame pixels.
+        x0 = int(x * width / 1000.0)
+        y0 = int(y * height / 1000.0)
+        x1 = int((x + w) * width / 1000.0)
+        y1 = int((y + h) * height / 1000.0)
+        # The mouth is the lower third of the face.
+        my0 = y0 + 2 * (y1 - y0) // 3
+        x0 = max(0, min(width - 1, x0))
+        x1 = max(x0 + 1, min(width, x1))
+        my0 = max(0, min(height - 1, my0))
+        y1 = max(my0 + 1, min(height, y1))
+        prev_m = prev[my0:y1, x0:x1].astype("float32")
+        cur_m = cur[my0:y1, x0:x1].astype("float32")
+        if prev_m.size == 0:
+            return 0.0
+        return float(np.mean(np.abs(cur_m - prev_m)))
+    except Exception:
+        return 0.0
 
 
 def camera_available():
@@ -138,6 +213,243 @@ class Looker:
         # The last description spoken — the content dedupe
         # reads this, not a clock.
         self.last_description = None
+        # Continuous real-time watching (Nov 28, V40.2).
+        self.continuous = False
+        self._continuous_thread = None
+        self._continuous_stop = None
+        self._continuous_capture = None
+        # Mouth-motion state (Nov 28, V40.2 — voice binding,
+        # §11.12): the last grayscale frame, and the face
+        # boxes whose mouth moved recently, (box, monotonic).
+        # In memory only, forgotten when continuous stops.
+        self._prev_gray = None
+        self._mouth_boxes = []
+
+    def mouth_moving_boxes(self, now=None, window=None):
+        """Face boxes (0-1000 space) whose mouth moved within
+        the last ``window`` seconds. The room pipeline maps
+        these to Face labels. Empty when nobody's mouth is
+        moving, or when the camera is not running. Never
+        raises."""
+        try:
+            now = now if now is not None else time.monotonic()
+            window = MOUTH_MOTION_WINDOW_SECONDS \
+                if window is None else float(window)
+            live = [(box, at) for box, at in self._mouth_boxes
+                    if now - at <= window]
+            self._mouth_boxes = live
+            # One entry per box: a mouth that moved on two
+            # frames in a row is still one moving mouth.
+            seen = []
+            for box, _at in live:
+                if box not in seen:
+                    seen.append(box)
+            return seen
+        except Exception:
+            return []
+
+    def _mouth_update(self, frame, boxes):
+        """Score mouth motion in this frame against the last
+        one, and remember the boxes whose mouth moved. The
+        frame is a numpy array from the camera; the boxes
+        are the 0-1000 detections for it. Never raises."""
+        try:
+            import numpy as np
+        except Exception:
+            return
+        try:
+            if frame is None or getattr(frame, "shape", None) is None:
+                return
+            if len(frame.shape) == 2:
+                gray = np.asarray(frame).astype("uint8")
+            elif len(frame.shape) == 3:
+                gray = np.asarray(frame).mean(axis=2).astype("uint8")
+            else:
+                return
+            now = time.monotonic()
+            if self._prev_gray is not None:
+                for box in (boxes or []):
+                    if mouth_change(self._prev_gray, gray, box) \
+                            >= MOUTH_CHANGE_THRESHOLD:
+                        self._mouth_boxes.append((tuple(box), now))
+            # Keep only the recent window — old motion is
+            # not speech.
+            self._mouth_boxes = [
+                (box, at) for box, at in self._mouth_boxes
+                if now - at <= MOUTH_MOTION_WINDOW_SECONDS]
+            self._prev_gray = gray
+        except Exception:
+            pass
+
+    def start_continuous(self, on_boxes=None,
+                         describe_async_fn=None,
+                         frame_interval=None,
+                         describe_interval=None,
+                         capture=None, detect_fn=None):
+        """Hold the camera open and watch continuously: read a
+        frame about twice a second, detect faces in memory,
+        hand the boxes to ``on_boxes`` (the room pipeline),
+        and every ``describe_interval`` seconds write one
+        temp still and ask ``describe_async_fn`` to describe
+        it — the seeing loop's describe_async, which skips
+        when a describe is already running, so a busy
+        describe means the frame is skipped, never queued.
+
+        ``capture`` and ``detect_fn`` are for scripted tests:
+        a capture-like object with read()/release()/isOpened()
+        and a detector like room_vision.detect_faces_array.
+        Production passes neither and the camera is opened
+        here. Returns (ok, error) — a plain refusal when
+        there is no camera, or when the session is not on.
+        The random timer is suspended while continuous runs.
+        Never raises."""
+        try:
+            if self.continuous:
+                return True, ""
+            if not self.active or not self.consent:
+                return False, ("looking is not on for this session")
+            frame_interval = CONTINUOUS_FRAME_INTERVAL_SECONDS \
+                if frame_interval is None else float(frame_interval)
+            describe_interval = CONTINUOUS_DESCRIBE_INTERVAL_SECONDS \
+                if describe_interval is None else float(describe_interval)
+            cap = capture
+            if cap is None:
+                try:
+                    import cv2
+                except Exception:
+                    return False, ("OpenCV is not installed, so I "
+                                   "cannot use the camera.")
+                cap = cv2.VideoCapture(0)
+                try:
+                    if not cap.isOpened():
+                        cap.release()
+                        return False, ("No camera was found — I "
+                                       "cannot look.")
+                except Exception:
+                    return False, ("No camera was found — I "
+                                   "cannot look.")
+            else:
+                try:
+                    if not cap.isOpened():
+                        return False, ("No camera was found — I "
+                                       "cannot look.")
+                except Exception:
+                    return False, ("No camera was found — I "
+                                   "cannot look.")
+            if detect_fn is None:
+                try:
+                    from tools import room_vision as rvmod
+                    detect_fn = rvmod.detect_faces_array
+                except Exception:
+                    detect_fn = None
+            self._continuous_capture = cap
+            self._continuous_stop = threading.Event()
+            self.continuous = True
+            thread = threading.Thread(
+                target=self._continuous_loop,
+                args=(on_boxes, describe_async_fn,
+                      frame_interval, describe_interval,
+                      detect_fn),
+                daemon=True)
+            self._continuous_thread = thread
+            thread.start()
+            return True, ""
+        except Exception as e:
+            self.continuous = False
+            return False, "Continuous watching failed (%s)." \
+                % e.__class__.__name__
+
+    def _continuous_loop(self, on_boxes, describe_async_fn,
+                         frame_interval, describe_interval,
+                         detect_fn):
+        """The continuous thread: read, detect, hand the
+        boxes on, describe on the interval. A failed read
+        is a missed frame, not a crash — the loop waits and
+        tries again. Never raises."""
+        try:
+            cap = self._continuous_capture
+            stop = self._continuous_stop
+            last_describe = 0.0
+            still_path = os.path.join(
+                tempfile.gettempdir(), "wren_look_realtime.jpg")
+            while stop is not None and not stop.is_set():
+                try:
+                    ok, frame = cap.read()
+                except Exception:
+                    ok, frame = False, None
+                if ok and frame is not None:
+                    boxes = []
+                    if detect_fn is not None:
+                        try:
+                            found = detect_fn(frame)
+                            boxes = (found or {}).get("boxes") or []
+                        except Exception:
+                            boxes = []
+                    # Mouth motion (voice binding, §11.12):
+                    # which face's mouth is moving in this
+                    # frame — scored before the boxes are
+                    # handed on, so the pipeline reads fresh
+                    # motion for the same frame.
+                    try:
+                        self._mouth_update(frame, boxes)
+                    except Exception:
+                        pass
+                    try:
+                        if on_boxes is not None:
+                            on_boxes(list(boxes))
+                    except Exception:
+                        pass
+                    now = time.time()
+                    if describe_async_fn is not None and \
+                            now - last_describe >= describe_interval:
+                        last_describe = now
+                        try:
+                            import cv2
+                            cv2.imwrite(still_path, frame)
+                            describe_async_fn(still_path)
+                        except Exception:
+                            pass
+                try:
+                    stop.wait(frame_interval)
+                except Exception:
+                    time.sleep(frame_interval)
+        except Exception:
+            pass
+
+    def stop_continuous(self):
+        """Stop continuous watching and release the camera.
+        The random timer resumes with a fresh delay, so a
+        look does not fire the moment continuous stops.
+        Returns True. Never raises."""
+        try:
+            if self._continuous_stop is not None:
+                self._continuous_stop.set()
+            thread = self._continuous_thread
+            if thread is not None and thread.is_alive():
+                thread.join(timeout=2.0)
+            cap = self._continuous_capture
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+            self._continuous_capture = None
+            self._continuous_thread = None
+            self._continuous_stop = None
+            self.continuous = False
+            # Mouth motion dies with continuous watching:
+            # the last frame and the moving boxes are
+            # session-only, never kept past the session.
+            self._prev_gray = None
+            self._mouth_boxes = []
+            try:
+                self.next_at = time.time() + next_delay()
+            except Exception:
+                pass
+            return True
+        except Exception:
+            self.continuous = False
+            return True
 
     def start_session(self):
         """Per-session consent: the owner said yes to looking
@@ -151,6 +463,7 @@ class Looker:
         return True, ""
 
     def end_session(self):
+        self.stop_continuous()
         self.consent = False
         self.active = False
         return True
@@ -159,6 +472,9 @@ class Looker:
         now = now if now is not None else time.time()
         if not self.active or not self.consent:
             return False, "looking is not on for this session"
+        if self.continuous:
+            return False, ("continuous watching is on — the "
+                           "random timer is suspended")
         if self.is_busy is not None:
             try:
                 if self.is_busy():

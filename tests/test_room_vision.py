@@ -34,6 +34,7 @@ sys.path.insert(0, str(BASE))
 
 from tools import board as boardmod
 from tools import looker as lookmod
+from tools import people_session as psmod
 from tools import room_vision as rvmod
 from tools import seeing_loop as seemod
 
@@ -61,6 +62,13 @@ def _feed(vision, boxes, at, vlm_text=None, hand_raised=None):
                              hand_raised=hand_raised, at=at)
 
 
+def _entered_only(fired):
+    """The 'entered' triggers in a feed — other triggers
+    (a face looking at the camera after three still
+    frames) do not count here."""
+    return [t for t in fired if t["kind"] == "entered"]
+
+
 # --- Entering ----------------------------------------------------------
 
 
@@ -79,18 +87,154 @@ def test_entering_fires_once_when_a_new_face_appears():
     assert fired[0]["label"] == "Face 2"
     assert "came into the room" in fired[0]["text"]
     assert fired[0]["reason"]
-    # The same room again: no repeat.
-    assert _feed(vision, [LEFT, CENTRED], NOW + 2) == []
+    # The same room again: no repeat entrance. (CENTRED
+    # has sat still for three frames by now, so a
+    # "looking" trigger may fire — only entrances count
+    # here.)
+    assert _entered_only(_feed(vision, [LEFT, CENTRED], NOW + 2)) \
+        == []
 
 
 def test_entering_fires_again_after_a_face_leaves_and_returns():
     vision = _vision()
     _feed(vision, [CENTRED], NOW)
     assert len(_feed(vision, [LEFT, CENTRED], NOW + 1)) == 1
-    assert _feed(vision, [CENTRED], NOW + 2) == []
-    fired = _feed(vision, [LEFT, CENTRED], NOW + 3)
+    # LEFT leaves for three frames — past the two-frame
+    # grace, so its label retires — and comes back as a
+    # new face, asked about again. (CENTRED sits still, so
+    # a "looking" trigger may fire on the second frame —
+    # only entrances count here.)
+    assert _entered_only(_feed(vision, [CENTRED], NOW + 2)) == []
+    assert _feed(vision, [CENTRED], NOW + 3) == []
+    assert _feed(vision, [CENTRED], NOW + 4) == []
+    fired = _feed(vision, [LEFT, CENTRED], NOW + 5)
     assert len(fired) == 1
     assert fired[0]["kind"] == "entered"
+    assert fired[0]["label"] == "Face 3"
+
+
+# --- Overlap-stable labels -------------------------------------------
+# (Nov 28, V40.2 — label fix): labels follow the person by
+# box overlap, not screen position. A new face entering on
+# the left must not shift existing labels, or a name bound
+# to a label could slide onto a different person.
+
+FAR_LEFT = (0, 350, 90, 180)
+
+
+def test_new_face_on_the_left_does_not_shift_labels():
+    vision = _vision()
+    _feed(vision, [CENTRED], NOW)
+    tracker = vision.tracker
+    assert tracker.faces["Face 1"]["box"] == CENTRED
+    fired = _feed(vision, [LEFT, CENTRED], NOW + 1)
+    assert len(fired) == 1
+    assert fired[0]["label"] == "Face 2"
+    # CENTRED kept its label; LEFT is the new face.
+    assert tracker.faces["Face 1"]["box"] == CENTRED
+    assert tracker.faces["Face 2"]["box"] == LEFT
+    # A third face further left: still no shift.
+    _feed(vision, [FAR_LEFT, LEFT, CENTRED], NOW + 2)
+    assert tracker.faces["Face 1"]["box"] == CENTRED
+    assert tracker.faces["Face 2"]["box"] == LEFT
+    assert tracker.faces["Face 3"]["box"] == FAR_LEFT
+
+
+def test_binding_still_points_at_the_same_person_after_a_new_face_enters():
+    vision = _vision()
+    _feed(vision, [CENTRED], NOW)
+    _feed(vision, [LEFT, CENTRED], NOW + 1)
+    flow = vision.name_flow
+    flow.handle("That is Person 2, Violet")
+    handled, reply = flow.handle("yes")
+    assert handled and flow.name_for("Face 2") == "Violet"
+    # A new face walks in on the left: Face 2 is still
+    # LEFT, and the name still points at that face.
+    _feed(vision, [FAR_LEFT, LEFT, CENTRED], NOW + 2)
+    assert vision.tracker.faces["Face 2"]["box"] == LEFT
+    assert flow.name_for("Face 2") == "Violet"
+    assert vision.display_faces_now() == [
+        "Person 1", "Violet", "Person 3"]
+
+
+def test_brief_gap_keeps_the_label_and_fires_no_re_entry():
+    vision = _vision()
+    _feed(vision, [CENTRED], NOW)
+    _feed(vision, [LEFT, CENTRED], NOW + 1)
+    # LEFT blinks off for one frame, then comes back: same
+    # label, and the room does not announce an entrance for
+    # someone who never left. (CENTRED has sat still for
+    # three frames by now, so a "looking" trigger may fire
+    # on the gap frame — only entrances count there.)
+    assert _entered_only(_feed(vision, [CENTRED], NOW + 2)) == []
+    fired = _feed(vision, [LEFT, CENTRED], NOW + 3)
+    assert fired == []
+    assert vision.tracker.faces["Face 2"]["box"] == LEFT
+
+
+def test_face_gone_past_the_grace_gets_a_fresh_label():
+    vision = _vision()
+    _feed(vision, [CENTRED], NOW)
+    _feed(vision, [LEFT, CENTRED], NOW + 1)
+    # LEFT leaves for three frames: past the two-frame
+    # grace, its label retires and is never reused.
+    # (CENTRED sits still, so a "looking" trigger may fire
+    # on the second frame — only entrances count there.)
+    assert _entered_only(_feed(vision, [CENTRED], NOW + 2)) == []
+    assert _feed(vision, [CENTRED], NOW + 3) == []
+    assert _feed(vision, [CENTRED], NOW + 4) == []
+    assert "Face 2" not in vision.tracker.labels()
+    assert vision.tracker.held_labels() == []
+    # It comes back: a new face, asked about again.
+    fired = _feed(vision, [LEFT, CENTRED], NOW + 5)
+    assert len(fired) == 1
+    assert fired[0]["kind"] == "entered"
+    assert fired[0]["label"] == "Face 3"
+    assert "Who is that?" in fired[0]["text"]
+
+
+def test_labels_start_fresh_each_session():
+    tracker = psmod.SessionPeopleTracker()
+    tracker.start()
+    tracker.update([CENTRED])
+    tracker.update([LEFT, CENTRED])
+    assert tracker.labels() == ["Face 1", "Face 2"]
+    assert tracker.end_session() is True
+    assert tracker.labels() == []
+    assert tracker.held_labels() == []
+    # A new session starts the numbering over: Face 1 in
+    # the new session is a different face, and nothing
+    # about the old session's labels survives.
+    tracker.start()
+    assert tracker.update([CENTRED]) == {"Face 1": CENTRED}
+
+
+def test_entering_two_unnamed_faces_asks_only_the_leftmost():
+    # V40.2, voice binding build (Nov 28, §11): one question
+    # at a time. When several unnamed faces enter in one
+    # frame, only the leftmost is asked about — the room
+    # asks one question, the owner answers one name, and
+    # the others wait. The announcement still names every
+    # entrance.
+    vision = _vision()
+    assert _feed(vision, [], NOW) == []
+    right = (700, 350, 150, 200)
+    fired = _feed(vision, [LEFT, CENTRED, right], NOW + 1)
+    assert len(fired) == 3
+    assert fired[0]["label"] == "Face 1"
+    assert fired[0]["text"] == \
+        "Person 1 just came into the room. Who is that?"
+    assert fired[1]["label"] == "Face 2"
+    assert fired[1]["text"] == "Person 2 just came into the room."
+    assert "Who is that?" not in fired[1]["text"]
+    assert fired[2]["label"] == "Face 3"
+    assert fired[2]["text"] == "Person 3 just came into the room."
+    assert "Who is that?" not in fired[2]["text"]
+    # Only the leftmost was asked: a bare name binds Face 1.
+    flow = vision.name_flow
+    handled, reply = flow.handle("That's Violet")
+    assert handled
+    assert "Is Person 1 Violet" in reply
 
 
 # --- Looking -----------------------------------------------------------
@@ -301,7 +445,8 @@ def _trigger_candidate(kind, label, text):
 
 def test_visual_trigger_narrates_when_the_room_is_quiet():
     cand = _trigger_candidate(
-        "entered", "Face 2", "Face 2 just came into the room.")
+        "entered", "Face 2",
+        "Person 2 just came into the room. Who is that?")
     board = boardmod.Board({}, base=None)
     decision = boardmod.decide(
         board, [cand], switches=dict(ON), now=NOW, hour=12,
@@ -316,7 +461,8 @@ def test_visual_trigger_narrates_at_night_and_stays_silent_when_snoozed():
     # 23:00 narrates. A snooze ("that's enough", "stay quiet
     # for a while") does silence it.
     cand = _trigger_candidate(
-        "entered", "Face 2", "Face 2 just came into the room.")
+        "entered", "Face 2",
+        "Person 2 just came into the room. Who is that?")
     board = boardmod.Board({}, base=None)
     decision = boardmod.decide(
         board, [cand], switches=dict(ON), now=NOW, hour=23,
@@ -343,7 +489,7 @@ def test_visual_trigger_fires():
 
 def test_visual_trigger_never_interrupts_someone_talking():
     cand = _trigger_candidate(
-        "looking", "Face 1", "Face 1 is looking at the camera.")
+        "looking", "Face 1", "Person 1 is looking at the camera.")
     board = boardmod.Board({}, base=None)
     decision = boardmod.decide(
         board, [cand], switches=dict(ON), busy=True,
@@ -356,7 +502,8 @@ def test_a_waiting_message_beats_a_visual_trigger():
         "id": 1, "author": "Alex", "role": "owner",
         "text": "Wren, what time is it?", "received_at": NOW})
     cand = _trigger_candidate(
-        "entered", "Face 2", "Face 2 just came into the room.")
+        "entered", "Face 2",
+        "Person 2 just came into the room. Who is that?")
     board = boardmod.Board({}, base=None)
     decision = boardmod.decide(
         board, [msg, cand], switches=dict(ON), now=NOW, hour=12)
@@ -368,11 +515,11 @@ def test_a_waiting_message_beats_a_visual_trigger():
 def test_visual_trigger_topic_is_per_face():
     first = boardmod.visual_trigger_candidate({
         "kind": "entered", "label": "Face 2",
-        "text": "Face 2 just came into the room.",
+        "text": "Person 2 just came into the room. Who is that?",
         "reason": "scripted", "at": NOW})
     second = boardmod.visual_trigger_candidate({
         "kind": "entered", "label": "Face 3",
-        "text": "Face 3 just came into the room.",
+        "text": "Person 3 just came into the room. Who is that?",
         "reason": "scripted", "at": NOW})
     assert first["topic"] != second["topic"]
     assert first["kind"] == "sight"

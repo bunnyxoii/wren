@@ -13,6 +13,7 @@ look_and_talk), which keep their own behaviour.
 """
 
 __all__ = ["eyes_free_active", "blind_modes_active",
+           "vision_mode", "realtime_active", "vision_halves",
            "write_guard_reason"]
 
 import json
@@ -88,3 +89,61 @@ def blind_modes_active(switches):
     says so plainly instead of reading anything."""
     s = switches or {}
     return bool(s.get("blind_modes"))
+
+
+def vision_mode(switches):
+    """The vision mode: "pictures" or "realtime".
+
+    A stored setting, not a switch (Nov 28, V40.2 — the
+    real-time vision build): it holds two values, and a switch
+    is on or off. Anything else stored — an old value, a
+    typo — reads as "pictures", the safe default. Never
+    raises."""
+    try:
+        mode = (switches or {}).get("vision_mode", "pictures")
+    except Exception:
+        return "pictures"
+    return mode if mode in ("pictures", "realtime") else "pictures"
+
+
+def realtime_active(switches):
+    """True when real-time vision is EFFECTIVELY running.
+
+    The mode says "realtime" AND the master is on AND at
+    least one vision engine is on. No engine means the mode
+    falls back to pictures, plainly — there is nothing to
+    describe with. There is NO capability or RAM gate here
+    (Nov 28 — Q5): if a PC is not powerful enough it simply
+    will not be able to use real-time, and no guard decides
+    that for the owner. Never raises."""
+    try:
+        s = switches or {}
+        if vision_mode(s) != "realtime":
+            return False
+        if not s.get("master", True):
+            return False
+        return bool(s.get("vision_builtin")) or bool(s.get("vision_vlm"))
+    except Exception:
+        return False
+
+
+def vision_halves(switches):
+    """Which real-time halves can run: {"camera": bool,
+    "screen": bool}.
+
+    The camera half needs the camera on (look-and-talk, or
+    eyes-free, is the consent gate for looking — see the
+    looker driver); the screen half needs Screen watch on
+    (or eyes-free). One half off drops only that half: the
+    mode stays "realtime" for the half still running. Never
+    raises."""
+    try:
+        s = switches or {}
+        eyes = eyes_free_active(s)
+        return {
+            "camera": bool(s.get("camera")) and (
+                bool(s.get("look_and_talk")) or eyes),
+            "screen": bool(s.get("screen")) or eyes,
+        }
+    except Exception:
+        return {"camera": False, "screen": False}

@@ -30,8 +30,10 @@ same mechanism gui/app.py uses) so a guard firing often is
 visible as a signal the model is struggling.
 """
 
+import json
 import logging
 import re
+import time
 
 _log = logging.getLogger("wren.identity_guard")
 
@@ -265,6 +267,153 @@ _YOUR_NAME_RE = re.compile(
 _YOU_ARE_CALLED_RE = re.compile(
     r"\byou(?:['\u2019]?re| are)\s+called\s+([^.!?\n]+)", re.I)
 _QUOTED_RE = re.compile(r"\"[^\"]*\"|'[^']*'")
+_MONTHS = ("january", "february", "march", "april", "may", "june",
+           "july", "august", "september", "october", "november",
+           "december", "jan", "feb", "mar", "apr", "jun", "jul",
+           "aug", "sep", "sept", "oct", "nov", "dec")
+
+
+def _norm_value(value):
+    """A specific value, normalised for comparison: lowercased,
+    whitespace collapsed, edge punctuation off, "9 pm" as
+    "9pm", "09:30" as "9:30", an ISO date as "28 november
+    2026" (so a date the brain states as 2026-11-28 still
+    matches the today line's "28 November 2026"). Both sides
+    of every grounding comparison go through this, so a value
+    matches however the brain spaced it. Never raises."""
+    try:
+        v = " ".join(str(value or "").lower().split())
+        v = v.strip(" .!\"'“”‘’()[]")
+        v = re.sub(r"\s+([ap]m)\b", r"\1", v)
+        v = re.sub(r"\b0(\d):", r"\1:", v)
+        v = re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", v)
+        v = v.replace(",", "")
+        _iso_months = ("january", "february", "march", "april",
+                       "may", "june", "july", "august",
+                       "september", "october", "november",
+                       "december")
+
+        def _iso(m):
+            try:
+                y, mo, d = int(m.group(1)), int(m.group(2)), \
+                    int(m.group(3))
+                return "%d %s %d" % (d, _iso_months[mo - 1], y)
+            except Exception:
+                return m.group(0)
+
+        v = re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", _iso, v)
+        return " ".join(v.split())
+    except Exception:
+        return ""
+
+
+_TIME_RE = re.compile(
+    r"\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[ap]m)?\b"
+    r"|\b\d{1,2}\s?[ap]m\b"
+    r"|\bat\s+\d{1,2}\b", re.I)
+_DATE_RE = re.compile(
+    r"\b\d{1,2}\s+(?:" + "|".join(_MONTHS) + r")\.?"
+    r"(?:\s+\d{4})?\b"
+    r"|\b(?:" + "|".join(_MONTHS) + r")\.?\s+\d{1,2}"
+    r"(?:st|nd|rd|th)?(?:\s*,?\s*\d{4})?\b"
+    r"|\b\d{4}-\d{2}-\d{2}\b", re.I)
+_QUOTED_SPAN_RE = re.compile(
+    r"[\"“”]([^\"“”]+)[\"”]|'([^']+)'")
+_TITLE_ATTR_RE = re.compile(
+    r"\b(?:from|by|off)\s+[A-Z]|\b(?:album|track|song)\b", re.I)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
+
+# Lookup-claims: the reply says a lookup happened. Fires only
+# when no lookup ran this turn (the caller passes lookup_ran).
+# "I searched my memory" / "looked it up in my notes" are
+# recall, not a web lookup — excluded, so a true recall claim
+# never fires.
+_LOOKUP_CLAIM_RES = (
+    re.compile(r"\bi['\u2019]?(?:ve| have) just "
+               r"(?:pulled|looked up|found)\b", re.I),
+    re.compile(r"\bi looked (?:it )?up\b"
+               r"(?!\s+in my (?:notes|memory))", re.I),
+    re.compile(r"\bi searched\b"
+               r"(?!\s+(?:my memory|through my|my notes))", re.I),
+    re.compile(r"\bpulled\s+[^.!?\n]{0,60}?\sfrom\b", re.I),
+    re.compile(r"\bweather\.com\b", re.I),
+    re.compile(r"\bfrom a reliable\b", re.I),
+)
+
+# What a replaced sentence becomes, per kind — Wren's own
+# words, carrying no time, date, title, or lookup-claim, so
+# the guard can never fire on its own output.
+_UNGROUNDED_FALLBACKS = {
+    "time": "I don't know what time that is — I didn't look it up.",
+    "date": "I don't know what date that is — I didn't look it up.",
+    "title": "I don't know that one — I only know the ones you "
+             "told me about.",
+    "lookup": "I didn't look that up.",
+}
+
+
+def _split_sentences(text):
+    """A reply as sentences, terminators kept. Never raises."""
+    try:
+        parts = _SENTENCE_SPLIT_RE.split(str(text or ""))
+        return [p for p in parts if p.strip()]
+    except Exception:
+        return [str(text or "")] if text else []
+
+
+def _find_specifics(text):
+    """The specific values in one text: [{"kind", "value",
+    "span"}] for times, dates, and quoted titles with an
+    artist/album attribution. The value is normalised for
+    grounding comparison; the span is the exact matched text.
+    Quoted spans without attribution ("he said 'hello'") are
+    not titles. Never raises."""
+    found = []
+    try:
+        for m in _TIME_RE.finditer(str(text or "")):
+            found.append({"kind": "time",
+                          "value": _norm_value(m.group(0)),
+                          "span": m.group(0)})
+        for m in _DATE_RE.finditer(str(text or "")):
+            found.append({"kind": "date",
+                          "value": _norm_value(m.group(0)),
+                          "span": m.group(0)})
+        for sentence in _split_sentences(text):
+            if not _TITLE_ATTR_RE.search(sentence):
+                continue
+            for m in _QUOTED_SPAN_RE.finditer(sentence):
+                title = (m.group(1) or m.group(2) or "").strip()
+                if title:
+                    found.append({"kind": "title",
+                                  "value": _norm_value(title),
+                                  "span": m.group(0)})
+    except Exception:
+        return found
+    return found
+
+
+def _value_grounded(value, grounded_norm):
+    """True when a normalised value appears in any normalised
+    grounded text. Dates also match month-day in either order
+    ("november 28" against "28 november 2026"), so a date the
+    brain states in the other order still counts as grounded.
+    Never raises."""
+    try:
+        if not value:
+            return True
+        for g in grounded_norm:
+            if value in g:
+                return True
+        for g in grounded_norm:
+            for month in _MONTHS:
+                if month in value:
+                    m = re.search(r"\b(\d{1,2})\b", value)
+                    if m and (("%s %s" % (month, m.group(1))) in g
+                              or ("%s %s" % (m.group(1), month)) in g):
+                        return True
+        return False
+    except Exception:
+        return True
 
 
 def _norm_text(value):
@@ -286,11 +435,58 @@ def _clean_claim_topic(value):
     return value
 
 
-def check_reply_claims(reply, store, people=None):
+# A greeting that addresses someone by name: "Hey Violet!",
+# "Hi, Bunny," — at the start of the reply or of a sentence.
+# The addressed words must be capitalised in the text (a name);
+# the group is the address itself, so stripping it leaves a
+# clean reply behind.
+_VOCATIVE_RE = re.compile(
+    r"(?:^|[.!?]\s+)(?P<addr>(?i:hey|hi|hello|hiya)[,!]?\s+"
+    r"[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)?[,.!?]?)")
+
+
+def _known_names(people, store=None):
+    """Every known person's name, lowercased: the people-book
+    keys, their aliases, and the owner's name. Never raises."""
+    names = set()
+    try:
+        book = (people or {}).get("people", {}) or {}
+        for key, rec in book.items():
+            if key:
+                names.add(" ".join(str(key).split()).lower())
+            if isinstance(rec, dict):
+                for alias in rec.get("aliases") or []:
+                    if alias:
+                        names.add(
+                            " ".join(str(alias).split()).lower())
+        if store is not None:
+            from tools import forever_memory as _fm
+            owner = _fm.owner_name(people, store)
+            if owner:
+                names.add(" ".join(str(owner).split()).lower())
+    except Exception:
+        pass
+    return names
+
+
+def _strip_span(text, span):
+    """Remove the first occurrence of span from text, tidying
+    the space and punctuation it leaves. Never raises."""
+    try:
+        out = str(text or "").replace(span, "", 1)
+        out = re.sub(r"\s+([,.!?])", r"\1", out)
+        out = re.sub(r"\s{2,}", " ", out).strip()
+        return out
+    except Exception:
+        return text or ""
+
+
+def check_reply_claims(reply, store, people=None, speaker_name=None,
+                       lookup_text=None, grounded_texts=None):
     """Check one reply's claims about the owner against live
     memory rows. Returns a list of findings, each {"kind",
     "claim", "memory", "row_id"} — [] means nothing checkable
-    contradicted memory. Two checks, both with a high bar:
+    contradicted memory. Four checks, all with a high bar:
     - polarity: "you like/love X" against a live "dislike"
       row for topic X (and the reverse). The topic must match
       a live row's topic exactly (normalised) — the match is
@@ -298,6 +494,15 @@ def check_reply_claims(reply, store, people=None):
     - owner name: "your name is X" / "you are called X" where
       X is not the stored owner name. Inactive when no owner
       name is known.
+    - vocative (Nov 29): the reply greets someone by name
+      ("Hey Violet!") who is not the person speaking. The
+      name must be a known person's name from the people book
+      and must differ from the speaker's name. Inactive when
+      no speaker name is known.
+    - ungrounded (Nov 29): a specific time/date/title in the
+      reply whose value is in neither the lookup result nor
+      the grounded texts. Only when a lookup ran (lookup_text
+      given) — with no lookup the mechanical guard owns this.
     Quoted spans are stripped before matching, so quoting the
     owner's words back ("You said 'I hate fences'") never
     counts as the app claiming it. Never raises."""
@@ -344,38 +549,107 @@ def check_reply_claims(reply, store, people=None):
                             "claim": m.group(0).strip(),
                             "memory": "Your name is %s." % owner,
                             "row_id": None})
+        # Vocative (Nov 29): greeting the wrong person by name.
+        # The addressed name must be a KNOWN person's name and
+        # must differ from the speaker's name — "Hey there" and
+        # "Hey Bunny" (to Bunny) never fire. Only when a speaker
+        # name is known; a guest turn has none, so it skips.
+        if speaker_name:
+            known = _known_names(people, store)
+            speaker = " ".join(str(speaker_name).split()).lower()
+            for m in _VOCATIVE_RE.finditer(text):
+                addressed = " ".join(m.group("addr").split())
+                # The address is "Hey <name>" — the name is the
+                # words after the greeting.
+                name_words = re.split(
+                    r"^(?:hey|hi|hello|hiya)[,!]?\s+",
+                    addressed, flags=re.I)
+                name = (name_words[-1] if name_words else "")
+                name = " ".join(str(name).split()).strip(" ,.!?\"'")
+                if name and name.lower() in known \
+                        and name.lower() != speaker:
+                    findings.append({
+                        "kind": "vocative",
+                        "claim": m.group("addr").strip(),
+                        "memory": "You are talking to %s."
+                                  % " ".join(
+                                      str(speaker_name).split()),
+                        "row_id": None})
+                    break
+        # Ungrounded (Nov 29): a specific time/date/title the
+        # reply states that neither the lookup result nor the
+        # grounded texts contain. Only when a lookup ran — the
+        # lookup result is what the reply should have used, so
+        # a value missing from it (and from memory) is the
+        # brain inventing instead of reporting. The raw reply
+        # is scanned here, not the quote-stripped text: quoted
+        # titles live inside quotes.
+        if lookup_text:
+            grounded = [_norm_value(t)
+                        for t in (grounded_texts or [])]
+            grounded.append(_norm_value(lookup_text))
+            for spec in _find_specifics(str(reply)):
+                if not _value_grounded(spec["value"], grounded):
+                    findings.append({
+                        "kind": "ungrounded",
+                        "claim": spec["span"],
+                        "memory": "The lookup said: %s"
+                                  % str(lookup_text)[:200],
+                        "row_id": None})
+                    break
         return findings
     except Exception:
         return []
 
 
-def reflect_reply(reply, prompt, store, people, generate_fn):
+def reflect_reply(reply, prompt, store, people, generate_fn,
+                  speaker_name=None, lookup_text=None,
+                  grounded_texts=None, user_text=""):
     """Checker-gated self-reflection for one reply. Runs
     check_reply_claims; when it finds nothing, returns
     (reply, False). When it finds a contradiction, re-prompts
     the brain ONCE with the checker's finding — the memory row
     the reply contradicts — re-checks the new reply, and
     returns it when clean. When the second reply still fails
-    the check, returns a plain fallback that says so and
-    quotes the memory row — never the flagged-wrong reply.
+    the check, returns a plain fallback: for polarity/name
+    findings it says so and quotes the memory row; for a
+    vocative finding it strips the wrong-name greeting; for an
+    ungrounded finding it runs the mechanical guard over the
+    reply — never the flagged-wrong reply.
     ``generate_fn(prompt)`` is the caller's brain call (the
     same shape as the first generation) and returns
     {"ok", "text"}; ``prompt`` is the prompt the first reply
-    was generated from. Never raises: any failure returns the
-    original reply, unchanged. Returns (text, reflected)."""
+    was generated from. ``speaker_name`` is the name of the
+    person the reply addresses (the owner's name on owner
+    turns); ``lookup_text`` is the lookup result this turn
+    (None when no lookup ran); ``grounded_texts`` are the other
+    grounded texts; ``user_text`` is the owner's turn. All four
+    are optional — without them the checker behaves exactly as
+    before. Never raises: any failure returns the original
+    reply, unchanged. Returns (text, reflected)."""
     try:
-        findings = check_reply_claims(reply, store, people)
+        findings = check_reply_claims(
+            reply, store, people, speaker_name=speaker_name,
+            lookup_text=lookup_text, grounded_texts=grounded_texts)
         if not findings:
             return reply, False
         if generate_fn is None:
             return reply, False
         first = findings[0]
-        correction = (
-            "\n\n(Correction before you answer again: the reply "
-            "just given said %r, but what is saved in memory is "
-            "%r. Answer again, saying what the memory says, not "
-            "what the last reply said.)"
-            % (first["claim"], first["memory"]))
+        if first["kind"] == "vocative":
+            correction = (
+                "\n\n(Correction before you answer again: the reply "
+                "just given said %r, but %r. Answer again, "
+                "addressing the person you are talking to by "
+                "their own name, or with no name at all.)"
+                % (first["claim"], first["memory"]))
+        else:
+            correction = (
+                "\n\n(Correction before you answer again: the reply "
+                "just given said %r, but what is saved in memory is "
+                "%r. Answer again, saying what the memory says, not "
+                "what the last reply said.)"
+                % (first["claim"], first["memory"]))
         for _attempt in range(MAX_REFLECTION_ATTEMPTS):
             try:
                 result = generate_fn(prompt + correction)
@@ -386,13 +660,112 @@ def reflect_reply(reply, prompt, store, people, generate_fn):
             new_text = result.get("text") or ""
             if not new_text.strip():
                 return reply, False
-            if not check_reply_claims(new_text, store, people):
+            if not check_reply_claims(
+                    new_text, store, people,
+                    speaker_name=speaker_name,
+                    lookup_text=lookup_text,
+                    grounded_texts=grounded_texts):
                 return new_text, True
             reply = new_text
+        if first["kind"] == "vocative":
+            stripped = _strip_span(reply, first["claim"])
+            return (stripped if stripped.strip() else
+                    "What would you like me to do?"), True
+        if first["kind"] == "ungrounded":
+            cleaned, _fired, _f = guard_ungrounded(
+                reply, user_text, grounded_texts or [],
+                lookup_ran=True, lookup_text=lookup_text)
+            return cleaned, True
         return ("I think I may have that mixed up — what I have "
                 "saved is: %s" % first["memory"]), True
     except Exception:
         return reply, False
+
+
+# --- Ungrounded-specifics guard (Nov 29, hallucination fix, lever 3)
+# Talk test, Nov 28: the brain claimed a sunset time (18:53) it
+# never looked up — inventing the source too ("weather.com,
+# updated at ...") — and recommended a Rush song ("Limb of the
+# Night") that does not exist. Both are specific values with no
+# grounding anywhere in the turn. This guard is deterministic:
+# it finds specific times, dates, quoted titles, and
+# lookup-claims in a reply and checks each value against the
+# turn's grounded set (the owner's words, the prompt the brain
+# was given — which already carries the live memory lines, the
+# identity context, the project note, and today's date — and the
+# lookup result when a lookup ran). A value found in the
+# grounded set passes untouched: a time the owner stated, a time
+# in memory, a song the owner named, a time a lookup returned.
+# A value found nowhere is replaced, sentence by sentence, with
+# a plain "I don't know" in Wren's own words. Pure functions of
+# (reply, grounded texts): no model, no disk, never raises.
+
+
+def guard_ungrounded(reply, user_text, grounded_texts, lookup_ran,
+                     lookup_text=None, log_path=None):
+    """Catch invented specifics in one reply. Returns
+    (text, fired, findings): ``findings`` is [{"kind", "claim",
+    "sentence"}] — [] when nothing fired. A fired sentence is
+    replaced whole with the per-kind plain fallback (see
+    _UNGROUNDED_FALLBACKS); untouched sentences keep their
+    exact wording, so a reply that is mostly true loses only
+    the invented sentence. ``grounded_texts`` are the other
+    grounded texts besides the owner's words (the prompt is the
+    usual one — it already carries memory, identity, project
+    note, and today). ``lookup_ran`` says a lookup actually
+    ran and returned this turn; lookup-claims ("I looked it
+    up") only fire when it is False. ``log_path`` (optional)
+    is a JSONL file each firing is appended to — one line per
+    finding ({"time", "kind", "claim", "sentence"}) — so a live
+    run can prove the guard fired; None writes nothing and the
+    function stays pure. Never raises: any failure returns the
+    reply unchanged."""
+    try:
+        grounded = [_norm_value(user_text)]
+        grounded += [_norm_value(t) for t in (grounded_texts or [])]
+        if lookup_text:
+            grounded.append(_norm_value(lookup_text))
+        findings = []
+        out = []
+        for sentence in _split_sentences(reply):
+            kind = None
+            claim = None
+            for spec in _find_specifics(sentence):
+                if not _value_grounded(spec["value"], grounded):
+                    kind, claim = spec["kind"], spec["span"]
+                    break
+            if kind is None and not lookup_ran:
+                for pattern in _LOOKUP_CLAIM_RES:
+                    m = pattern.search(sentence)
+                    if m:
+                        kind, claim = "lookup", m.group(0)
+                        break
+            if kind is None:
+                out.append(sentence)
+            else:
+                findings.append({"kind": kind, "claim": claim,
+                                 "sentence": sentence})
+                out.append(_UNGROUNDED_FALLBACKS[kind])
+        if not findings:
+            return reply, False, []
+        if log_path:
+            try:
+                from pathlib import Path as _Path
+                _lp = _Path(log_path)
+                _lp.parent.mkdir(parents=True, exist_ok=True)
+                _stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+                with open(_lp, "a", encoding="utf-8") as _fh:
+                    for _f in findings:
+                        _fh.write(json.dumps({
+                            "time": _stamp, "kind": _f["kind"],
+                            "claim": _f["claim"],
+                            "sentence": _f["sentence"]},
+                            ensure_ascii=False) + "\n")
+            except Exception:
+                pass
+        return " ".join(out), True, findings
+    except Exception:
+        return reply, False, []
 
 
 # --- Identity-only reply check (Fix A, Nov 22) ------------------------

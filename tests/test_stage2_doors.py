@@ -125,12 +125,14 @@ def test_flip_longest_match_wins(tmp_path):
         is True
 
 
-def test_flip_never_master_private_memory(tmp_path):
+def test_flip_never_master_memory(tmp_path):
+    # The "turn off private mode" leg is gone with the Nov 24,
+    # 2026 Private Mode removal — that switch no longer exists,
+    # so there is nothing left to refuse. The master and memory
+    # legs below are unchanged.
     sp = _switches(tmp_path)
     assert "switches tab" in flip.handle_chat_turn(
         "turn off master", switches_path=sp).lower()
-    assert "kill mode" in flip.handle_chat_turn(
-        "turn off private mode", switches_path=sp).lower()
     assert "memory" in flip.handle_chat_turn(
         "turn off memory write", switches_path=sp).lower()
     # Nothing was flipped.

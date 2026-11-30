@@ -416,14 +416,17 @@ class GuiStopButtonTestCase(unittest.TestCase):
             started = threading.Event()
             release = threading.Event()
 
-            def fake_turn(text, owner_rec=None):
+            def fake_turn(text, owner_rec=None, name_flow=None):
                 # Mirror the real generation contract: hold the
                 # slot, clear the flag at the start, honour a
                 # stop by returning the stopped reply. Stage 5
                 # S7: _send_chat passes owner_rec (the owner
                 # recognition coordinator) to chat_turn, so the
                 # fake takes it too — and ignores it, like the
-                # real turn would for this text.
+                # real turn would for this text. Nov 28, V40.2:
+                # _send_chat also passes name_flow (the
+                # session-only name book) — the fake takes that
+                # too, and ignores it the same way.
                 with runner._GENERATION_LOCK:
                     runner.clear_stop()
                     started.set()

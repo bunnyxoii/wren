@@ -88,7 +88,7 @@ def _make_loop(session, hear_fn, texts, replies=None, spoken=None,
                learn_person_fn=None, owner_rec=None, owner_names=(),
                open_loops_fn=None, headphones=None, switches_path=None,
                stop_calls=None, marks=None, mark_processed_fn=None,
-               trust_base=None):
+               trust_base=None, name_flow=None, mouth_fn=None):
     """A loop with fakes. ``texts`` is the transcription queue;
     ``replies`` the brain replies; ``spoken`` records spoken
     text; ``prompts`` records brain prompts; ``history`` records
@@ -129,7 +129,8 @@ def _make_loop(session, hear_fn, texts, replies=None, spoken=None,
         owner_rec=owner_rec, owner_names=owner_names,
         open_loops_fn=open_loops_fn or (lambda: []),
         headphones=headphones, switches_path=switches_path,
-        trust_base=trust_base)
+        trust_base=trust_base, name_flow=name_flow,
+        mouth_fn=mouth_fn)
     return loop
 
 
@@ -1229,3 +1230,197 @@ def test_live_capture_with_no_microphones_refuses_plainly():
     ok, reason = capture.open()
     assert not ok
     assert reason
+
+
+# --- voice name binding (Nov 28, V40.2 — §11) -----------------------
+# The owner answering the room's "Who is that?" out loud:
+# the loop runs the turn through the same BindingChatFlow as
+# typed chat, speaks the question and the confirmation, and
+# files the name. Mouth motion attributes a turn to the face
+# whose mouth is moving — exactly one moving mouth, never a
+# guess. Scripted only: the tracker, the mouth, and the
+# memory hook are fakes; no camera, no microphones.
+
+
+def _binding_loop_setup(tmp_path, texts, reports=None, mouth_fn=None):
+    """A loop whose room just asked about Face 2, with the
+    memory hook recording into a fresh store. Returns
+    (loop, tracker, flow, store, people, spoken, history)."""
+    from tools import people_session as psmod
+    store = fm.empty_store()
+    people = fm.empty_people()
+    remember, learn_person = almod.room_memory_hook(
+        store, people, save_fn=lambda: None)
+    tracker = psmod.SessionPeopleTracker()
+    tracker.start()
+    tracker.update([(50, 10, 50, 50), (200, 10, 50, 50)])
+    flow = psmod.BindingChatFlow(tracker)
+    flow.note_asked("Face 2")
+    session = _FakeSession(
+        list(reports) if reports is not None
+        else [_report(addressee="for Wren") for _ in texts])
+    spoken = []
+    history = []
+    loop = _make_loop(
+        session, lambda: (_streams(), None, ""),
+        list(texts), spoken=spoken, history=history,
+        remember_fn=remember, learn_person_fn=learn_person,
+        name_flow=flow, mouth_fn=mouth_fn,
+        switches_path=_switches_file(tmp_path))
+    return loop, tracker, flow, store, people, spoken, history
+
+
+def test_loop_voice_binding_asks_then_confirms(tmp_path):
+    loop, _tracker, flow, store, people, spoken, _history = \
+        _binding_loop_setup(tmp_path, ["That's Violet", "yes"])
+    loop.run(max_turns=2)
+    _wait_spoken(loop)
+    assert "Is Person 2 Violet" in " ".join(spoken)
+    assert "Got it" in " ".join(spoken)
+    assert flow.name_for("Face 2") == "Violet"
+    assert fm.lookup_person(people, "Violet") is not None
+    # A binding turn is never filed as a fact.
+    assert fm.live_rows(store) == []
+
+
+def test_loop_voice_binding_no_means_no(tmp_path):
+    loop, _tracker, flow, store, people, spoken, _history = \
+        _binding_loop_setup(tmp_path, ["That's Violet", "no"])
+    loop.run(max_turns=2)
+    _wait_spoken(loop)
+    assert "no name linked" in " ".join(spoken)
+    assert flow.name_for("Face 2") is None
+    assert fm.lookup_person(people, "Violet") is None
+    assert fm.live_rows(store) == []
+
+
+def test_loop_voice_binding_unclear_answer_binds_nothing(tmp_path):
+    loop, _tracker, flow, _store, people, spoken, _history = \
+        _binding_loop_setup(tmp_path, ["That's Violet", "hmm", "yes"])
+    loop.run(max_turns=3)
+    _wait_spoken(loop)
+    assert flow.name_for("Face 2") is None
+    assert fm.lookup_person(people, "Violet") is None
+    # The late "yes" was ordinary chat, not a confirmation.
+    assert "Got it" not in " ".join(spoken)
+
+
+def test_loop_voice_binding_refuses_when_face_left(tmp_path):
+    loop, tracker, flow, _store, people, spoken, _history = \
+        _binding_loop_setup(tmp_path, ["That's Violet", "yes"])
+    summary = {"stopped_reason": "", "turns_heard": 0,
+               "turns_logged": 0, "turns_answered": 0,
+               "facts_stored": 0, "echoes_skipped": 0,
+               "tv_skipped": 0, "natters": 0}
+    loop._handle_turn(
+        _report(addressee="for Wren"), _streams(), None, summary)
+    _wait_spoken(loop)
+    assert "Is Person 2 Violet" in " ".join(spoken)
+    # Face 2 leaves between the question and the answer.
+    tracker.update([(50, 10, 50, 50)])
+    loop._transcribe_fn = lambda samples: ("yes", "")
+    loop._handle_turn(
+        _report(addressee="for Wren"), _streams(), None, summary)
+    _wait_spoken(loop)
+    assert "left the room" in " ".join(spoken)
+    assert flow.name_for("Face 2") is None
+    assert fm.lookup_person(people, "Violet") is None
+
+
+def test_loop_voice_binding_pronoun_relation_files_the_note(tmp_path):
+    loop, _tracker, flow, _store, people, spoken, _history = \
+        _binding_loop_setup(
+            tmp_path, ["That's Violet, she's my girlfriend", "yes"])
+    loop.run(max_turns=2)
+    _wait_spoken(loop)
+    assert "Got it" in " ".join(spoken)
+    assert flow.name_for("Face 2") == "Violet"
+    record = fm.lookup_person(people, "Violet")
+    assert record is not None
+    assert "met in the room" in record.get("notes", [])
+    assert "my girlfriend" in record.get("notes", [])
+
+
+def test_loop_mouth_moving_attributes_a_bound_face(tmp_path):
+    # Face 2 is already bound to Violet; her mouth moves
+    # while she speaks, so the turn is filed under her name
+    # with no "I'm Violet" needed.
+    from tools import people_session as psmod
+    store = fm.empty_store()
+    people = fm.empty_people()
+    remember, learn_person = almod.room_memory_hook(
+        store, people, save_fn=lambda: None)
+    tracker = psmod.SessionPeopleTracker()
+    tracker.start()
+    tracker.update([(50, 10, 50, 50), (200, 10, 50, 50)])
+    flow = psmod.BindingChatFlow(tracker)
+    flow.handle("That is Person 2, Violet")
+    flow.handle("yes")
+    assert flow.name_for("Face 2") == "Violet"
+    session = _FakeSession([_report(addressee="for Wren")])
+    history = []
+    loop = _make_loop(
+        session, lambda: (_streams(), None, ""),
+        ["I start my new job on Monday"], history=history,
+        remember_fn=remember, learn_person_fn=learn_person,
+        name_flow=flow, mouth_fn=lambda: ["Face 2"],
+        switches_path=_switches_file(tmp_path))
+    loop.run(max_turns=1)
+    rows = fm.live_rows(store)
+    assert len(rows) == 1
+    assert rows[0].get("person") == "Violet"
+    assert history[0] == ("Violet", "I start my new job on Monday")
+
+
+def test_loop_mouth_moving_falls_back_when_no_mouth_moves(tmp_path):
+    from tools import people_session as psmod
+    store = fm.empty_store()
+    people = fm.empty_people()
+    remember, learn_person = almod.room_memory_hook(
+        store, people, save_fn=lambda: None)
+    tracker = psmod.SessionPeopleTracker()
+    tracker.start()
+    tracker.update([(50, 10, 50, 50), (200, 10, 50, 50)])
+    flow = psmod.BindingChatFlow(tracker)
+    flow.handle("That is Person 2, Violet")
+    flow.handle("yes")
+    session = _FakeSession([_report(addressee="for Wren")])
+    history = []
+    loop = _make_loop(
+        session, lambda: (_streams(), None, ""),
+        ["I start my new job on Monday"], history=history,
+        remember_fn=remember, learn_person_fn=learn_person,
+        name_flow=flow, mouth_fn=lambda: [],
+        switches_path=_switches_file(tmp_path))
+    loop.run(max_turns=1)
+    rows = fm.live_rows(store)
+    assert len(rows) == 1
+    assert rows[0].get("person") == "a guest"
+    assert history[0][0] == "guest"
+
+
+def test_loop_mouth_moving_never_guesses_when_two_move(tmp_path):
+    from tools import people_session as psmod
+    store = fm.empty_store()
+    people = fm.empty_people()
+    remember, learn_person = almod.room_memory_hook(
+        store, people, save_fn=lambda: None)
+    tracker = psmod.SessionPeopleTracker()
+    tracker.start()
+    tracker.update([(50, 10, 50, 50), (200, 10, 50, 50)])
+    flow = psmod.BindingChatFlow(tracker)
+    flow.handle("That is Person 2, Violet")
+    flow.handle("yes")
+    session = _FakeSession([_report(addressee="for Wren")])
+    history = []
+    loop = _make_loop(
+        session, lambda: (_streams(), None, ""),
+        ["I start my new job on Monday"], history=history,
+        remember_fn=remember, learn_person_fn=learn_person,
+        name_flow=flow, mouth_fn=lambda: ["Face 1", "Face 2"],
+        switches_path=_switches_file(tmp_path))
+    loop.run(max_turns=1)
+    rows = fm.live_rows(store)
+    assert len(rows) == 1
+    assert rows[0].get("person") == "a guest"
+    assert history[0][0] == "guest"

@@ -399,16 +399,19 @@ class TestRoomVisionDisplay(unittest.TestCase):
             boxes=[(100, 100, 50, 50), (300, 100, 50, 50)],
             switches={"camera": True, "people_tracker": True})
         self.assertEqual(vision.faces_now(), ["Face 1", "Face 2"])
+        # Nov 28, V40.2 — the display shows Person labels for
+        # unnamed faces (Q1: "Person 1 / Person 2 in-session");
+        # only the raw labels stay "Face N".
         self.assertEqual(vision.display_faces_now(),
-                         ["Face 1", "Face 2"])
+                         ["Person 1", "Person 2"])
         vision.tracker.mark_owner("Face 2")
         self.assertEqual(vision.display_faces_now(),
-                         ["Face 1",
-                          "Face 2 — Owner (this session)"])
+                         ["Person 1",
+                          "Person 2 — Owner (this session)"])
         # Triggers keep the raw labels — only the display
         # changes.
         self.assertEqual(vision.faces_now(), ["Face 1", "Face 2"])
-        self.assertIn("Face 2 — Owner (this session)",
+        self.assertIn("Person 2 — Owner (this session)",
                       vision.status()["faces_display"])
 
 

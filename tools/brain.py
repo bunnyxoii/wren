@@ -2401,3 +2401,91 @@ def generate_vision(prompt, image_path, models_dir=None,
     out["route"] = r
     out["guide"] = _guide
     return out
+
+
+def hold_vision_server(models_dir=None):
+    """Hold the vision model server up for real-time vision
+    (Nov 28, V40.2): route the vision slot the same way
+    generate_vision does, and start (or reuse) its server so
+    describes do not pay a model load every time.
+
+    Returns {"ok": True, "handle": ..., "port": ...,
+    "already": bool, "model": ...} or {"ok": False, "error":
+    ...}. "already" is True when the server was already
+    running for this model — the caller must NOT stop it then
+    (it belongs to the held set, or to the multi-model path);
+    "already" False means the caller holds the handle and
+    stops it with release_vision_server(). A failed start is
+    a plain error — the caller degrades to built-in-only
+    vision and says so plainly, never a gate. Never raises."""
+    b = switch_block()
+    if b:
+        return {"ok": False, "error": b}
+    try:
+        r = route("vision", models_dir)
+    except Exception as e:
+        return {"ok": False,
+                "error": ("I could not check which vision model to use "
+                          "(%s) — carrying on without one." % e)}
+    if r["model"] is None:
+        return {"ok": False, "error": r["status"]}
+    if local_runner(models_dir) == "gpt4all":
+        return {"ok": False,
+                "error": ("Vision needs the llama runner — this install "
+                          "uses GPT4All, and GPT4All cannot see images.")}
+    from tools import runner
+    routed = r.get("mmproj")
+    if routed and Path(routed).is_absolute():
+        mmproj_path = Path(routed)
+        if not mmproj_path.is_file():
+            return {"ok": False,
+                    "error": (f"Routed to {r['model']} but its "
+                              f"mmproj (vision projector) {routed} "
+                              f"is not there any more — this model "
+                              f"cannot see without it.")}
+    else:
+        mmproj_name = vision_mmproj(models_dir, r["model"])
+        if not mmproj_name:
+            return {"ok": False,
+                    "error": (f"Routed to {r['model']} but its mmproj "
+                              f"(vision projector) is not in models/ — "
+                              f"this model cannot see without it.")}
+        d = Path(models_dir) if models_dir else MODELS_DIR
+        mmproj_path = d / mmproj_name
+    model_path = Path(r["on_disk"]["path"])
+    try:
+        started = runner.server_for(
+            model_path, r["output_reserve"], mmproj=mmproj_path)
+    except Exception as e:
+        return {"ok": False,
+                "error": ("The vision model could not be started "
+                          "(%s)." % e.__class__.__name__)}
+    if not started.get("ok"):
+        return {"ok": False, "error": started.get("error") or
+                "The vision model could not be started."}
+    return {"ok": True, "handle": started.get("handle"),
+            "port": started.get("port"),
+            "already": bool(started.get("already")),
+            "model": r["model"]}
+
+
+def release_vision_server(held):
+    """Release a server held by hold_vision_server(): stop it
+    only when this hold started it ("already" False). A server
+    that was already running ("already" True) belongs to
+    someone else — the held set, or the multi-model path —
+    and is left alone. Safe to call with None, or twice.
+    Returns True. Never raises."""
+    try:
+        if not held or not isinstance(held, dict):
+            return True
+        if held.get("already"):
+            return True
+        handle = held.get("handle")
+        if handle is None:
+            return True
+        from tools import runner
+        runner.stop_server(handle)
+        return True
+    except Exception:
+        return True

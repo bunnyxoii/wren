@@ -1779,6 +1779,50 @@ _REL_REV_ANY_RE = re.compile(
     r"(?i:\s+is my) (" + "|".join(_RELATION_WORDS) + r")\b")
 
 
+# Pronoun-relation clauses (talk-test finding 1, 2026-11-28):
+# "This is Violet, she's my girlfriend" — the relation reaches
+# the introduced name through a pronoun, so neither relation
+# pattern sees it and the person is filed with no note (and,
+# worse, as the owner). The copula is "she's/he's/they're" or
+# "she is/he is/they are"; the relation is any relation word,
+# singular or plural ("they're my friends" files "my friend").
+_PRONOUN_REL_RE = re.compile(
+    r"\b(?:she|he|they)(?:'s|'re| is| are)\s+my\s+"
+    r"(" + "|".join(_RELATION_WORDS) + r")s?\b",
+    re.IGNORECASE)
+
+# The same pronoun-relation clause, anchored at the end of
+# the turn — used to split it off before the name-binding
+# flow sees the turn (Nov 28, V40.2 — voice binding, §11):
+# "That's Violet, she's my girlfriend" must reach the flow
+# as "That's Violet" (which its bare-name pattern matches)
+# with the relation carried separately as the note.
+_PRONOUN_REL_TAIL_RE = re.compile(
+    r",?\s*\b(?:she|he|they)(?:'s|'re| is| are)\s+my\s+"
+    r"(" + "|".join(_RELATION_WORDS) + r")s?\b\s*[.!]?\s*$",
+    re.IGNORECASE)
+
+
+def strip_pronoun_relation(text):
+    """Split a trailing pronoun-relation clause off a turn.
+
+    Returns (stripped, note): "That's Violet, she's my
+    girlfriend" -> ("That's Violet", "my girlfriend");
+    a turn with no such clause comes back unchanged with
+    an empty note. Only a clause at the very end counts —
+    a relation mentioned mid-turn ("... she's my girlfriend,
+    and she likes tea") is left alone. Never raises."""
+    try:
+        text = (text or "")
+        m = _PRONOUN_REL_TAIL_RE.search(text)
+        if not m:
+            return text, ""
+        return (text[:m.start()].rstrip(", ").strip(),
+                "my %s" % m.group(1).lower())
+    except Exception:
+        return text or "", ""
+
+
 def _bounded_name(text):
     """The leading 1-3 capitalised words of a value — "Violet",
     "Violet Mallory" — or None. Stops a relation match from
@@ -5208,8 +5252,11 @@ def detect_introductions(text):
         # reversed-relation pattern reads the sentence-initial
         # word as a name), and that bogus record then matched
         # every "What is...?" turn in identity_context (Nov 17).
+        # "This" and "That" are demonstratives, never names:
+        # "This is my girlfriend Violet" must not file a person
+        # called "This" (Nov 28, V40.2 — voice binding build).
         if key in ("what", "who", "which", "when", "where", "why",
-                   "how", "whose", "whom"):
+                   "how", "whose", "whom", "this", "that"):
             return
         if key in seen:
             return
@@ -5228,6 +5275,26 @@ def detect_introductions(text):
         _add(m.group(2), "named other", "my %s" % m.group(1))
     for m in _REL_REV_ANY_RE.finditer(text or ""):
         _add(m.group(1), "named other", "my %s" % m.group(2))
+    # Pronoun relations (talk-test finding 1, 2026-11-28): a
+    # relation attached by pronoun — "This is Violet, she's my
+    # girlfriend" — belongs to the one person introduced bare
+    # by "this is" in the same turn who has no note yet. Only
+    # when exactly one such person exists: two people in play
+    # means no guess (the resolve_pronoun_subjects rule), and a
+    # self-intro ("I'm Violet. She's my girlfriend.") is about
+    # someone else, never the speaker — so only a bare "this
+    # is" intro counts as the antecedent.
+    pron = _PRONOUN_REL_RE.search(text or "")
+    if pron:
+        bare = {m.group(1).strip().lower()
+                for m in _THIS_IS_RE.finditer(text or "")
+                if not m.group(2)}
+        homeless = [i for i, (n, _r, note) in enumerate(found)
+                    if not note and n.lower() in bare]
+        if len(homeless) == 1:
+            i = homeless[0]
+            found[i] = (found[i][0], "named other",
+                        "my %s" % pron.group(1).lower())
     return found
 
 

@@ -429,7 +429,14 @@ def test_describe_element_refuses_plainly_with_no_vision_model(tmp_path):
     result = vision.describe_element(shot, (60, 60, 220, 120))
     assert result["ok"] is False
     assert result["text"] == ""
-    assert result["error"]
+    # The refusal must be ABOUT the missing vision model. A
+    # crash inside the captioner also returns ok False with a
+    # non-empty error — the missing `tempfile` import made
+    # every call fail with "the captioner failed (NameError)"
+    # (Nov 29) and the bare non-empty check hid it. Both
+    # genuine wordings name the model.
+    err = result["error"].lower()
+    assert "vision" in err or "brain" in err or "model" in err
 
 
 def test_describe_element_refuses_a_bad_box(tmp_path):

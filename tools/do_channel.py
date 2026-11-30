@@ -263,14 +263,24 @@ DECISION_GRAMMAR = (
 # path in cmd_talk, which takes it into the (ungrammared) talk
 # prompt. Keyed by the turn text: a stash from a fuzzy/compound
 # rewrite or a turn that never reaches the talk reply is dropped
-# plainly instead of leaking into a later turn.
-_STASH = {"text": None, "observation": None}
+# plainly instead of leaking into a later turn. The stash also
+# records which action produced the observation and whether it
+# succeeded (Nov 29, hallucination fix: the reply guard needs
+# to know whether a lookup actually ran — a failed lookup
+# grounds nothing).
+_STASH = {"text": None, "observation": None, "action": None,
+          "ok": False}
 
 
-def stash_observation(text, observation):
-    """Hold an observation for the talk reply of this turn."""
+def stash_observation(text, observation, action=None, ok=False):
+    """Hold an observation for the talk reply of this turn.
+    ``action`` is the do-channel action that produced it
+    ("research" when a lookup ran); ``ok`` says the action
+    succeeded. Existing two-arg callers keep working."""
     _STASH["text"] = text
     _STASH["observation"] = observation
+    _STASH["action"] = action
+    _STASH["ok"] = bool(ok)
 
 
 def take_observation(text):
@@ -280,7 +290,27 @@ def take_observation(text):
         obs = _STASH["observation"]
     _STASH["text"] = None
     _STASH["observation"] = None
+    _STASH["action"] = None
+    _STASH["ok"] = False
     return obs
+
+
+def take_observation_with_action(text):
+    """Take the stashed observation with the action that
+    produced it: (observation, action, ok). Same take as
+    take_observation — the stash is cleared either way."""
+    obs = None
+    action = None
+    ok = False
+    if _STASH.get("text") == text and _STASH.get("observation"):
+        obs = _STASH["observation"]
+        action = _STASH.get("action")
+        ok = bool(_STASH.get("ok"))
+    _STASH["text"] = None
+    _STASH["observation"] = None
+    _STASH["action"] = None
+    _STASH["ok"] = False
+    return obs, action, ok
 
 
 def has_observation(text):
