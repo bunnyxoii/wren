@@ -8845,6 +8845,8 @@ def cmd_v15(a):
         from tools import image_gen as imagemod
         runner = imagemod.get_image_runner()
         out = str(BASE / "runs" / "picture.png")
+        print("Making your picture — this usually takes a few "
+              "minutes on your machine.")
         result = runner.generate(text, out)
         if isinstance(result, dict) and result.get("ok"):
             print("Picture saved to %s." % out)

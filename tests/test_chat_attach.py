@@ -9,6 +9,17 @@ import json
 import sys
 from pathlib import Path
 
+# PIL is imported at module top ON PURPOSE (Nov 30): the _png helper
+# used to import it lazily inside the function, and three pack runs
+# (Nov 28, Nov 30 x2) failed all 8 picture tests with
+# "ValueError: unknown file extension: .png" — the lazy import
+# resolved to the system Pillow (10.2.0) with its PNG plugin
+# unregistered, while the same tests pass standalone. Binding PIL
+# here, at collection time, pins the good copy before any test
+# code runs; _png also calls Image.init() so the PNG plugin is
+# registered for whichever copy is loaded.
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from gui import chat as chatmod
@@ -24,8 +35,8 @@ def _switches(**kw):
 
 
 def _png(tmp_path, name="pic.png"):
-    from PIL import Image
     p = tmp_path / name
+    Image.init()  # register the PNG plugin (see the module-top note)
     Image.new("RGB", (20, 20), "blue").save(str(p))
     return p
 

@@ -1166,6 +1166,182 @@ PICTURE_INSTALL_STATUS = BASE / "self" / "picture-libs-install.json"
 _INSTALL_LOCK = threading.Lock()
 _INSTALL_RUNNING = False
 
+# V40.2 (Dec 1, picture fixes): one line per picture ask, to
+# self/picture-decisions.log — which gate stopped it, the
+# device actually used, and how long the owner waited. On a
+# tester's PC that file alone answers "why did no picture
+# come out" in a minute.
+PICTURE_DECISION_LOG = BASE / "self" / "picture-decisions.log"
+# The exact words for a picture stopped by the owner (Fix 4):
+# handle_chat_turn returns this verbatim, never wrapped in
+# "I could not draw that (...)".
+_STOPPED_MESSAGE = "Stopped — no picture was made."
+# The honest size of the picture-libraries download (Fix 2):
+# the CUDA install is roughly 2-3 GB, the CPU install about
+# 200 MB — the old message said "about 200 MB" for both.
+_PICTURE_LIBRARY_SIZE = ("about 2-3 GB with a graphics card, "
+                         "about 200 MB without")
+# Generation progress (Fix 5): set while a picture is being
+# made, cleared when it finishes — the GUI polls it and shows
+# elapsed time instead of a bare "thinking".
+_PICTURE_PROGRESS = {"active": False, "started": None, "prompt": ""}
+_PICTURE_PROGRESS_LOCK = threading.Lock()
+# The running picture worker (Fix 4): tracked so Stop can kill
+# it — the timeout path already kills the process group, and
+# Stop reuses exactly that. _STOP_REQUESTED is set only when a
+# worker is actually running, and cleared at the start of the
+# next generation, so a stale stop can never poison a later
+# picture.
+_CURRENT_WORKER = None
+_CURRENT_WORKER_LOCK = threading.Lock()
+_STOP_REQUESTED = False
+
+
+def _log_picture_decision(prompt, outcome, device="", wait_s=None,
+                          detail=""):
+    """One line per picture ask, to self/picture-decisions.log:
+    when, what was asked, which gate stopped it (switch /
+    hardware / libraries / model / timeout / worker_error /
+    stopped / no_prompt) or "success", the device actually used
+    (cuda / cpu / "" when no generation ran), and how long the
+    owner waited. One JSON object per line, so the file can be
+    read by eye or by a script. Never raises."""
+    try:
+        line = {"at": time.strftime("%Y-%m-%d %H:%M:%S",
+                                    time.localtime()),
+                "prompt": (prompt or "")[:100],
+                "outcome": outcome,
+                "device": device or "",
+                "wait_s": (round(float(wait_s), 1)
+                           if wait_s is not None else None),
+                "detail": (detail or "")[:200]}
+        PICTURE_DECISION_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with PICTURE_DECISION_LOG.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line) + "\n")
+    except Exception:
+        pass
+
+
+def _gate_outcome_for_detail(detail):
+    """Map a plain gate message to its decision-log outcome
+    (switch / hardware / libraries / model / worker_error), by
+    the words the gate itself uses. Only for the in-process
+    load path, where the gate is known by its message alone.
+    Never raises."""
+    try:
+        text = (detail or "").lower()
+    except Exception:
+        return "worker_error"
+    if "switch is off" in text or "master switch is off" in text:
+        return "switch"
+    if "cannot run" in text:
+        return "hardware"
+    if "libraries" in text:
+        return "libraries"
+    if "model" in text:
+        return "model"
+    return "worker_error"
+
+
+def _bytes_str(n):
+    """Plain size words: 4.3 GB, 512 MB, 0 B. Never raises."""
+    try:
+        n = float(n)
+    except Exception:
+        return ""
+    if n >= 1024 ** 3:
+        return "%.1f GB" % (n / 1024 ** 3)
+    if n >= 1024 ** 2:
+        return "%d MB" % round(n / 1024 ** 2)
+    if n >= 1024:
+        return "%d KB" % round(n / 1024)
+    return "%d B" % int(n)
+
+
+def _install_time_str(at):
+    """A status-file epoch as clock time (HH:MM), or "" when it
+    cannot be read. Never raises."""
+    try:
+        return time.strftime("%H:%M", time.localtime(float(at)))
+    except Exception:
+        return ""
+
+
+def _model_size_bytes(model_dir):
+    """Bytes of a picture model on disk: a single file's own
+    size, a folder's total, 0 when it is not there. Never
+    raises."""
+    try:
+        d = Path(model_dir)
+        if d.is_file():
+            return d.stat().st_size
+        if d.is_dir():
+            return dir_size_bytes(d)
+    except Exception:
+        pass
+    return 0
+
+
+def picture_progress():
+    """Whether a picture is being made right now, and for how
+    long: {"active", "elapsed_s", "prompt"}. The GUI polls this
+    and shows the elapsed time while a picture is being made.
+    Never raises."""
+    try:
+        with _PICTURE_PROGRESS_LOCK:
+            active = bool(_PICTURE_PROGRESS["active"])
+            started = _PICTURE_PROGRESS["started"]
+            prompt = _PICTURE_PROGRESS["prompt"]
+        if not active or started is None:
+            return {"active": False, "elapsed_s": 0.0, "prompt": ""}
+        return {"active": True,
+                "elapsed_s": max(0.0, time.monotonic() - started),
+                "prompt": prompt}
+    except Exception:
+        return {"active": False, "elapsed_s": 0.0, "prompt": ""}
+
+
+def _picture_progress_start(prompt):
+    try:
+        with _PICTURE_PROGRESS_LOCK:
+            _PICTURE_PROGRESS["active"] = True
+            _PICTURE_PROGRESS["started"] = time.monotonic()
+            _PICTURE_PROGRESS["prompt"] = (prompt or "")[:100]
+    except Exception:
+        pass
+
+
+def _picture_progress_stop():
+    try:
+        with _PICTURE_PROGRESS_LOCK:
+            _PICTURE_PROGRESS["active"] = False
+            _PICTURE_PROGRESS["started"] = None
+            _PICTURE_PROGRESS["prompt"] = ""
+    except Exception:
+        pass
+
+
+def request_picture_stop():
+    """Stop a picture that is being made right now: kill the
+    running worker's process group (the same kill the timeout
+    path already uses) and mark the run stopped, so the turn
+    answers "Stopped — no picture was made." instead of
+    waiting for the worker to finish. Returns True when a
+    worker was running and was killed, False when no picture
+    was being made. Never raises."""
+    global _STOP_REQUESTED
+    try:
+        with _CURRENT_WORKER_LOCK:
+            proc = _CURRENT_WORKER
+            if proc is not None:
+                _STOP_REQUESTED = True
+        if proc is not None:
+            _kill_process_group(proc)
+            return True
+        return False
+    except Exception:
+        return False
+
 
 def detect_picture_gpu(run=None):
     """Whether this machine has an NVIDIA graphics card pictures
@@ -1495,9 +1671,10 @@ def picture_libraries_state(start=False):
             return ("installing",
                     "The picture libraries are still downloading "
                     "(torch, torchvision, diffusers, transformers "
-                    "and accelerate — a big download, a few minutes). "
-                    "Ask me again when it is done and I will draw "
-                    "the picture.")
+                    "and accelerate — " + _PICTURE_LIBRARY_SIZE +
+                    ", a big download, a few minutes on a fast "
+                    "connection). Ask me again when it is done and "
+                    "I will draw the picture.")
         st = _read_picture_install_status()
         try:
             age = time.time() - float(st.get("at") or 0)
@@ -1508,20 +1685,43 @@ def picture_libraries_state(start=False):
                 st.get("detail")
                 or "The picture libraries could not be installed.")
         if st.get("status") == "installing" and age < 1800:
+            # V40.2 (Dec 1, picture fixes): "installing" with no
+            # install thread running in this process is STALE —
+            # the app was closed mid-install and the daemon
+            # thread died with it, so nothing is downloading at
+            # all. The top of this function already returned
+            # when _INSTALL_RUNNING is True, so reaching here
+            # means the install is dead. Never report the stale
+            # state: restart the install on a real picture ask,
+            # or say it stopped (a report-only probe never
+            # starts a download).
+            if not start:
+                return ("missing_library",
+                        "The picture libraries install stopped — "
+                        "the app was closed while it was "
+                        "downloading. It will start again when you "
+                        "next ask for a picture.")
+            _INSTALL_RUNNING = True
+            _write_picture_install_status("installing", "downloading")
+            threading.Thread(
+                target=_install_picture_libraries_background,
+                daemon=True).start()
             return ("installing",
-                    "The picture libraries are still downloading "
-                    "(torch, torchvision, diffusers, transformers "
-                    "and accelerate — a big download, a few minutes). "
-                    "Ask me again when it is done and I will draw "
-                    "the picture.")
+                    "The earlier picture-libraries install stopped "
+                    "when the app was closed — starting it again "
+                    "now (torch, torchvision, diffusers, "
+                    "transformers and accelerate, " +
+                    _PICTURE_LIBRARY_SIZE + "). Ask me again when "
+                    "it is done and I will draw the picture.")
         if not start:
             return ("missing_library",
                     "The picture libraries are not installed yet "
                     "(torch, torchvision, diffusers, transformers "
                     "and accelerate) — they download automatically "
-                    "the first time you ask for a picture (about "
-                    "200 MB, a few minutes). No need to install "
-                    "anything by hand.")
+                    "the first time you ask for a picture (" +
+                    _PICTURE_LIBRARY_SIZE + ", a few minutes on a "
+                    "fast connection, longer on a slow one). No "
+                    "need to install anything by hand.")
         _INSTALL_RUNNING = True
         _write_picture_install_status("installing", "downloading")
         threading.Thread(
@@ -1530,9 +1730,11 @@ def picture_libraries_state(start=False):
         return ("installing",
                 "The picture libraries are not installed yet — I "
                 "am downloading them now (torch, torchvision, "
-                "diffusers, transformers and accelerate, about 200 MB — a few "
-                "minutes on a slow connection). Ask me again when "
-                "it is done and I will draw the picture.")
+                "diffusers, transformers and accelerate, " +
+                _PICTURE_LIBRARY_SIZE + " — a few minutes on a "
+                "fast connection, longer on a slow one). Ask me "
+                "again when it is done and I will draw the "
+                "picture.")
 
 
 def _weight_mismatch_message(exc, model_dir, variant):
@@ -1643,7 +1845,9 @@ def _plain_timeout_message(timeout_s):
         when = "%d seconds" % int(round(timeout_s))
     return ("The picture got stuck, so I stopped it after %s instead "
             "of letting it keep eating the computer. No picture was "
-            "made. Try a smaller picture or fewer steps." % when)
+            "made. Try a smaller picture or fewer steps. Pick SD "
+            "Turbo in the Models tab for a 1-step picture — it is "
+            "much faster." % when)
 
 
 def _stderr_tail(err_bytes, limit=2000):
@@ -1696,27 +1900,47 @@ def _kill_process_group(proc):
 
 def _run_worker(argv, timeout_s):
     """Run a one-shot worker with a time limit. Returns
-    {"timed_out", "returncode", "pid", "data", "stderr_tail"}:
-    "data" is the worker's parsed stdout JSON (or None), and
-    "stderr_tail" is the last of its stderr for the error
-    message. On a timeout the whole process group is SIGKILLed
-    and waited for, so the process is really gone when this
-    returns. Never raises for a worker failure — only for a
-    failure to start the process at all."""
+    {"timed_out", "returncode", "pid", "data", "stderr_tail",
+    "stopped"}: "data" is the worker's parsed stdout JSON (or
+    None), and "stderr_tail" is the last of its stderr for the
+    error message. On a timeout the whole process group is
+    SIGKILLed and waited for, so the process is really gone
+    when this returns. "stopped" is True when the owner pressed
+    Stop while the worker ran (request_picture_stop kills the
+    same process group) — the caller then says "Stopped — no
+    picture was made." instead of the timeout words. Never
+    raises for a worker failure — only for a failure to start
+    the process at all."""
+    global _CURRENT_WORKER
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE,
                             cwd=str(BASE), start_new_session=True)
+    with _CURRENT_WORKER_LOCK:
+        _CURRENT_WORKER = proc
+    timed_out = False
     try:
         out_b, err_b = proc.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:
         _kill_process_group(proc)
         out_b, err_b = proc.communicate()
-        return {"timed_out": True, "returncode": proc.returncode,
-                "pid": proc.pid, "data": None,
-                "stderr_tail": _stderr_tail(err_b)}
-    return {"timed_out": False, "returncode": proc.returncode,
-            "pid": proc.pid, "data": _parse_worker_stdout(out_b),
-            "stderr_tail": _stderr_tail(err_b)}
+        timed_out = True
+    finally:
+        with _CURRENT_WORKER_LOCK:
+            if _CURRENT_WORKER is proc:
+                _CURRENT_WORKER = None
+    with _CURRENT_WORKER_LOCK:
+        stopped = _STOP_REQUESTED
+    if stopped:
+        # The owner pressed Stop: the kill was theirs, not the
+        # timeout's — even when the timeout fired at the same
+        # moment, "Stopped" is the honest word.
+        timed_out = False
+    return {"timed_out": timed_out, "returncode": proc.returncode,
+            "pid": proc.pid,
+            "data": (None if (timed_out or stopped)
+                     else _parse_worker_stdout(out_b)),
+            "stderr_tail": _stderr_tail(err_b),
+            "stopped": stopped}
 
 
 class ImageRunner:
@@ -1831,17 +2055,22 @@ class ImageRunner:
                 link = sf.get("url") or ("https://huggingface.co/%s"
                                          % repo)
                 detail = (note + f"No picture model downloaded yet "
-                          f"({self.model_dir.name}). Download {name} "
-                          f"first — about {size_gb:.1f} GB, once, then "
-                          f"it works offline. Get it from {link} and "
-                          f"put it in {self.model_dir.parent} (see "
+                          f"({self.model_dir.name}). Wren does not "
+                          f"download picture models itself — you "
+                          f"download it yourself: get {name} first "
+                          f"(about {size_gb:.1f} GB, once, then it "
+                          f"works offline) from {link} and put it in "
+                          f"{self.model_dir.parent} (see "
                           f"MODEL_GUIDE.md).")
             else:
                 detail = (note + f"No picture model downloaded yet "
-                          f"({self.model_dir}). Download {name} first — about "
-                          f"{size_gb:.1f} GB, once, then it works offline. "
-                          f"Get it from https://huggingface.co/{repo} "
-                          f"and put its files in {self.model_dir} (see "
+                          f"({self.model_dir}). Wren does not "
+                          f"download picture models itself — you "
+                          f"download it yourself: get {name} first "
+                          f"(about {size_gb:.1f} GB, once, then it "
+                          f"works offline) from "
+                          f"https://huggingface.co/{repo} and put "
+                          f"its files in {self.model_dir} (see "
                           "MODEL_GUIDE.md).")
             return {"state": "missing_model", "ok": False,
                     "model_repo": repo, "model_name": plain, "variant": self.variant_key,
@@ -1974,23 +2203,64 @@ class ImageRunner:
         holding one here would only waste ~4 GB of RAM while it
         works (and could tip a small PC into out-of-memory).
         Returns the same dict shape as generate()."""
+        global _STOP_REQUESTED
+        t0 = time.perf_counter()
+        # A fresh attempt clears any earlier stop: a stop only
+        # ever applies to the picture that was running when the
+        # owner pressed it.
+        with _CURRENT_WORKER_LOCK:
+            _STOP_REQUESTED = False
+
+        def _fail(error, outcome, detail="", device=""):
+            """Log the decision, then return the failure dict."""
+            _log_picture_decision(
+                prompt, outcome, device=device,
+                wait_s=time.perf_counter() - t0,
+                detail=detail or error)
+            return {"ok": False, "path": None, "seconds": None,
+                    "error": error}
+
         if self._pipe is not None:
             self.release()
         if missing_libraries(*REQUIRED_LIBRARIES):
             _state, _detail = picture_libraries_state(start=True)
             if _state != "ready":
-                return {"ok": False, "path": None, "seconds": None,
-                        "error": _detail}
+                return _fail(_detail, "libraries")
         st = self.status()
         if st["state"] == "installing":
-            return {"ok": False, "path": None, "seconds": None,
-                    "error": st["detail"]}
+            return _fail(st["detail"], "libraries")
         if st["state"] != "not_loaded":
             # Gate states are not cached as load failures (see
             # load() above): the owner may fix the cause right
             # after, and the next ask must see the fixed state.
-            return {"ok": False, "path": None, "seconds": None,
-                    "error": st["detail"]}
+            _outcome = {"disabled": "switch",
+                        "not_available_hardware": "hardware",
+                        "missing_library": "libraries",
+                        "missing_model": "model",
+                        "damaged_model": "model",
+                        "unavailable": "worker_error"}.get(
+                            st["state"], "worker_error")
+            return _fail(st["detail"], _outcome)
+        # V40.2 (Dec 1, picture fixes): re-check the card at
+        # generation time. The install may have seen a graphics
+        # card, but if torch cannot see it now (missing or old
+        # driver) the picture would silently run on the CPU and
+        # time out after an hour — refuse plainly instead, and
+        # say to update the driver.
+        _device, _low = _picture_device()
+        _gpu = detect_picture_gpu()
+        if _device == "cpu" and _gpu.get("has_gpu"):
+            _name = _gpu.get("name") or "your graphics card"
+            return _fail(("Your graphics card (%s) is not usable "
+                          "right now — Wren cannot see it, so a "
+                          "picture would run on the CPU and take "
+                          "far too long. Update the NVIDIA driver "
+                          "and try again — no picture was made."
+                          % _name),
+                         "hardware",
+                         detail=("card %s detected but torch "
+                                 "cannot see it" % _name),
+                         device="cpu")
         job = {"model_dir": str(self.model_dir),
                "variant_key": self.variant_key,
                "prompt": prompt, "seed": seed, "size": size,
@@ -2003,16 +2273,19 @@ class ImageRunner:
                     mode="w", suffix=".json", delete=False) as fh:
                 json.dump(job, fh)
                 job_path = fh.name
+            _picture_progress_start(prompt)
             try:
                 res = _run_worker(
                     [sys.executable, "-m", "tools.image_gen_worker",
                      job_path], timeout_s)
             except Exception as exc:
-                return {"ok": False, "path": None, "seconds": None,
-                        "error": ("The picture worker could not even "
-                                  "start (%s: %s) — no picture was "
-                                  "made." % (exc.__class__.__name__,
-                                             exc))}
+                return _fail(("The picture worker could not even "
+                              "start (%s: %s) — no picture was "
+                              "made." % (exc.__class__.__name__,
+                                         exc)),
+                             "worker_error")
+            finally:
+                _picture_progress_stop()
         finally:
             if job_path:
                 try:
@@ -2031,17 +2304,24 @@ class ImageRunner:
             except Exception:
                 pass
 
+        # The device the worker actually ran on, for the
+        # decision log (and for the stopped / timeout words).
+        _dev, _ = _picture_device()
+        if res.get("stopped"):
+            _drop_tmp()
+            return _fail(_STOPPED_MESSAGE, "stopped", device=_dev)
         if res["timed_out"]:
             _drop_tmp()
-            return {"ok": False, "path": None, "seconds": None,
-                    "error": _plain_timeout_message(timeout_s)}
+            return _fail(_plain_timeout_message(timeout_s), "timeout",
+                         device=_dev)
         if res["returncode"] == -9:
             # Killed by the operating system's out-of-memory
             # killer (Linux SIGKILL, returncode -9): the worker
             # died before it could report anything itself.
             _drop_tmp()
-            return {"ok": False, "path": None, "seconds": None,
-                    "error": _PLAIN_OOM_MESSAGE}
+            return _fail(_PLAIN_OOM_MESSAGE, "worker_error",
+                         detail="worker killed (out of memory)",
+                         device=_dev)
         data = res["data"]
         if isinstance(data, dict) and data.get("ok"):
             seconds = data.get("seconds")
@@ -2052,17 +2332,19 @@ class ImageRunner:
                 # missing file (the chat would name a file that
                 # is not there).
                 _drop_tmp()
-                return {"ok": False, "path": None, "seconds": None,
-                        "error": ("The picture worker said it "
-                                  "finished, but no picture file "
-                                  "is there. No picture was made — "
-                                  "try again.")}
+                return _fail(("The picture worker said it "
+                              "finished, but no picture file is "
+                              "there. No picture was made — try "
+                              "again."),
+                             "worker_error", device=_dev)
             _drop_tmp()
             self._last = {"prompt": prompt, "path": str(out),
                           "size": size, "steps": self.steps,
                           "seconds": seconds,
                           "model_repo": self.variant["repo"],
                           "seed": seed}
+            _log_picture_decision(prompt, "success", device=_dev,
+                                  wait_s=time.perf_counter() - t0)
             return {"ok": True, "path": str(out), "seconds": seconds,
                     "error": "", "size": size, "steps": self.steps,
                     "model_repo": self.variant["repo"]}
@@ -2078,8 +2360,7 @@ class ImageRunner:
                    "nothing about why. Try again, or try a smaller "
                    "picture.")
         _drop_tmp()
-        return {"ok": False, "path": None, "seconds": None,
-                "error": err}
+        return _fail(err, "worker_error", device=_dev)
 
     def generate(self, prompt, output_path, seed=None, size=None):
         """Make one picture from words. Load-on-use: loads first if
@@ -2108,6 +2389,9 @@ class ImageRunner:
                                              seed, size)
         ok, detail = self.load()
         if not ok:
+            _log_picture_decision(
+                prompt, _gate_outcome_for_detail(detail),
+                detail=detail)
             return {"ok": False, "path": None, "seconds": None,
                     "error": detail}
         tmp = None
@@ -2165,6 +2449,9 @@ class ImageRunner:
                           "seconds": seconds,
                           "model_repo": self.variant["repo"],
                           "seed": seed}
+            _dev, _ = _picture_device()
+            _log_picture_decision(prompt, "success", device=_dev,
+                                  wait_s=seconds)
             return {"ok": True, "path": str(out), "seconds": seconds,
                     "error": "", "size": size, "steps": self.steps,
                     "model_repo": self.variant["repo"]}
@@ -2174,6 +2461,9 @@ class ImageRunner:
                     tmp.unlink()
                 except OSError:
                     pass
+            _log_picture_decision(
+                prompt, "worker_error",
+                detail="%s: %s" % (exc.__class__.__name__, exc))
             return {"ok": False, "path": None, "seconds": None,
                     "error": (f"Picture generation failed "
                               f"({exc.__class__.__name__}: {exc}) — no "
@@ -2202,6 +2492,112 @@ def reset_image_runner():
     _instance = None
 
 
+def picture_health_line(switches=None, base=None):
+    """One plain-words line for the Models tab: which picture
+    step is missing, if any — switch, libraries, model, card.
+    Reads the live state and never starts a download (the
+    libraries probe runs with start=False). Never raises; on
+    any failure the line says the check itself could not run."""
+    try:
+        sw = dict(switches) if isinstance(switches, dict) \
+            else _read_switches()
+        if not sw.get("master", True):
+            switch_part = "switch OFF (Master switch is off)"
+        elif sw.get(SWITCH_IMAGE_GEN, False):
+            switch_part = "switch ON"
+        else:
+            switch_part = ("switch OFF — turn it on in the "
+                           "Switches tab")
+        # Libraries: installed / installing since when / failed
+        # when / not installed yet.
+        try:
+            lib_state, _lib_detail = picture_libraries_state()
+        except Exception:
+            lib_state = "missing_library"
+        if lib_state == "ready":
+            lib_part = "libraries installed"
+        elif lib_state == "installing":
+            when = _install_time_str(
+                _read_picture_install_status().get("at"))
+            lib_part = ("libraries installing since %s" % when
+                        if when else "libraries installing")
+        elif lib_state == "missing_library":
+            _st = _read_picture_install_status()
+            when = _install_time_str(_st.get("at"))
+            if _st.get("status") == "failed":
+                lib_part = ("libraries install failed%s"
+                            % (" at %s" % when if when else ""))
+            else:
+                lib_part = "libraries not installed yet"
+        else:
+            lib_part = "libraries: %s" % lib_state
+        # Model: present / missing / incomplete, with the actual
+        # size on disk.
+        try:
+            r = get_image_runner()
+            mdir = Path(r.model_dir)
+            size = _model_size_bytes(mdir)
+            size_s = _bytes_str(size)
+            form = r.variant.get("form") or "folder"
+            expected = None
+            if form == "single file":
+                expected = (r.variant.get("single_file") or {}).get(
+                    "bytes")
+            if not model_files_present(mdir, r.variant["files"]):
+                if size > 0:
+                    model_part = ("no picture model yet — the "
+                                  "folder has %s so far" % size_s)
+                else:
+                    model_part = "no picture model downloaded yet"
+            elif not model_files_whole(
+                    mdir, r.variant["files"],
+                    sizes=FOLDER_WEIGHT_SIZES.get(r.variant["repo"]),
+                    expected_bytes=expected):
+                model_part = ("picture model incomplete (%s on "
+                              "disk) — download it again" % size_s)
+            else:
+                model_part = ("model %s ready (%s)"
+                              % (r.variant["name"], size_s))
+        except Exception:
+            model_part = "model could not be checked"
+        # Card: actually usable / name only / no card (CPU).
+        try:
+            gpu = detect_picture_gpu()
+            try:
+                import torch as _torch
+                _cuda = bool(_torch.cuda.is_available())
+                _name = None
+                if _cuda:
+                    try:
+                        _name = _torch.cuda.get_device_name(0)
+                    except Exception:
+                        _name = None
+            except Exception:
+                _cuda = False
+                _name = None
+            if _cuda:
+                card_part = ("graphics card usable%s"
+                             % (" (%s)" % _name if _name else ""))
+            elif gpu.get("has_gpu"):
+                card_part = ("graphics card found by name only "
+                             "(%s) — Wren cannot see it, check the "
+                             "driver" % (gpu.get("name")
+                                        or "unknown card"))
+            elif gpu.get("name"):
+                card_part = ("graphics card (%s) is not NVIDIA — "
+                             "pictures run on the CPU"
+                             % gpu.get("name"))
+            else:
+                card_part = ("no graphics card — pictures run on "
+                             "the CPU")
+        except Exception:
+            card_part = "graphics card could not be checked"
+        return ("Pictures: %s; %s; %s; %s."
+                % (switch_part, lib_part, model_part, card_part))
+    except Exception:
+        return "Pictures: the picture check could not run."
+
+
 def image_status(switches_path=None, runner=None):
     """Diagnostics-row content for the Models screen (never raises)."""
     r = runner if runner is not None else get_image_runner()
@@ -2224,6 +2620,53 @@ def image_status(switches_path=None, runner=None):
             "explain": EXPLAIN, "model_repo": st["model_repo"],
             "variant": st["variant"],
             "model_dir": str(r.model_dir), "fix": fix}
+
+
+# Bare drawing asks (Fix 6): "draw a cat" / "paint a sunset" /
+# "sketch a dog" — natural phrasings with no "picture" word in
+# them. The idiom guard keeps chat out of the picture door:
+# "draw a blank", "draw a conclusion", "draw attention to",
+# "paint the town red" are things people say, not pictures.
+_DRAW_IDIOMS = frozenset({
+    "blank", "conclusion", "attention", "line", "breath", "straw",
+    "town", "plan", "distinction", "comparison", "bead", "bath",
+})
+
+
+def _bare_draw_match(stripped):
+    """Subject of a bare "draw a cat" / "paint a sunset" ask, or
+    None when the turn is not one (or is one of the guarded
+    idioms, or is negated). ``stripped`` is the politeness-
+    stripped turn. Never raises."""
+    import re as _re
+    try:
+        from tools import phrase_match as _pm
+    except Exception:
+        return None
+    try:
+        m = _re.search(
+            r"\b(?:draw|paint|sketch)\s+(?:me\s+)?(?:a\s+|an\s+)?"
+            r"(.+?)\s*$", stripped or "", _re.I)
+        if not m:
+            return None
+        subject = (m.group(1) or "").strip().strip("\"'")
+        if not subject:
+            return None
+        # Judge the first content word, skipping a leading
+        # article: "paint the town red" must be judged by
+        # "town", not "the".
+        words = subject.split()
+        while words and words[0].lower().strip(".,!?") in (
+                "a", "an", "the"):
+            words.pop(0)
+        head = words[0].lower().strip(".,!?") if words else ""
+        if head in _DRAW_IDIOMS:
+            return None
+        if _pm.negated_before(stripped, m.start()):
+            return None
+        return subject
+    except Exception:
+        return None
 
 
 def handle_chat_turn(text, switches=None, base=None, runner=None):
@@ -2297,11 +2740,17 @@ def handle_chat_turn(text, switches=None, base=None, runner=None):
         if not sw.get("image_gen"):
             # Only answer when the turn is a picture ask at all.
             stripped0 = _pm.strip_politeness_keep_case(text or "")
-            if not _re.search(
-                    r"\b(?:make|draw|generate|create|paint)\s+"
-                    r"(?:me\s+)?(?:a\s+|an\s+)?(?:picture|image|"
-                    r"drawing|painting)\b", stripped0, _re.I):
+            _is_ask = bool(_re.search(
+                r"\b(?:make|draw|generate|create|paint)\s+"
+                r"(?:me\s+)?(?:a\s+|an\s+)?(?:picture|image|"
+                r"drawing|painting)\b", stripped0, _re.I))
+            if not _is_ask:
+                # Bare drawing asks count too ("draw a cat").
+                _is_ask = _bare_draw_match(stripped0) is not None
+            if not _is_ask:
                 return None
+            _log_picture_decision(text, "switch",
+                                  detail="image_gen switch off")
             return ("The image_gen switch is OFF — turn it on "
                     "first.")
         stripped = _pm.strip_politeness_keep_case(text or "")
@@ -2309,19 +2758,26 @@ def handle_chat_turn(text, switches=None, base=None, runner=None):
             r"\b(?:make|draw|generate|create|paint)\s+(?:me\s+)?"
             r"(?:a\s+|an\s+)?(?:picture|image|drawing|painting)"
             r"\s+(?:of\s+)?(.+?)\s*$", stripped, _re.I)
-        if not m:
+        prompt = None
+        if m:
+            if _pm.negated_before(stripped, m.start()):
+                return None
+            prompt = m.group(1).strip().strip("\"'")
+        else:
             # "make a picture" with no prompt yet — ask what of.
             m0 = _re.search(
                 r"\b(?:make|draw|generate|create|paint)\s+(?:me\s+)?"
                 r"(?:a\s+|an\s+)?(?:picture|image|drawing|painting)"
                 r"\s*$", stripped, _re.I)
             if m0 and not _pm.negated_before(stripped, m0.start()):
+                _log_picture_decision(text, "no_prompt")
                 return ("What should the picture be of?")
-            return None
-        if _pm.negated_before(stripped, m.start()):
-            return None
-        prompt = m.group(1).strip().strip("\"'")
+            # Bare drawing asks: "draw a cat", "paint a sunset".
+            prompt = _bare_draw_match(stripped)
+            if prompt is None:
+                return None
         if not prompt:
+            _log_picture_decision(text, "no_prompt")
             return ("What should the picture be of?")
         root = Path(base) if base else BASE
         out_dir = root / "runs"
@@ -2333,8 +2789,22 @@ def handle_chat_turn(text, switches=None, base=None, runner=None):
         if not isinstance(result, dict) or not result.get("ok"):
             err = result.get("error") if isinstance(result, dict) \
                 else "no reason given"
-            return ("I could not draw that (%s)." % (err or
-                    "no reason given"))
+            err = err or "no reason given"
+            if err == _STOPPED_MESSAGE:
+                # The owner pressed Stop: say exactly that, not
+                # "I could not draw that (Stopped...)".
+                return _STOPPED_MESSAGE
+            # A stand-in runner (tests) does not log its own
+            # decisions — the real runner already logged this
+            # one in generate(), so never log twice.
+            if not isinstance(runner, ImageRunner):
+                _log_picture_decision(prompt, "worker_error",
+                                      detail=err)
+            return ("I could not draw that (%s)." % err)
+        # A stand-in runner (tests) does not log its own
+        # decisions — the real runner already logged this one.
+        if not isinstance(runner, ImageRunner):
+            _log_picture_decision(prompt, "success")
         # The reply names the file the chat looks up: the
         # runner's own path when it gave one, else the path
         # generation was asked to write to — never "None"

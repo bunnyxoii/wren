@@ -475,7 +475,14 @@ class GuiStopButtonTestCase(unittest.TestCase):
             app._stop_chat_generation()
             self.assertTrue(runner.stop_requested())
             release.set()
-            root.after(900, root.quit)
+            # The queued turn's reply has to land in the chat log
+            # inside this window. 900 ms was fine solo (19.65 s
+            # whole test) but under pack load the box starved and
+            # the reply never landed in time — the flake failed
+            # in-pack twice (Nov 30, 19:18 and 20:04 runs).
+            # 5 s gives the drain room; the window is test-only,
+            # the queue behaviour itself is unchanged.
+            root.after(5000, root.quit)
             root.mainloop()
             root.update_idletasks()
             root.update()

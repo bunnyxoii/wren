@@ -1042,7 +1042,7 @@ def _media_pick_status(slot_key, label, pick):
         return {"slot": slot_key, "label": label, "pick": "",
                 "file": None, "route": None,
                 "detail": ("auto — %s (the default, about %.1f GB "
-                           "to download)."
+                           "— you download this yourself)."
                            % (info["plain_name"],
                               info["size_approx_bytes"] / 1024 ** 3))}
     info = table.get(pick)
@@ -1080,7 +1080,8 @@ def _media_pick_status(slot_key, label, pick):
                 return {"slot": slot_key, "label": label,
                         "pick": pick, "file": None, "route": None,
                         "detail": ("your pick: %s (single file, "
-                                   "about %.1f GB to download)."
+                                   "about %.1f GB — you download "
+                                   "this yourself)."
                                    % (single_info["plain_name"],
                                       single_info["size_approx_bytes"]
                                       / 1024 ** 3))}
@@ -1091,7 +1092,8 @@ def _media_pick_status(slot_key, label, pick):
                            % (kind, pick, kind))}
     return {"slot": slot_key, "label": label, "pick": pick,
             "file": None, "route": None,
-            "detail": ("your pick: %s (about %.1f GB to download)."
+            "detail": ("your pick: %s (about %.1f GB — you "
+                       "download this yourself)."
                        % (info["plain_name"],
                           info["size_approx_bytes"] / 1024 ** 3))}
 

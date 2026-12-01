@@ -894,7 +894,18 @@ def test_app_control_step_reaches_real_executor_and_refuses_plainly(tmp_path):
     assert ("not installed" in job["steps"][0]["note"]
             or "will not click blind" in job["steps"][0]["note"]
             or "no place to click" in job["steps"][0]["note"])
-    assert rep["done"] == 0
+    # How much gets done depends on the shape (Nov 30, pack
+    # half2-batch07): a "failed" click stops the job, so nothing
+    # is done; a "needs_you" click only waits for the owner on
+    # that step, and the engine rightly carries on with the rest
+    # — the sibling test below (switch OFF) already proves that
+    # shape ends done==1, needs_you==1. Either way the click
+    # itself never happens.
+    if job["steps"][0]["status"] == "failed":
+        assert rep["done"] == 0
+    else:
+        assert rep["done"] == 1 and rep["needs_you"] == 1
+        assert job["steps"][1]["status"] == "done"
 
 
 def test_workaround_try_then_done(tmp_path):

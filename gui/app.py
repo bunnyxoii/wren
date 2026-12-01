@@ -5149,6 +5149,30 @@ class WrenGui:
         except Exception:
             return "Making your video…"
 
+    def _poll_picture_progress(self):
+        """Poll a running picture generation, if any — called
+        from the 200 ms sync tick, throttled to once a second,
+        the same pattern as _poll_video_render. While a picture
+        is being made the status line says so, with the elapsed
+        time, instead of a bare "thinking" for up to an hour.
+        Never raises."""
+        try:
+            from tools import image_gen as _ig
+            now = time.monotonic()
+            if now - getattr(self, "_picture_last_poll", 0.0) < 1.0:
+                return
+            self._picture_last_poll = now
+            prog = _ig.picture_progress()
+            if not prog.get("active"):
+                return
+            elapsed = int(prog.get("elapsed_s") or 0)
+            self._set_status(
+                "Making your picture — %d seconds so far. This "
+                "usually takes a few minutes on your machine."
+                % elapsed)
+        except Exception:
+            pass
+
     def _poll_video_render(self):
         """Poll the running video render, if any — called from
         the 200 ms sync tick, throttled to once a second, so no
@@ -5218,6 +5242,10 @@ class WrenGui:
             pass
         try:
             self._poll_video_render()
+        except Exception:
+            pass
+        try:
+            self._poll_picture_progress()
         except Exception:
             pass
         try:
@@ -5545,6 +5573,15 @@ class WrenGui:
         already saved before generation started. The button
         turns back into Send when the run's _done fires."""
         runnermod.request_stop()
+        try:
+            # V40.2 (Dec 1, picture fixes): Stop stops a picture
+            # too — kill the running picture worker, so the turn
+            # does not sit blocked for up to an hour. A missing
+            # import never breaks Stop itself.
+            from tools import image_gen as _ig
+            _ig.request_picture_stop()
+        except Exception:
+            pass
         self._set_status("Stopping \u2026")
 
     def _owner_recognition(self):
@@ -8892,11 +8929,20 @@ class WrenGui:
 
     def _models_refresh(self):
         def _work():
+            try:
+                # V40.2 (Dec 1, picture fixes): the one-line
+                # picture health check — which step is missing,
+                # in plain words. Never breaks the refresh.
+                from tools import image_gen as _ig
+                _pic = _ig.picture_health_line()
+            except Exception:
+                _pic = ""
             return {"brain": (format_brain_status(brain.status())
                               + "\n\n"
                               + format_multimodel_status(
                                   brain.multimodel_status())),
-                    "slots": slotsmod.slots_summary()}
+                    "slots": slotsmod.slots_summary(),
+                    "pictures": _pic}
 
         def _done(ok, value):
             if not ok:
@@ -8904,7 +8950,10 @@ class WrenGui:
                                 "I could not check model status (%s)."
                                 % value)
                 return
-            self._show_text(self.models_out, value["brain"])
+            _text = value["brain"]
+            if value.get("pictures"):
+                _text += "\n\n" + value["pictures"]
+            self._show_text(self.models_out, _text)
             self._slots_refresh_tree(value["slots"])
             self._picker_refresh()
 
