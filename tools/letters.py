@@ -1326,7 +1326,18 @@ _LETTERS_PHRASES = ("any letters", "are there any letters",
                     "letters waiting", "what letters",
                     "read my letters", "check the letters",
                     "any letters for me", "letters from noor",
-                    "any letters waiting", "show me the letters")
+                    "any letters waiting", "show me the letters",
+                    # Synonyms the paraphrase table already knows
+                    # (V40.2 Kaggle v7: "check the mail" fell
+                    # through to the decide brain, which routed it
+                    # to research, because this door did not know
+                    # the phrasing — the paraphrase fallback runs
+                    # AFTER decide, so a brain misroute pre-empts
+                    # it. The door and the paraphrase table must
+                    # agree, so the door claims these directly.)
+                    "are there letters", "check my letters",
+                    "do i have letters", "any post waiting for me",
+                    "check the mail")
 
 
 def handle_chat_turn(text, switches=None, base=None):

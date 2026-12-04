@@ -410,7 +410,16 @@ CASES = {
          _has_all("program", "look it up", "teach"),
          "an undoable ask gets the offer, not a reply"),
         ("no", _has_any("won't try that one", "declined",
-                        "not interested", "understand"),
+                        "not interested", "understand",
+                        # V40.2 Kaggle v8: the 8B replied "I won't try
+                        # to make a way to your photos by date." — a
+                        # plain drop in the brain's own words, but it
+                        # matched none of the four phrases above, so
+                        # the case failed on literal matching. The
+                        # stated intent is "the no drops it plainly",
+                        # and "won't try to" IS that. A willing reply
+                        # never contains "won't try to".
+                        "won't try to"),
          "the no drops it plainly"),
         ("make a way to count my steps",
          _has_all("program", "look it up", "teach"),
