@@ -129,18 +129,28 @@ class MissingFileDoorTestCase(unittest.TestCase):
                 self.assertIsNone(
                     mf.handle_chat_turn(turn, base=root), turn)
 
-    def test_several_matches_do_not_fire(self):
-        # Two files with the same name: the file action asks
-        # which — the door must not answer instead.
+    def test_several_matches_asks_which_one(self):
+        # Two files with the same name: the door asks which
+        # one — it never says "no file" for a file that is
+        # there, and never silently picks one. (Dec 4, 2026:
+        # the read path has no file action that asks — the
+        # brain's file tool takes a path, it cannot pick from
+        # a list — so the door owns the ask for reads. The
+        # owner answers with the full path; the next turn
+        # reads it.)
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_tree(tmp)
             (root / "projects" / "notes.txt").write_text(
                 "project notes\n", encoding="utf-8")
             (root / "workbench" / "notes.txt").write_text(
                 "bench notes\n", encoding="utf-8")
-            self.assertIsNone(
-                mf.handle_chat_turn("Read the file called notes.txt",
-                                    base=root))
+            asked = mf.handle_chat_turn(
+                "Read the file called notes.txt", base=root)
+            self.assertIsNotNone(asked)
+            self.assertIn("which one", asked)
+            self.assertIn("projects", asked)
+            self.assertIn("workbench", asked)
+            self.assertNotIn("no file called", asked)
 
     def test_denied_path_does_not_fire(self):
         # Wren's own code: the file action refuses it in its own

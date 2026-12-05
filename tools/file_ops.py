@@ -195,7 +195,15 @@ def _find_file(name, base=None):
                 found.append(direct)
         if found:
             return found
-        # A bare stem ("report") matches any extension.
+        # A bare name in a subfolder ("notes.txt" under
+        # projects/<folder>/) — the direct check only looks at
+        # the top of each root, so it was invisible. A bare stem
+        # ("report") matches any extension. An exact filename
+        # match anywhere under a root counts too; several matches
+        # are returned and the caller asks which one (never a
+        # guess). Exact matches come first.
+        exact = []
+        stem = []
         for root in roots:
             try:
                 if not root.is_dir():
@@ -203,15 +211,19 @@ def _find_file(name, base=None):
                 for cand in root.rglob("*"):
                     if not cand.is_file():
                         continue
-                    if cand.stem == name and cand not in found:
-                        found.append(cand)
-                    if len(found) >= 20:
+                    if cand.name == name:
+                        if cand not in exact:
+                            exact.append(cand)
+                    elif cand.stem == name:
+                        if cand not in stem and cand not in exact:
+                            stem.append(cand)
+                    if len(exact) + len(stem) >= 20:
                         break
             except Exception:
                 continue
-            if len(found) >= 20:
+            if len(exact) + len(stem) >= 20:
                 break
-        return found
+        return exact + stem
     except Exception:
         return []
 

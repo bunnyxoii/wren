@@ -16,6 +16,9 @@ tools/file_ops._find_file (library folders + workbench/projects/
 runs under the tree, plus named paths), so it fires exactly when
 the file action would answer "couldn't find", and never when the
 file action would read the file or ask which of several matches.
+When several files share the name the door itself asks which one
+(the file action for a read cannot pick from a list on its own),
+and never says "no file" for a file that is there.
 A denied path (Wren's own code, a system file) does not fire —
 the turn falls through to the file action, which refuses it in
 its own words.
@@ -166,14 +169,21 @@ def handle_chat_turn(text, base=None):
     call. Returns the plain reply, or None when the turn is not
     a file read, when the file exists (the file action reads it),
     or when the path is denied (the file action refuses it).
-    Never raises."""
+    When several files share the name, the door asks which one
+    ("I found 2 files called 'notes.txt' — which one?") instead
+    of guessing and instead of saying "no file" for a file that
+    is there — the owner answers with the full path, and the
+    next turn reads it. Never raises."""
     try:
         name = extract_file_read_name(text)
         if not name:
             return None
         from tools import file_ops as _fo
-        if _fo._find_file(name, base=base):
+        matches = _fo._find_file(name, base=base)
+        if len(matches) == 1:
             return None
+        if len(matches) > 1:
+            return _fo._list_matches(name, matches)
         if _fo._denied_reply(name, base=base) is not None:
             return None
         return "There is no file called %s." % name

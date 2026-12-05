@@ -4002,14 +4002,28 @@ def _parse_clause(clause: str, last_cited_ids: list[int] | None) -> dict:
     # "instead of" / "not" is the signal: an explicit
     # replacement, not an additional like — a person can like
     # many things, so a bare new like never supersedes an old
-    # one. Only this shape does.
+    # one. Only this shape does. The leading
+    # "(?:actually,?\s+)?" mirrors branch (2c): a correction
+    # usually starts with it, and without it "Actually, Mara
+    # likes coffee now instead of tea" matched nothing.
     m = re.match(
-        r"(?:my\s+(?:" + "|".join(_RELATION_WORDS) + r")\s+)?"
+        r"(?:actually,?\s+)?(?:my\s+(?:" + "|".join(_RELATION_WORDS) + r")\s+)?"
         + _PERSON_NAME +
-        r"\s+likes\s+(.+?)\s+(?:now\s+)?(?:instead of|not)\s+(.+?)\.?$",
+        r"\s+(?:likes|loves)\s+(.+?)\s+(?:now\s+)?(?:instead of|not)\s+(.+?)\.?$",
         raw, re.I)
     if m:
         person = m.group(1)
+        # "Actually, my brother ..." captures "my brother" with a
+        # lowercase "my" (it follows the opener, so it is not
+        # sentence-initial), and the isupper() guard below would
+        # reject it — but it is the same person as "My brother ..."
+        # without the opener. Capitalize the leading "my " so the
+        # two shapes behave identically.
+        # "loves" is the same verb as "likes" here — "Mara loves
+        # coffee" is stored as a like — so a love-change is a
+        # like-change too. (Bug hunt, Dec 5, 2026.)
+        if person and person[:3].lower() == "my ":
+            person = "My" + person[2:]
         new_value = _clean_value(m.group(2))
         old_value = _clean_value(m.group(3))
         # Not a name: a pronoun ("he likes ..."), or "I" (the
@@ -4078,7 +4092,11 @@ def _parse_clause(clause: str, last_cited_ids: list[int] | None) -> dict:
                            new_text=f"User no longer wants: {value}",
                            new_topic=value, new_importance=60,
                            new_extras={"is_past": True})
-    m = re.match(r"i want (.+?) (?:now )?instead of (.+)$", raw, re.I)
+    # The leading "(?:actually,?\s+)?" mirrors branch (2c):
+    # without it "Actually, I want coffee instead of tea"
+    # matched nothing, though the same words without it
+    # corrected fine.
+    m = re.match(r"(?:actually,?\s+)?i want (.+?) (?:now )?instead of (.+)$", raw, re.I)
     if m:
         new_value = _clean_value(m.group(1))
         old_value = _clean_value(m.group(2))
@@ -4087,6 +4105,82 @@ def _parse_clause(clause: str, last_cited_ids: list[int] | None) -> dict:
                            new_value=new_value,
                            new_text=f"User wants: {new_value}",
                            new_topic=new_value, new_importance=75)
+    # --- (2d) Someone else's want changes ------------------------
+    # "Mara wants coffee instead of tea." The "I want" shape above
+    # only covers the owner's own want, so a third person's
+    # want-change fell through to ordinary learning: the new want
+    # was stored and the old one stayed live next to it. Same
+    # shape as branch (2b) for likes — "instead of" / "not" is
+    # the signal of an explicit replacement, not an additional
+    # want. The leading "(?:actually,?\s+)?" and the "my "
+    # normalization mirror (2b): "Actually, my brother wants ..."
+    # captures "my brother" lowercase, which the isupper() guard
+    # would reject.
+    m = re.match(
+        r"(?:actually,?\s+)?(?:my\s+(?:" + "|".join(_RELATION_WORDS) + r")\s+)?"
+        + _PERSON_NAME +
+        r"\s+wants\s+(.+?)\s+(?:now\s+)?(?:instead of|not)\s+(.+?)\.?$",
+        raw, re.I)
+    if m:
+        person = m.group(1)
+        if person and person[:3].lower() == "my ":
+            person = "My" + person[2:]
+        new_value = _clean_value(m.group(2))
+        old_value = _clean_value(m.group(3))
+        if (person and person[0].isupper()
+                and _norm(person) not in ("i", "he", "she", "they",
+                                          "it", "we", "you")
+                and new_value and old_value
+                and not _is_vague_value(new_value)
+                and not _is_vague_value(old_value)):
+            relation = _relation_prefix_for(raw, person)
+            extras = {"person": person}
+            if relation:
+                extras["person_relation"] = relation
+            return _correction(
+                "supersede_with_new", raw, reason="changed",
+                target_kind="want", target_value=old_value,
+                target_relation=relation,
+                new_value=new_value,
+                new_text=f"{person} wants: {new_value}",
+                new_topic=new_value, new_importance=75,
+                new_extras=extras,
+                extra={"target_person": person})
+    # --- (2c) The owner's own like changes -----------------------
+    # "I like coffee now instead of tea." / "I like coffee, not
+    # tea." / "I love coffee instead of tea." The third-person
+    # shape (2b) handles someone else's like-change, and it
+    # explicitly refuses "I" — but no first-person shape covered
+    # the owner's own like-change, so it fell through to ordinary
+    # learning: the new like was stored and the old one stayed
+    # live next to it, and retrieval answered the OLD one first.
+    # "instead of" / "not" is the signal: an explicit
+    # replacement, not an additional like — a person can like
+    # many things, so a bare new like ("I like coffee now")
+    # never supersedes an old one. Only this shape does. The
+    # leading "(?:actually,? )?" is the same optional opener
+    # the remember/bring-back branch already carries — a
+    # correction usually starts with it. (Adaptation check,
+    # scenario 5, Dec 4, 2026: a plan built on tea was never
+    # revised to coffee.) "love" is the same as "like" here —
+    # "I love coffee" is stored as a like — so a love-change
+    # is a like-change too, not a bare new like.
+    # (Bug hunt, Dec 5, 2026.)
+    m = re.match(
+        r"(?:actually,?\s+)?i (?:like|love) (.+?)\s+(?:now\s+)?"
+        r"(?:instead of|not)\s+(.+?)\.?$",
+        raw, re.I)
+    if m:
+        new_value = _clean_value(m.group(1))
+        old_value = _clean_value(m.group(2))
+        if (new_value and old_value
+                and not _is_vague_value(new_value)
+                and not _is_vague_value(old_value)):
+            return _correction("supersede_with_new", raw, reason="changed",
+                               target_kind="like", target_value=old_value,
+                               new_text=f"User likes: {new_value}",
+                               new_topic=new_value, new_importance=75,
+                               new_extras={"polarity": "like"})
     m = re.match(r"i (?:finally )?got (?:the |a |an )?(.+?)(?:\s+i wanted)?$", raw, re.I)
     if m:
         value = _clean_value(m.group(1))
@@ -4588,6 +4682,19 @@ def _targets_for(store: dict, corr: dict) -> tuple[list[dict], str | None]:
                 rows = [r for r in rows
                         if _norm(r.get("person_relation") or "")
                         == _norm(relation)]
+        if person and not rows:
+            # A relation like ("My brother likes tea") is stored
+            # verbatim by learn_turn, with no topic/polarity/
+            # person on the row — so the canonical lookup above
+            # never sees it. Match it by text: "<person> likes
+            # <value>" (or "<person> dislikes <value>", or the
+            # "loves" spelling — "My brother loves tea" is
+            # stored verbatim the same way).
+            verbs = ("likes", "loves") if kind == "like" else ("dislikes",)
+            want_texts = {_norm("%s %s %s" % (person, v, value))
+                          for v in verbs}
+            rows = [r for r in live_rows(store)
+                    if _norm(r.get("text", "")) in want_texts]
         return rows, None
     if kind == "apology":
         # V40, friend check Finding 1: the new text asserts an
@@ -4617,6 +4724,19 @@ def _targets_for(store: dict, corr: dict) -> tuple[list[dict], str | None]:
         return rows, None
     if kind == "want":
         rows = _find_live(store, topic=value)
+        person = corr.get("target_person")
+        if person:
+            # A third-person want-change ("Mara wants coffee
+            # instead of tea") carries the person on the
+            # correction. The old behaviour only ever matched
+            # the owner's own "User wants:" rows, so a third
+            # person's want was never superseded — the new want
+            # was stored and the old one stayed live next to
+            # it. Match that person's own want rows too (the
+            # row carries person=... from the correction that
+            # stored it).
+            return [r for r in rows
+                    if _norm(r.get("person") or "") == _norm(person)], None
         return [r for r in rows if r["text"].startswith("User wants:")], None
     if kind == "belief":
         rows = _find_live(store, topic=value)
