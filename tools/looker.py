@@ -370,6 +370,17 @@ class Looker:
             cap = self._continuous_capture
             stop = self._continuous_stop
             last_describe = 0.0
+            # The still writer is imported once, before the
+            # first frame: importing it inside the describe
+            # branch stalled the frame loop mid-stream for
+            # the whole import (on a loaded box the first
+            # import took over a minute, and no box was fed
+            # until it finished). No cv2 means no describes,
+            # never no frames — as before.
+            try:
+                import cv2 as _cv2
+            except Exception:
+                _cv2 = None
             still_path = os.path.join(
                 tempfile.gettempdir(), "wren_look_realtime.jpg")
             while stop is not None and not stop.is_set():
@@ -404,9 +415,9 @@ class Looker:
                             now - last_describe >= describe_interval:
                         last_describe = now
                         try:
-                            import cv2
-                            cv2.imwrite(still_path, frame)
-                            describe_async_fn(still_path)
+                            if _cv2 is not None:
+                                _cv2.imwrite(still_path, frame)
+                                describe_async_fn(still_path)
                         except Exception:
                             pass
                 try:

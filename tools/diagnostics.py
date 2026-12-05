@@ -172,8 +172,19 @@ def check_all(base_dir=None, switches=None):
     try:
         from tools import slots
         summary = slots.slots_summary() or {}
-        items.append(_item("Model slots", True,
-                           str(summary)[:200] or "Slot summary available."))
+        loaded = summary.get("loaded") or []
+        waiting = summary.get("waiting") or []
+        ram = summary.get("system_ram_gb")
+        ram_text = ("%.1f GB of measured RAM" % ram if ram
+                    else "RAM that could not be measured")
+        items.append(_item(
+            "Model slots", True,
+            "Loaded now (%d): %s — estimated resident RAM %.2f GB. "
+            "Waiting (%d): %s. System RAM: %s."
+            % (len(loaded), ", ".join(loaded) or "nothing",
+               summary.get("estimated_loaded_gb") or 0.0,
+               len(waiting), ", ".join(waiting) or "nothing",
+               ram_text)))
     except Exception as e:
         items.append(_item("Model slots", False,
                            "I could not check slots (%s)." % e,
@@ -223,18 +234,54 @@ def check_all(base_dir=None, switches=None):
     except Exception as e:
         items.append(_item("Camera / vision", False,
                            "I could not check them (%s)." % e, ""))
-    # The daemon (Stage 4 S8): stopped is the normal state
-    # until the gates hold — the item says why, plainly.
+    # The daemon (Stage 4 S8): the earning record is the
+    # owner's judgment, not a start gate — the daemon runs
+    # when the switches allow it, and the record says whether
+    # it deserves to. So "not earned yet" is the expected
+    # state, not a failure: this item is red only when the
+    # daemon is revoked or the record cannot be read. It
+    # never claims "Stopped" — this check cannot see whether
+    # another process (the GUI) has a daemon thread running.
     try:
         from tools import daemon as daemonmod
         earned = daemonmod.earned_status(base)
-        items.append(_item(
-            "Daemon (Tier C)",
-            False,
-            "Stopped. %s" % earned["reason"],
-            "Turn on background_jobs + unattended to start it "
-            "with the program — and only after a real month of "
-            "clean Level 3 runs says it deserves to exist."))
+        if earned.get("revoked"):
+            items.append(_item(
+                "Daemon (Tier C)", False,
+                "The daemon will not run — revoked. %s"
+                % earned["reason"],
+                "Un-revoke the candidate to let the daemon run "
+                "again."))
+        elif earned.get("reason") == \
+                "The earning record could not be read.":
+            items.append(_item(
+                "Daemon (Tier C)", False,
+                "I could not read the earning record.",
+                "Check the trust record the daemon reads."))
+        else:
+            try:
+                sw = switches
+                if sw is None:
+                    sw = json.loads(
+                        (base / "self" / "switches.json")
+                        .read_text())
+            except Exception:
+                sw = {}
+            gates = []
+            if (sw or {}).get("master") is False:
+                gates.append("Master is OFF")
+            if not (sw or {}).get("background_jobs"):
+                gates.append("background-jobs is OFF")
+            if not (sw or {}).get("unattended"):
+                gates.append("unattended is OFF")
+            detail = "Not earned yet. %s" % earned["reason"]
+            if gates:
+                detail += (" The switches would not start it now: "
+                           "%s." % ", ".join(gates))
+            else:
+                detail += (" The switches allow it to start with "
+                           "the program.")
+            items.append(_item("Daemon (Tier C)", True, detail, ""))
     except Exception as e:
         items.append(_item("Daemon (Tier C)", False,
                            "I could not check the daemon (%s)." % e,

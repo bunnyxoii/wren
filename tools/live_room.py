@@ -124,7 +124,17 @@ def process_queue(handler, path=None):
         try:
             reply = handler(msg)
         except Exception as e:
-            msg["reply"] = "failed: %s" % e
+            # The failure is written to the file, not only to
+            # the in-memory copy: a message that failed stays
+            # unhandled (it is retried on the next pass), but
+            # the failure itself is on the record instead of
+            # vanishing when this pass ends.
+            data = _load(path)
+            for m in data["messages"]:
+                if m.get("id") == msg.get("id"):
+                    m["reply"] = "failed: %s" % e
+                    break
+            _save(data, path)
             break
         mark_handled(msg.get("id"), reply=reply or "", path=path)
         handled.append(msg)

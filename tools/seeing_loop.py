@@ -60,6 +60,16 @@ SELF_DIR = BASE / "self"
 # than this free.
 TOGETHER_FREE_RAM_FLOOR_BYTES = 8 * 1024 ** 3
 
+# A sight older than this is stale news about a screen or
+# a room that has moved on — it is dropped rather than
+# narrated late. The room tick runs every 1-5 seconds, so
+# a fresh sight is normally judged within seconds; a sight
+# that waited this long survived a long busy stretch.
+# Only applied when the caller passes ``now`` (see
+# sight_candidates): on-demand callers pass none, so
+# scripted sights with fixed epochs are never pruned.
+STALE_SIGHT_MAX_AGE_SECONDS = 120.0
+
 
 def _free_ram_bytes():
     """Free RAM in bytes, best effort. Linux reads
@@ -234,16 +244,39 @@ class SeeingLoop:
             self._queue = []
             return [dict(o) for o in drained]
 
-    def sight_candidates(self):
+    def sight_candidates(self, now=None):
         """Drain the queue into board sight candidates, for
         `decider_tick(extra_candidates=...)`. Sights are
-        scored by the narration filter, not by points."""
+        scored by the narration filter, not by points. When
+        ``now`` is given, sights older than
+        STALE_SIGHT_MAX_AGE_SECONDS are dropped as stale
+        instead of being handed over — a screen or a room
+        from minutes ago is not news any more, and narrating
+        it late would describe a scene that is gone. With
+        no ``now`` nothing is pruned, so on-demand callers
+        (and scripted sights with fixed epochs) see the
+        queue exactly as fed."""
+        drained = self.drain_observations()
+        if now is None:
+            fresh = drained
+        else:
+            try:
+                cutoff = float(now) - STALE_SIGHT_MAX_AGE_SECONDS
+            except (TypeError, ValueError):
+                cutoff = None
+            if cutoff is None:
+                fresh = drained
+            else:
+                def _stale(obs):
+                    try:
+                        return float(obs.get("at") or 0) < cutoff
+                    except (TypeError, ValueError):
+                        return False
+                fresh = [o for o in drained if not _stale(o)]
         try:
             from tools import board as boardmod
-            return [boardmod.sight_candidate(o)
-                    for o in self.drain_observations()]
+            return [boardmod.sight_candidate(o) for o in fresh]
         except Exception:
-            self.drain_observations()
             return []
 
     # --- Describing (never blocks) ---------------------------------

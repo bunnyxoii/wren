@@ -224,6 +224,26 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(out["verdict"], "ask")
         self.assertEqual(out["level"], "SPEAK")
 
+    def test_open_pages_scope_is_opens_only(self):
+        # Bug-hunt 2, Dec 5, 2026: the open-pages scope had no
+        # exclude_words, so it covered ANY browser-tool step —
+        # "upload my files to drive" was allowed outright as if
+        # it were opening a page. An upload/share/send is not
+        # an open: it asks instead (never a refusal — the wall
+        # is gone — it waits on the review list). Plain opens
+        # still allow.
+        out = perm.resolve({"tool": "open",
+                            "text": "Open https://example.com"},
+                           switches=dict(ON), base=self.base)
+        self.assertEqual(out["verdict"], "allow")
+        for text in ("upload my files to drive",
+                     "share the photos with Mara",
+                     "send the report to the team",
+                     "attach the file to the email"):
+            out = perm.resolve({"tool": "browser", "text": text},
+                               switches=dict(ON), base=self.base)
+            self.assertEqual(out["verdict"], "ask", text)
+
     def test_free_actions_allow_costly_ask_now(self):
         out = perm.resolve({"tool": "search",
                             "text": "Search for fence prices"},

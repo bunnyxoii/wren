@@ -436,6 +436,29 @@ class TestRoomBridge(unittest.TestCase):
                 "channel": "general", "guild": "MyServer",
                 "received_at": NOW}
 
+    def test_process_queue_failure_is_written_to_the_file(self):
+        # A handler failure marks the message failed ON THE
+        # RECORD: the message stays unhandled (retried next
+        # pass), but the failure itself is in the file instead
+        # of vanishing with the pass, and the rest wait
+        # untouched.
+        with _tmpdir() as tmp:
+            _submit(tmp, "Alex", "owner", "hello")
+            _submit(tmp, "Jo", "general", "second")
+
+            def boom(msg):
+                raise RuntimeError("kaboom")
+
+            assert live.process_queue(boom, path=_room_path(tmp)) == []
+            data = json.loads(_room_path(tmp).read_text())
+            assert data["messages"][0]["reply"] == "failed: kaboom"
+            assert data["messages"][0]["handled"] is False
+            assert data["messages"][1]["reply"] == ""
+            assert live.pending_count(path=_room_path(tmp)) == 2
+            handled = live.process_queue(lambda m: "got it",
+                                         path=_room_path(tmp))
+            assert [m["id"] for m in handled] == [1, 2]
+
     def test_poll_once_queues_into_the_live_room(self):
         with _tmpdir() as tmp:
             self._named(tmp)

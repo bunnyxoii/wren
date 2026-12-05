@@ -317,7 +317,15 @@ def default_scopes():
          "description": "Open pages in the browser — Wren may open "
                         "a page you asked about without asking again.",
          "match": {"tools": ["open", "browser"], "text_any": [],
-                   "path_prefix": ""},
+                   "path_prefix": "",
+                   # Opens only: a step that uploads, shares,
+                   # sends, or attaches something is not opening
+                   # a page — it asks instead (same shape as the
+                   # read scope's write excludes). Without this
+                   # the scope covered ANY browser-tool step,
+                   # including "upload my files to drive".
+                   "exclude_words": ["upload", "share", "send",
+                                     "attach"]},
          "granted": True, "granted_by": "owner decision 12 (2026-11-11)",
          "granted_at": "2026-11-11", "revoked_at": None,
          "channel": None},

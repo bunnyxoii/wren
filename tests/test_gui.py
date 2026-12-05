@@ -167,6 +167,27 @@ def test_project_tasks_round_trip(tmp_path):
     assert not ok
 
 
+def test_project_tasks_toggle_keeps_other_lines(tmp_path):
+    # A hand-edited tasks.md keeps its headings and notes when a
+    # task is toggled or added — only the task line changes.
+    proj = tmp_path / "shelf"
+    proj.mkdir()
+    (proj / "tasks.md").write_text(
+        "# Shopping\n- [ ] buy milk\n"
+        "Note: check the pantry first\n- [x] done thing\n")
+    ok, _msg, tasks = pstore.toggle_task(proj, 0)
+    assert ok and tasks[0]["done"] is True
+    assert (proj / "tasks.md").read_text() == (
+        "# Shopping\n- [x] buy milk\n"
+        "Note: check the pantry first\n- [x] done thing\n")
+    ok, _msg, tasks = pstore.add_task(proj, "buy bread")
+    assert ok
+    assert (proj / "tasks.md").read_text() == (
+        "# Shopping\n- [x] buy milk\n"
+        "Note: check the pantry first\n- [x] done thing\n"
+        "- [ ] buy bread\n")
+
+
 def test_project_listing_real_tree():
     entries = pstore.list_projects(PROJECTS)
     names = [e["name"] for e in entries]

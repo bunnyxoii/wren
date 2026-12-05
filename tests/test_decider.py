@@ -294,7 +294,17 @@ class TestGate(unittest.TestCase):
             self.assertEqual(decision["candidate"]["kind"],
                              "browser_job")
 
-    def test_denied_browser_job_is_dropped_and_recorded(self):
+    def test_upload_browser_job_asks_and_parks_on_review_list(self):
+        # Was test_denied_browser_job_is_dropped_and_recorded:
+        # the deny-always wall it asserted was removed Nov 24
+        # by owner order (Wren must not refuse), so an upload
+        # no longer denies and no refusal is recorded. What
+        # the open-pages scope must NOT do is silently allow
+        # it either — an upload is not opening a page, so the
+        # scope does not cover it and the job asks, parking on
+        # the review list (bug-hunt 2, Dec 5, 2026: the scope
+        # had no exclude_words, so "upload my files to drive"
+        # was allowed outright and the decider answered).
         with _tmpdir() as tmp:
             board = _board(tmp)
             cand = dec.browser_job_candidate(
@@ -305,7 +315,11 @@ class TestGate(unittest.TestCase):
                                   now=NOW, base=tmp)
             self.assertEqual(decision["action"], "silent")
             self.assertIn("permission gate", decision["reason"])
-            self.assertTrue(perm.list_refusals(base=tmp))
+            open_reviews = perm.list_open_reviews(base=tmp)
+            self.assertEqual(len(open_reviews), 1)
+            self.assertIn("upload my files to drive",
+                          open_reviews[0]["decision"])
+            self.assertFalse(perm.list_refusals(base=tmp))
 
     def test_ask_browser_job_parks_on_the_review_list(self):
         with _tmpdir() as tmp:

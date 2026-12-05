@@ -131,14 +131,51 @@ def read_tasks(project_dir):
     return tasks
 
 
+def _is_task_line(line):
+    """True when a line is a task line, by the same rule
+    _parse_tasks_text uses — so a save replaces exactly the
+    lines a read counts as tasks, and every other line is
+    kept verbatim, in place."""
+    stripped = line.strip()
+    return (stripped.startswith("- [ ] ")
+            or stripped.startswith("- [x] ")
+            or stripped.startswith("- [X] ")
+            or stripped in ("- [ ]", "- [x]", "- [X]"))
+
+
 def save_tasks(project_dir, tasks):
-    """Write the task list atomically. Returns (ok, message)."""
+    """Write the task list atomically. Returns (ok, message).
+
+    Non-task lines (headings, notes, indented steps) are kept
+    verbatim, in place: the existing file is walked and each
+    task line is replaced in order by the new list (keeping
+    that line's own indent, so an indented step stays a
+    step); new tasks append at the end. A toggle or an add
+    never drops a hand-written line from the file."""
     from tools import safe_io
     path = Path(project_dir, TASKS_FILE)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        lines = ["- [x] %s" % t["text"] if t.get("done")
-                 else "- [ ] %s" % t["text"] for t in tasks]
+        try:
+            existing = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            existing = ""
+        remaining = list(tasks or [])
+        lines = []
+        for line in existing.splitlines():
+            if _is_task_line(line):
+                if not remaining:
+                    continue
+                task = remaining.pop(0)
+                indent = line[:len(line) - len(line.lstrip())]
+                lines.append("%s- [x] %s" % (indent, task["text"])
+                             if task.get("done")
+                             else "%s- [ ] %s" % (indent, task["text"]))
+            else:
+                lines.append(line)
+        for task in remaining:
+            lines.append("- [x] %s" % task["text"] if task.get("done")
+                         else "- [ ] %s" % task["text"])
         safe_io.atomic_write(path, "\n".join(lines)
                              + ("\n" if lines else ""))
     except OSError as e:

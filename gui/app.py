@@ -3117,7 +3117,9 @@ class WrenGui:
             try:
                 from tools import screen_watch as swmod
                 session = swmod.ScreenSession(
-                    lambda text: None, interval=interval)
+                    lambda text: None,
+                    describe_fn=self._describe_screen,
+                    interval=interval)
                 loop = self._get_seeing_loop()
                 if loop is None:
                     return
@@ -3247,6 +3249,52 @@ class WrenGui:
                 path, use_vlm=use_vlm, switches=sw)
         except Exception:
             return ""
+
+    def _describe_screen(self, _frame_hash=None):
+        """Describe what the screen shows right now, for the
+        screen watcher: a fresh capture described through
+        the vision path, the same engines as a camera look
+        (built-in, plus the vision model when its switch is
+        on AND a model is actually on disk). The session
+        only hands over the changed frame's hash, which
+        cannot be described — so this re-captures the screen
+        as it is now; on a playing video that is a moment
+        later than the change, which is what "what is on
+        screen" means. Returns the description, or None
+        when the screen cannot be described: the session
+        then falls back to "The screen changed." Before this
+        method the GUI never passed a describe function at
+        all, so every screen change fed that generic line —
+        and the repeat filter then silenced every later
+        change as the same scene. No screenshot is ever
+        kept: one temp file, overwritten and deleted.
+        Never raises."""
+        path = None
+        try:
+            from tools import screen_watch as swmod
+            tmp = Path(tempfile.gettempdir()) \
+                / "wren-screen-describe.png"
+            path, _err = swmod.capture_screenshot(path=str(tmp))
+            if not path:
+                return None
+            sw = switches_info.read_switches()
+            use_vlm = bool(sw.get("vision_vlm"))
+            if use_vlm:
+                try:
+                    from tools import room_vision as rvmod
+                    use_vlm = bool(rvmod.vlm_model_on_disk())
+                except Exception:
+                    use_vlm = False
+            return visionmod.describe_picture(
+                path, use_vlm=use_vlm, switches=sw)
+        except Exception:
+            return None
+        finally:
+            if path:
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     def _feed_look(self, text):
         """A look worth saying feeds the senses stream — the
@@ -3900,8 +3948,10 @@ class WrenGui:
         (``_room_answer``), never with invented words. A
         "not important now" pick is answered on the spot
         with the rotating ask — a fixed line, not a model
-        reply. While a room answer is generating, the tick
-        waits (the decider's busy rule), so nothing is
+        reply. A picked sight is narrated on the spot
+        (``_room_narrate``) — its own words, shown in chat
+        and spoken. While a room answer is generating, the
+        tick waits (the decider's busy rule), so nothing is
         picked twice and nothing is dropped."""
         try:
             self.root.after(self._room_tick_ms(), self._room_tick)
@@ -3965,11 +4015,25 @@ class WrenGui:
             # indicator, three states (decision 48).
             thinking = bool(runnermod.generation_busy()) or bool(
                 loop.describe_busy() if loop is not None else False)
+            # Sights are drained by sight_candidates() — so
+            # they are only handed over when this tick can
+            # actually judge them. A busy tick (or Master off)
+            # returns "wait" without looking at its
+            # candidates, so handing sights over then would
+            # drop them unjudged — the "waits for the next
+            # tick" promise would be a lie. Withheld sights
+            # stay queued and are judged on the next tick that
+            # can take them; sights older than the loop's age
+            # bound are dropped as stale instead.
+            can_judge_sights = bool(sw.get("master", True)) \
+                and not busy
             decision = boardmod.room_tick_once(
                 switches=sw, busy=busy, listening=listening,
                 thinking=thinking,
-                extra_candidates=(loop.sight_candidates()
-                                  if loop is not None else None))
+                extra_candidates=(loop.sight_candidates(
+                    now=time.time())
+                    if loop is not None and can_judge_sights
+                    else None))
             self._room_eye = decision.get("eye") or "looking"
             eye_text = {
                 "looking": "Eye: looking — watching the room.",
@@ -3991,7 +4055,32 @@ class WrenGui:
                 self._refresh_live()
             elif action == "answer" and not busy:
                 self._room_answer(decision)
+            elif action == "narrate" and not busy:
+                self._room_narrate(decision)
             self._refresh_live()
+        except Exception:
+            pass
+
+    def _room_narrate(self, decision):
+        """Speak one narrated sight: the decider picked it
+        through the narration filter, so its words are said
+        out loud (when Voice is on) and shown in chat — the
+        sight's own text, never invented words. Before this
+        method the tick had no branch for "narrate", so a
+        picked sight was drained from the seeing loop and
+        then silently dropped: watch-together narration
+        never reached chat at all. Never raises."""
+        try:
+            cand = (decision or {}).get("candidate") or {}
+            text = (cand.get("text") or "").strip()
+            if not text:
+                return
+            self._append_chat("Wren", text)
+            try:
+                self._speak_then(text,
+                                 after=self._drain_input_queue)
+            except Exception:
+                pass
         except Exception:
             pass
 
