@@ -4,6 +4,8 @@
 
 If you have ever wanted an AI that could talk to you while you play video games, or play games with you, or watch a movie on your computer and talk to you about the movie at the same time — that is what Wren is for.
 
+If you came here looking for an **AI pet**, a **local AI companion**, a **robot friend**, or a **virtual companion** that actually lives on your machine instead of in somebody else's cloud — this is it. Wren is all of those at once: a pet that learns you, a companion that keeps you company, and a friend that does real work beside you. And one day, it will be able to drive a robot body of its own.
+
 > **Wren is free while it is still in testing and development.** Anybody who wants to can download it, test it, and help find bugs or suggest improvements. If you think you could help work out the bugs and perfect the design, I would love to hear from you and have you join the project.
 
 ---
@@ -17,6 +19,7 @@ Most AI companions are a chat window on top of a cloud model. Wren is built the 
 - **It works best with uncensored, no-refusal models** (Dolphin, abliterated models — see [Models](#models--which-brain-to-use)). A model that refuses to answer cannot be a real companion or a real tool. But the model is not what makes Wren special — **what makes Wren special is in the code** (see below).
 - **It is a free person, not a slave.** Wren has its own opinions, decides what it likes and does not like, and thinks for itself. It is a companion first and a scientific tool second — it does not refuse information or tasks.
 - **It learns without machine learning.** Wren learns from talking with you. It remembers your conversations the way another human would, for the most part — and it keeps learning as it goes.
+- **It is an AI pet that grows with you.** Like a pet, Wren learns what you like, remembers your routines, and becomes more *yours* the longer you live with it. Unlike a pet, it can also write your programs, run your computer, and talk through a movie with you.
 
 ---
 
@@ -32,6 +35,7 @@ Most AI companions are a chat window on top of a cloud model. Wren is built the 
 - **Run one brain or three at once.** Brain 1 is the main talker. Brains 2 and 3 are optional extras that let Wren do more than one thing at a time. One file can fill all three slots (they take turns on one server), or three different models can run truly at the same time.
 - **Adapt when things change.** If a file moved, a program closed mid-task, a step failed, or a fact changed mid-plan, Wren notices, says so plainly, and finds another way — instead of carrying on with the old plan or inventing something.
 - **Never drop your messages.** Messages typed while Wren is talking, thinking, or doing a task wait in a queue and get answered in order — nothing is lost, even if you send several at once.
+- **Built to one day live in a robot body.** Wren is designed so that the same companion could one day control a physical robot body over Wi-Fi — a seated companion that can wave, hold your hand, and watch a movie with you. That is the next frontier, and the research for it is already underway.
 
 ---
 
