@@ -10,6 +10,16 @@ If you came here looking for an **AI pet**, a **local AI companion**, a **robot 
 
 ---
 
+## What Wren looks like
+
+![Wren's chat window — talk to her, with her avatar beside you](screenshots/wren-chat-half-avatar.png)
+
+<img src="screenshots/wren-switches.png" width="600" alt="Wren's switches — every feature has an on/off switch you control">
+
+<img src="screenshots/wren-models.png" width="600" alt="Wren's model picker — you pick the brain for each job">
+
+---
+
 ## What makes Wren different
 
 Most AI companions are a chat window on top of a cloud model. Wren is built the other way around:
