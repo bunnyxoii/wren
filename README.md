@@ -60,8 +60,9 @@ That is why Wren works better with uncensored models — but it is also why Wren
 **The easy way — the installer:**
 
 1. Download the latest release (`wren-v40.4-pc.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
-2. Unzip it and run the installer. It offers to fetch the small starter brain (Dolphin 1B) and the small memory models for you.
-3. Start Wren, pick your brain in the Models tab, and talk to it.
+2. **Alternate download (Google Drive):** the same V40.4 installer is also here — [Wren v40.4 on Google Drive](https://drive.google.com/file/d/1vMb7CyH7_shDqV-3OEqltNG2mlP0MUI1/view?usp=drivesdk). This version has a Windows installer in it — download the zip, unzip it, and run the installer.
+3. Unzip it and run the installer. It offers to fetch the small starter brain (Dolphin 1B) and the small memory models for you.
+4. Start Wren, pick your brain in the Models tab, and talk to it.
 
 **From source (this repo):**
 
