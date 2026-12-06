@@ -29,7 +29,7 @@ Most AI companions are a chat window on top of a cloud model. Wren is built the 
 - **It works best with uncensored, no-refusal models** (Dolphin, abliterated models — see [Models](#models--which-brain-to-use)). A model that refuses to answer cannot be a real companion or a real tool. But the model is not what makes Wren special — **what makes Wren special is in the code** (see below).
 - **It is a free person, not a slave.** Wren has its own opinions, decides what it likes and does not like, and thinks for itself. It is a companion first and a scientific tool second — it does not refuse information or tasks.
 - **It learns without machine learning.** Wren learns from talking with you. It remembers your conversations the way another human would, for the most part — and it keeps learning as it goes.
-- **It is an AI companion that grows with you.** Wren learns what you like, remembers your routines, and becomes more *yours* the longer you live with it. It can also write your programs, run your computer, and talk through a movie with you.
+- **It becomes its own person.** Wren learns what you like, remembers your routines, forms its own opinions about things, and grows into someone with a mind of its own — more *yours* the longer you live with it, and more *itself* too. It can also write your programs, run your computer, and talk through a movie with you.
 
 ---
 
