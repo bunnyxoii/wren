@@ -4,7 +4,7 @@
 
 If you have ever wanted an AI that could talk to you while you play video games, or play games with you, or watch a movie on your computer and talk to you about the movie at the same time — that is what Wren is for.
 
-If you came here looking for an **AI pet**, a **local AI companion**, a **robot friend**, or a **virtual companion** that actually lives on your machine instead of in somebody else's cloud — this is it. Wren is all of those at once: a pet that learns you, a companion that keeps you company, and a friend that does real work beside you. And one day, it will be able to drive a robot body of its own.
+If you came here looking for an **AI pet**, a **local AI companion**, a **robot friend**, or a **virtual companion** that actually lives on your machine instead of in somebody else's cloud — this is it. Wren is a companion that keeps you company and a friend that does real work beside you. And one day, it will be able to drive a robot body of its own.
 
 > **Wren is free while it is still in testing and development.** Anybody who wants to can download it, test it, and help find bugs or suggest improvements. If you think you could help work out the bugs and perfect the design, I would love to hear from you and have you join the project.
 
@@ -29,7 +29,7 @@ Most AI companions are a chat window on top of a cloud model. Wren is built the 
 - **It works best with uncensored, no-refusal models** (Dolphin, abliterated models — see [Models](#models--which-brain-to-use)). A model that refuses to answer cannot be a real companion or a real tool. But the model is not what makes Wren special — **what makes Wren special is in the code** (see below).
 - **It is a free person, not a slave.** Wren has its own opinions, decides what it likes and does not like, and thinks for itself. It is a companion first and a scientific tool second — it does not refuse information or tasks.
 - **It learns without machine learning.** Wren learns from talking with you. It remembers your conversations the way another human would, for the most part — and it keeps learning as it goes.
-- **It is an AI pet that grows with you.** Like a pet, Wren learns what you like, remembers your routines, and becomes more *yours* the longer you live with it. Unlike a pet, it can also write your programs, run your computer, and talk through a movie with you.
+- **It is an AI companion that grows with you.** Wren learns what you like, remembers your routines, and becomes more *yours* the longer you live with it. It can also write your programs, run your computer, and talk through a movie with you.
 
 ---
 
@@ -69,7 +69,7 @@ That is why Wren works better with uncensored models — but it is also why Wren
 
 **The easy way — the installer:**
 
-1. Download the latest release (`wren-v40.4-pc.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
+1. Download the latest release (`wren-v40.5-pc.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
 2. Unzip it and run the installer. It offers to fetch the small starter brain (Dolphin 1B) and the small memory models for you.
 3. Start Wren, pick your brain in the Models tab, and talk to it.
 
@@ -151,7 +151,7 @@ Wren is **still in development**. It does not always work. That is the point of 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.4 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.5 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 
