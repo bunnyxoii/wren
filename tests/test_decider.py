@@ -430,19 +430,52 @@ class TestNarrationFilter(unittest.TestCase):
             now=NOW, hour=12)
         self.assertFalse(speak)
 
-    def test_sight_narrates_only_when_the_room_is_quiet(self):
+    def test_sight_narrates_when_only_a_side_conversation_waits(self):
+        # Bug V1 (vision cycle, Dec 5): a below-threshold side
+        # message is not "something waiting" in a way that
+        # should kill a fresh sight — Wren is not going to
+        # answer it, so a sight that passes the filter
+        # narrates instead of being drained and dropped
+        # unjudged with a reason claiming nothing was dropped.
         board = _board(None)
         sight = dec.sight_candidate(
             {"text": "A cat walked across the desk.",
              "topic": "a cat walked across", "changed": True})
-        busy_room = dec.decide(
+        side_room = dec.decide(
             board, [sight, _msg("lol nice", author="sam",
                                 role="general")],
             switches=dict(ON), now=NOW, hour=12)
-        self.assertEqual(busy_room["action"], "silent")
-        quiet_room = dec.decide(board, [sight], switches=dict(ON),
+        self.assertEqual(side_room["action"], "narrate")
+        # A different sight alone still narrates (a fresh
+        # board, so the repeat filter does not silence it).
+        board2 = _board(None)
+        sight2 = dec.sight_candidate(
+            {"text": "A red mug appeared on the desk.",
+             "topic": "a red mug appeared", "changed": True})
+        quiet_room = dec.decide(board2, [sight2], switches=dict(ON),
                                 now=NOW + 5, hour=12, snoozed=False)
         self.assertEqual(quiet_room["action"], "narrate")
+
+    def test_sight_stays_silent_when_a_message_is_being_answered(self):
+        # The other side: when a message DOES clear the
+        # threshold and Wren answers it, the sight waits —
+        # the conversation takes priority. (The sight is
+        # drained with the tick; the senses stream still
+        # holds it for the thinker.)
+        board = _board(None)
+        sight = dec.sight_candidate(
+            {"text": "A cat walked across the desk.",
+             "topic": "a cat walked across", "changed": True})
+        question = {"kind": "room_message", "id": 2,
+                    "author": "owner", "role": "owner",
+                    "text": "Wren, what time is it?",
+                    "topic": "wren what time is it", "thread": None,
+                    "direct": True, "is_question": True,
+                    "received_at": NOW}
+        answering = dec.decide(
+            board, [sight, question],
+            switches=dict(ON), now=NOW, hour=12)
+        self.assertEqual(answering["action"], "answer")
 
 
 # --- Board persistence ----------------------------------------------------

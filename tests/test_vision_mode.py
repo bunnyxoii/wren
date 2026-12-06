@@ -568,7 +568,11 @@ def test_continuous_feeds_boxes_and_describes():
     assert len(boxes_seen) >= 3
     assert boxes_seen[0] == [(100, 100, 50, 50)]
     assert len(describes) >= 1
-    assert describes[0].endswith("wren_look_realtime.jpg")
+    # Bug V2 (vision cycle, Dec 5): each describe gets its OWN
+    # still file now, so a slow describe reads the frame it was
+    # called with — not a shared file overwritten under it.
+    assert "wren_look_realtime_" in describes[0]
+    assert describes[0].endswith(".jpg")
     # The random timer is suspended while continuous runs.
     ok, reason = looker.look_once()
     assert not ok

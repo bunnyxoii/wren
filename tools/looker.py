@@ -381,8 +381,36 @@ class Looker:
                 import cv2 as _cv2
             except Exception:
                 _cv2 = None
-            still_path = os.path.join(
-                tempfile.gettempdir(), "wren_look_realtime.jpg")
+            # Bug V2 (vision cycle, Dec 5): every describe used
+            # ONE shared still file, so a slow describe (a VLM
+            # takes seconds) read a LATER frame than the one it
+            # was called with — the loop overwrote the file on
+            # the next interval while the describe was still
+            # running. Each describe now gets its own file, so
+            # a describe always reads the frame it was called
+            # with. Old stills are swept (older than 5 minutes
+            # — far longer than any describe) so they do not
+            # accumulate.
+            still_dir = tempfile.gettempdir()
+            still_counter = [0]
+
+            def _sweep_old_stills():
+                try:
+                    now_s = time.time()
+                    for name in os.listdir(still_dir):
+                        if not name.startswith(
+                                "wren_look_realtime_"):
+                            continue
+                        if not name.endswith(".jpg"):
+                            continue
+                        try:
+                            p = os.path.join(still_dir, name)
+                            if now_s - os.path.getmtime(p) > 300:
+                                os.unlink(p)
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
             while stop is not None and not stop.is_set():
                 try:
                     ok, frame = cap.read()
@@ -416,6 +444,12 @@ class Looker:
                         last_describe = now
                         try:
                             if _cv2 is not None:
+                                _sweep_old_stills()
+                                still_counter[0] += 1
+                                still_path = os.path.join(
+                                    still_dir,
+                                    "wren_look_realtime_%d.jpg"
+                                    % still_counter[0])
                                 _cv2.imwrite(still_path, frame)
                                 describe_async_fn(still_path)
                         except Exception:

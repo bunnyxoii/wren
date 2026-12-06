@@ -69,7 +69,7 @@ That is why Wren works better with uncensored models — but it is also why Wren
 
 **The easy way — the installer:**
 
-1. Download the latest release (`wren-v40.5-pc.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
+1. Download the latest release (`wren-v40.6-pc.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
 2. Unzip it and run the installer. It offers to fetch the small starter brain (Dolphin 1B) and the small memory models for you.
 3. Start Wren, pick your brain in the Models tab, and talk to it.
 
@@ -151,7 +151,7 @@ Wren is **still in development**. It does not always work. That is the point of 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.5 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.6 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 

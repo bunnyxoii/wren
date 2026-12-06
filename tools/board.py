@@ -821,19 +821,16 @@ def decide(board, candidates, switches=None, busy=False, now=None,
                         "score": pick_score, "reason": reason}
             board.note_decision(decision, now=now)
             return decision
-        # Nothing cleared the threshold. A thought speaks only
-        # when nothing else is waiting at all; a sight narrates
-        # only under the same rule, through its filter. (A
-        # thought waiting on its own is not "something else"
-        # waiting — it is the thing that may speak.)
-        if [c for c in room_jobs if c.get("kind") != "thought"]:
-            decision = {"action": "silent", "candidate": None,
-                        "score": (scored[0][0] if scored else 0),
-                        "reason": "Side conversation — nothing scored "
-                                  "above the threshold, so Wren stays "
-                                  "silent. Nothing was dropped."}
-            board.note_decision(decision, now=now)
-            return decision
+        # Nothing cleared the threshold. A sight narrates when
+        # Wren is otherwise staying silent: a below-threshold
+        # side conversation is not "something else waiting"
+        # in a way that should kill a fresh sight — Wren is
+        # not going to answer it, so a sight that passes the
+        # filter speaks. (A thought speaks only when nothing
+        # else is waiting at all.) The sights are judged
+        # BEFORE the side-conversation return, so a fresh
+        # sight is never drained and then dropped unjudged
+        # with a reason claiming nothing was dropped.
         for cand in sights:
             speak, why = narration_filter(cand, board, switches,
                                           busy=busy, now=now, hour=hour,
@@ -849,6 +846,14 @@ def decide(board, candidates, switches=None, busy=False, now=None,
             board.note_decision(
                 {"action": "silent", "candidate": cand, "score": 0,
                  "reason": "Sight held back: %s" % why}, now=now)
+        if [c for c in room_jobs if c.get("kind") != "thought"]:
+            decision = {"action": "silent", "candidate": None,
+                        "score": (scored[0][0] if scored else 0),
+                        "reason": "Side conversation — nothing scored "
+                                  "above the threshold, so Wren stays "
+                                  "silent. Nothing was dropped."}
+            board.note_decision(decision, now=now)
+            return decision
         for score, cand in scored:
             if cand.get("kind") == "thought":
                 if snoozed:
