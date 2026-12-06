@@ -92,6 +92,8 @@ See `INSTALL-README.md` for the full install steps and `WINDOWS_CHECKLIST.md` fo
 
 Wren runs best with **abliterated, uncensored, no-refusal models**. Here are the ones I use. The brain is always a separate download from Hugging Face — Wren does not bundle any model.
 
+**You can use any model you like.** The ones listed below are just examples I use — you do not have to use them. Any GGUF model file works: point Wren at it in the Models tab and it will use it. Bigger models are smarter and better — an 8B will out-talk a 1B, and a 24B or 70B will out-talk an 8B — but they need more RAM and a stronger machine. Whatever size you pick, I recommend models with no refusal that are uncensored (Dolphin and abliterated models are the ones I use), because a model that refuses to answer cannot be a real companion or a real tool.
+
 **The three main brains** (use the 1B and/or 3B for low-spec systems):
 
 | Brain | Model | Size | File |
