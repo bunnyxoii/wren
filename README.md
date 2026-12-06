@@ -116,6 +116,26 @@ Wren runs best with **abliterated, uncensored, no-refusal models**. Here are the
 
 **Bigger brains, higher-spec systems only:** Dolphin 24B (14.33 GB) and Dolphin 70B (42.52 GB) — see `MODEL_GUIDE.md` for what they need.
 
+## Models we used for testing
+
+These are the models Wren was tested with. They are examples, not requirements — **any model can be used**. Point Wren at any GGUF file in the Models tab and it will use it.
+
+**Vision** (for seeing the screen and camera):
+- Qwen2.5-VL 7B abliterated (recommended) — https://huggingface.co/mradermacher/Qwen2.5-VL-7B-Instruct-abliterated-GGUF
+- Qwen2-VL 7B abliterated — https://huggingface.co/mradermacher/Qwen2-VL-7B-Instruct-abliterated-GGUF
+- Qwen2.5-VL-3B — the small vision model used for testing on lower-spec machines (`Qwen2.5-VL-3B-Instruct-heretic-Q4_K_M.gguf`)
+
+**Chat brains** (the ones Wren was tested talking with):
+- Dolphin 8B — https://huggingface.co/bartowski/Dolphin3.0-Llama3.1-8B-GGUF
+- Dolphin 3B — https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-3B-GGUF
+- Dolphin 1B — https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-1B-GGUF
+- Qwen 4B abliterated — https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF
+- DeepSeek-R1-Distill-Qwen 7B Uncensored — https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF
+
+**Memory** (the small models that power remembering):
+- Embedder — all-MiniLM-L6-v2 — https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF
+- Reranker — ms-marco MiniLM — https://huggingface.co/toolittlecakes/ms-marco-MiniLM-L6-v2-Q8_0-GGUF
+
 ---
 
 ## Why "Wren"?
