@@ -110,8 +110,8 @@ class _RoomTickDummy:
     def _room_answer(self, decision):
         self.answered.append(decision)
 
-    def _room_narrate(self, decision):
-        return appmod.WrenGui._room_narrate(self, decision)
+    def _room_think_sight(self, decision):
+        return appmod.WrenGui._room_think_sight(self, decision)
 
     def _refresh_live(self):
         self.refreshed += 1
@@ -141,7 +141,8 @@ def _stub_room_tick(monkeypatch, pending=0, busy=False,
 # --- Bug 1: narrate reaches chat ---------------------------------------
 
 
-def test_narrated_sight_reaches_chat(monkeypatch, tmp_path):
+def test_thought_sight_parks_as_a_thought(monkeypatch, tmp_path):
+    from tools import thought_tray as traymod
     loop = seemod.SeeingLoop(base=tmp_path, switches=dict(ON))
     loop.feed_observation("look", "A cat walked across the desk.",
                           at=NOW)
@@ -149,26 +150,41 @@ def test_narrated_sight_reaches_chat(monkeypatch, tmp_path):
 
     def fake_tick_once(**kwargs):
         seen["extra"] = kwargs.get("extra_candidates")
-        return {"action": "narrate",
+        return {"action": "think_sight",
                 "candidate": {"kind": "sight",
                               "text": "A cat walked across the desk."},
                 "score": 0, "reason": "passed the filter",
                 "eye": "looking"}
 
+    parked = []
+    monkeypatch.setattr(traymod, "park",
+                        lambda thought: parked.append(thought))
     _stub_room_tick(monkeypatch, tick_once=fake_tick_once)
     dummy = _RoomTickDummy(loop)
     appmod.WrenGui._room_tick(dummy)
-    # The sight was handed to the tick (not withheld) and the
-    # narration reached chat — spoken as Wren's own words.
+    # The sight was handed to the tick (not withheld) and
+    # parked as a thought — never spoken verbatim into
+    # chat, never read out as narration (V40.7: a sight
+    # becomes a thought; the brain phrases anything said
+    # about it in its own words, or says nothing).
     assert seen["extra"] and len(seen["extra"]) == 1
-    assert ("Wren", "A cat walked across the desk.") in dummy.chat
-    assert "A cat walked across the desk." in dummy.spoken
+    assert len(parked) == 1
+    assert parked[0]["text"] == "A cat walked across the desk."
+    assert parked[0]["kind"] == "sight"
+    assert parked[0]["needs_brain"] is True
+    assert ("Wren", "A cat walked across the desk.") not in dummy.chat
+    assert "A cat walked across the desk." not in dummy.spoken
 
 
-def test_room_narrate_says_nothing_for_an_empty_sight():
+def test_room_think_sight_parks_nothing_for_an_empty_sight(monkeypatch):
+    from tools import thought_tray as traymod
+    parked = []
+    monkeypatch.setattr(traymod, "park",
+                        lambda thought: parked.append(thought))
     dummy = _RoomTickDummy(None)
-    appmod.WrenGui._room_narrate(
-        dummy, {"action": "narrate", "candidate": {"text": "  "}})
+    appmod.WrenGui._room_think_sight(
+        dummy, {"action": "think_sight", "candidate": {"text": "  "}})
+    assert parked == []
     assert dummy.chat == []
     assert dummy.spoken == []
 

@@ -347,17 +347,20 @@ def test_screen_session_intervals():
 # --- The room pipeline's Person names -----------------------------------
 
 
-def test_entered_unnamed_face_asks_who_it_is():
+def test_entered_unnamed_face_emits_a_fact_note():
     vision = _vision()
     assert _feed(vision, [CENTRED], NOW) == []
     fired = _feed(vision, [LEFT, CENTRED], NOW + 1)
     assert len(fired) == 1
     assert fired[0]["kind"] == "entered"
-    # The trigger keeps the raw label; the text shows the
-    # Person label and asks — and carries no "name" key.
+    # The trigger keeps the raw label; the text is a fact
+    # note, and carries no "name" key. The brain asks who
+    # it is in its own words (V40.7) — the facts say the
+    # name is not known yet, and no fixed question line
+    # is spoken.
     assert fired[0]["label"] == "Face 2"
-    assert fired[0]["text"] == \
-        "Person 2 just came into the room. Who is that?"
+    assert fired[0]["text"] == "entered: Person 2"
+    assert fired[0]["facts"]["needs_name"] is True
     assert "name" not in fired[0]
     assert "name" not in fired[0]["text"].lower()
 
@@ -387,11 +390,13 @@ def test_entered_named_face_uses_the_name_and_does_not_ask():
     assert vision.display_faces_now() == ["Person 1", "Violet"]
 
 
-def test_named_face_gone_long_is_asked_about_again():
+def test_named_face_gone_long_gets_a_fresh_label():
     # Nov 28, V40.2 — label fix: a face gone past the
     # grace window retires its label, so coming back is a
     # new face. The name is remembered in the people
-    # record, but the face link is not.
+    # record, but the face link is not. (V40.7: the room
+    # emits a fact note; the brain asks who it is in its
+    # own words — no fixed question line is spoken.)
     vision = _vision()
     assert _feed(vision, [CENTRED], NOW) == []
     _feed(vision, [LEFT, CENTRED], NOW + 1)
@@ -408,8 +413,8 @@ def test_named_face_gone_long_is_asked_about_again():
     fired = _feed(vision, [LEFT, CENTRED], NOW + 5)
     assert len(fired) == 1
     assert fired[0]["label"] == "Face 3"
-    assert fired[0]["text"] == \
-        "Person 3 just came into the room. Who is that?"
+    assert fired[0]["text"] == "entered: Person 3"
+    assert fired[0]["facts"]["needs_name"] is True
 
 
 def test_bare_name_answer_binds_after_the_question():

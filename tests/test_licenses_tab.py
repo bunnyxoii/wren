@@ -8,6 +8,7 @@ display and skips plainly without one.
 """
 
 import inspect
+import re
 import sys
 from pathlib import Path
 
@@ -19,15 +20,18 @@ from gui.app import WrenGui
 from main import VERSION
 
 
-def test_version_is_wren_v40_7():
-    assert VERSION == "Wren V40.7", VERSION
+def test_version_is_a_wren_version():
+    """VERSION is a real Wren version string ("Wren V40.8", ...).
+    It is matched by pattern, not pinned to one release, so the
+    test does not go stale on the next version bump."""
+    assert re.match(r"^Wren V\d+\.\d+$", VERSION), VERSION
 
 
 def test_version_is_the_first_line_of_the_tab():
     """The Licenses tab puts the Wren version at the very top
     — the first line — reading it from the VERSION constant."""
     text = lic_mod.licenses_text(VERSION)
-    assert text.splitlines()[0] == "Wren V40.7", text.splitlines()[:3]
+    assert text.splitlines()[0] == VERSION, text.splitlines()[:3]
 
 
 def test_wren_mit_license_is_present_with_bunny_copyright():

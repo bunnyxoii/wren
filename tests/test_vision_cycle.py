@@ -14,8 +14,10 @@ gone: never spoken, never logged as held back, and the reason
 says "Nothing was dropped" when a sight was in fact dropped.
 Wren stays silent on the message AND loses the sight. The fix:
 judge the sights before the side-conversation early return, so
-a sight that passes the filter narrates when Wren is otherwise
-staying silent.
+a sight that passes the filter becomes a thought when Wren is
+otherwise staying silent (V40.7: a sight never narrates — it
+parks as a thought for the brain, which phrases anything said
+about it in its own words, or says nothing).
 """
 
 import sys
@@ -51,17 +53,19 @@ def _side_message(text="yeah whatever", at=None):
 def test_side_conversation_does_not_kill_a_fresh_sight(tmp_path):
     """Bug V1: a below-threshold side message is waiting and a
     fresh sight arrives. Wren stays silent on the message — so
-    the sight that passes the filter should narrate, not be
-    silently dropped with a reason claiming nothing was dropped."""
+    the sight that passes the filter should become a thought,
+    not be silently dropped with a reason claiming nothing was
+    dropped. (V40.7: the sight becomes a thought, never a
+    narration — the brain phrases anything said about it.)"""
     board = boardmod.Board({}, base=str(tmp_path))
-    sight = _sight("Text in the picture: VICTORY")
+    sight = _sight("The word VICTORY suddenly appeared on the screen.")
     msg = _side_message()
     dec = boardmod.decide(board, [msg, sight], switches=dict(ON),
                           busy=False, now=NOW, base=str(tmp_path))
-    assert dec.get("action") == "narrate", \
+    assert dec.get("action") == "think_sight", \
         "sight lost to a side conversation: %s" % dec
     assert (dec.get("candidate") or {}).get("text") == \
-        "Text in the picture: VICTORY"
+        "The word VICTORY suddenly appeared on the screen."
 
 
 def test_side_conversation_still_silent_when_sight_is_not_worth_saying(tmp_path):
@@ -278,9 +282,9 @@ class _RoomTickDummy:
     def _room_answer(self, decision):
         self.answered.append(decision)
 
-    def _room_narrate(self, decision):
+    def _room_think_sight(self, decision):
         from gui import app as appmod
-        return appmod.WrenGui._room_narrate(self, decision)
+        return appmod.WrenGui._room_think_sight(self, decision)
 
     def _refresh_live(self):
         self.refreshed += 1
@@ -309,30 +313,45 @@ def _stub_room_tick(monkeypatch, pending=0, busy=False,
         monkeypatch.setattr(boardmod, "room_tick_once", tick_once)
 
 
-def test_narrated_sight_lands_in_chat_history_for_later_recall(
+def test_thought_sight_parks_as_a_thought_for_later_recall(
         monkeypatch, tmp_path):
-    """A narrated sight lands in chat history, so the brain can
-    recall it in a later turn ("what did you see?") — the chat
-    history is the recall path for a seen fact."""
+    """A picked sight parks as a thought, so the brain can
+    recall it in a later turn ("what did you see?") — the
+    parked thought is the recall path for a seen fact.
+    (V40.7: a sight never narrates. It parks in the thought
+    tray as CONTEXT for the brain — never read out verbatim —
+    and the tray releases it only at a genuine pause, where
+    the brain phrases anything said about it in its own
+    words, or says nothing.)"""
     from gui import app as appmod
+    from tools import thought_tray as traymod
     loop = seemod.SeeingLoop(base=tmp_path, switches=dict(ON))
     loop.feed_observation("look", "A red mug on the desk.", at=NOW)
 
     def fake_tick_once(**kwargs):
-        return {"action": "narrate",
+        return {"action": "think_sight",
                 "candidate": {"kind": "sight",
                               "text": "A red mug on the desk."},
                 "score": 0, "reason": "passed the filter",
                 "eye": "looking"}
 
+    parked = []
+    monkeypatch.setattr(traymod, "park",
+                        lambda thought: parked.append(thought))
     _stub_room_tick(monkeypatch, tick_once=fake_tick_once)
     dummy = _RoomTickDummy(loop)
     appmod.WrenGui._room_tick(dummy)
-    assert ("Wren", "A red mug on the desk.") in dummy.chat
-    # The chat history now holds the seen fact, so a later
+    # The sight was parked as a thought — never spoken
+    # verbatim into chat, never read out as narration.
+    assert len(parked) == 1
+    assert parked[0]["text"] == "A red mug on the desk."
+    assert parked[0]["kind"] == "sight"
+    assert parked[0]["needs_brain"] is True
+    assert ("Wren", "A red mug on the desk.") not in dummy.chat
+    assert "A red mug on the desk." not in dummy.spoken
+    # The parked thought holds the seen fact, so a later
     # turn can ask about it and the brain sees it.
-    history = " ".join(t for _w, t in dummy.chat)
-    assert "red mug" in history
+    assert "red mug" in parked[0]["text"]
 
 
 # --- Area 3: watching someone through the camera ----------------------
@@ -383,8 +402,11 @@ def test_told_name_is_filed_but_the_face_link_never_leaves_the_session(tmp_path)
 def test_returning_face_is_asked_again_and_does_not_reuse_the_old_name(tmp_path):
     """A face that was bound to a name, leaves past the grace
     window, and comes back gets a FRESH label and is asked
-    "Who is that?" again — the old name does not slide onto
-    the new label, and Wren never re-identifies the face."""
+    about again — the old name does not slide onto the new
+    label, and Wren never re-identifies the face. (V40.7:
+    the room emits a fact note — "entered: Person 3" — and
+    the BRAIN asks who it is in its own words; no fixed
+    question line is spoken. The facts carry needs_name.)"""
     from tools import room_vision as rvmod
     vision = rvmod.RoomVision(
         switches={"camera": True, "people_tracker": True})
@@ -409,5 +431,6 @@ def test_returning_face_is_asked_again_and_does_not_reuse_the_old_name(tmp_path)
     assert len(entered) == 1
     new_label = entered[0]["label"]
     assert new_label != "Face 2"
-    assert "Who is that?" in entered[0]["text"]
+    assert entered[0]["text"] == "entered: Person 3"
+    assert entered[0]["facts"]["needs_name"] is True
     assert flow.name_for(new_label) is None

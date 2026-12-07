@@ -260,12 +260,12 @@ def notice_interest(context, today=None):
             ("how ", "what ", "why ", "when ", "where ", "who ",
              "which ")):
         # A question that is not a question is not genuine —
-        # _clean_question would slap a "?" on a statement, so
+        # _clean_spark never frames a statement as a question, so
         # the shape has to be checked on the raw text first.
         return []
     if "need input" in raw.lower():
         return []
-    question = _cur._clean_question(raw)
+    question = _cur._clean_spark(raw)
     return [{
         "topic": topic,
         "question": question,
@@ -348,7 +348,7 @@ def add_interest(topic, question, source, kind="interest", due=None,
     row = {
         "id": _next_id(rows),
         "topic": topic,
-        "question": _cur._clean_question(question),
+        "question": _cur._clean_spark(question),
         "kind": kind,
         "source": source,
         "source_row_id": source_row_id,
@@ -541,7 +541,7 @@ def correct_interest(interest_id, question=None, topic=None, note=None,
     for row in data["interests"]:
         if row.get("id") == interest_id:
             if question is not None:
-                row["question"] = _cur._clean_question(question)
+                row["question"] = _cur._clean_spark(question)
             if topic is not None and str(topic).strip():
                 row["topic"] = str(topic).strip()
             if note is not None and str(note).strip():
