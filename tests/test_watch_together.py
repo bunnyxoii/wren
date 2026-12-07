@@ -49,7 +49,6 @@ from tools import screen_watch as swmod
 from tools import seeing_loop as seemod
 from tools import vision as visionmod
 
-NOW = time.time()
 ON = {"master": True, "screen": True, "vision_mode": "pictures",
       "vision_builtin": True, "vision_vlm": False}
 REALTIME = dict(ON, vision_mode="realtime")
@@ -144,8 +143,13 @@ def _stub_room_tick(monkeypatch, pending=0, busy=False,
 def test_thought_sight_parks_as_a_thought(monkeypatch, tmp_path):
     from tools import thought_tray as traymod
     loop = seemod.SeeingLoop(base=tmp_path, switches=dict(ON))
+    # Fed at a fresh time.time(), NOT a module-level constant:
+    # sight_candidates() drops sights older than 120s, so a
+    # timestamp captured at import goes stale when a slow test
+    # file (test_voice.py, ~6 min) runs first in the same
+    # process — that was the V40.8 full-pass failure.
     loop.feed_observation("look", "A cat walked across the desk.",
-                          at=NOW)
+                          at=time.time())
     seen = {}
 
     def fake_tick_once(**kwargs):
@@ -195,7 +199,7 @@ def test_room_think_sight_parks_nothing_for_an_empty_sight(monkeypatch):
 def test_busy_tick_keeps_sights_queued(monkeypatch, tmp_path):
     loop = seemod.SeeingLoop(base=tmp_path, switches=dict(ON))
     loop.feed_observation("screen", "Text in the picture: VICTORY",
-                          at=NOW)
+                          at=time.time())
     seen = {}
 
     def fake_tick_once(**kwargs):
@@ -217,7 +221,7 @@ def test_busy_tick_keeps_sights_queued(monkeypatch, tmp_path):
 def test_master_off_tick_keeps_sights_queued(monkeypatch, tmp_path):
     loop = seemod.SeeingLoop(base=tmp_path, switches=dict(ON))
     loop.feed_observation("screen", "Text in the picture: VICTORY",
-                          at=NOW)
+                          at=time.time())
     seen = {}
 
     def fake_tick_once(**kwargs):

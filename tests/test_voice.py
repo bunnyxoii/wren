@@ -233,6 +233,80 @@ class ListenStubTestCase(unittest.TestCase):
         self.assertEqual(text, "hello there")
         self.assertEqual(reason, "")
 
+    def test_listen_once_normalizes_rin_to_wren(self):
+        """V40.9: the small Vosk model hears "Wren" as "rin" —
+        the name is normalized in transcription, so the brain
+        always sees "Wren" when the owner said the name."""
+        rec = _StubRecognizer(final_text="hello rin what time is it",
+                              accept_on=0)
+        ok, text, reason = voicemod.listen_once(
+            timeout=5.0, _stream=[b"\x00" * 8000], _recognizer=rec)
+        self.assertTrue(ok)
+        self.assertEqual(text, "hello Wren what time is it")
+        self.assertEqual(reason, "")
+
+    def test_listen_once_normalizes_rin_at_the_start(self):
+        rec = _StubRecognizer(
+            final_text="rin please remember that i like coffee",
+            accept_on=0)
+        ok, text, reason = voicemod.listen_once(
+            timeout=5.0, _stream=[b"\x00" * 8000], _recognizer=rec)
+        self.assertTrue(ok)
+        self.assertEqual(text,
+                         "Wren please remember that i like coffee")
+
+    def test_normalize_heard_name_leaves_other_words_alone(self):
+        """Only the standalone word "rin" becomes "Wren" — words
+        that merely contain "rin" are untouched."""
+        norm = voicemod.normalize_heard_name
+        self.assertEqual(norm("ring the bell"), "ring the bell")
+        self.assertEqual(norm("during the meeting"), "during the meeting")
+        self.assertEqual(norm("rinse it out"), "rinse it out")
+        self.assertEqual(norm("bring it here"), "bring it here")
+        self.assertEqual(norm("print it"), "print it")
+        self.assertEqual(norm("rin"), "Wren")
+        self.assertEqual(norm("Rin"), "Wren")
+        self.assertEqual(norm(""), "")
+
+    def test_listen_once_closes_stream_when_start_fails(self):
+        """V40.9: if the created sounddevice stream's start()
+        raises, the stream is closed on the failure path — it is
+        never left open."""
+        closed = {"close": False}
+
+        class FailingStream:
+            def start(self):
+                raise RuntimeError("mic busy")
+
+            def read(self, _n):
+                return b"\x00" * 8000, False
+
+            def stop(self):
+                pass
+
+            def close(self):
+                closed["close"] = True
+
+        class FakeSD:
+            def InputStream(self, **_kw):
+                return FailingStream()
+
+        real_sd = sys.modules.get("sounddevice")
+        sys.modules["sounddevice"] = FakeSD()
+        try:
+            rec = _StubRecognizer(final_text="", partial_text="")
+            ok, text, reason = voicemod.listen_once(
+                timeout=0.2, _recognizer=rec)
+        finally:
+            if real_sd is None:
+                sys.modules.pop("sounddevice", None)
+            else:
+                sys.modules["sounddevice"] = real_sd
+        self.assertFalse(ok)
+        self.assertEqual(text, "")
+        self.assertIn("Could not open the microphone", reason)
+        self.assertTrue(closed["close"], "stream was not closed")
+
     def test_listen_once_silence_is_not_an_error(self):
         rec = _StubRecognizer(final_text="", partial_text="")
         ok, text, reason = voicemod.listen_once(

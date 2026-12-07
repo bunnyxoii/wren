@@ -34,6 +34,34 @@ def test_donate_text_carries_heading_detail_and_handle():
         donate_mod.HEADING, donate_mod.DETAIL, donate_mod.HANDLE]
 
 
+def test_donate_heading_is_bunnys_words():
+    """Bunny's order (V40.9): the heading is her sentence —
+    donate to help improve Wren and keep the project going."""
+    assert donate_mod.HEADING == (
+        "Please donate to help improve Wren and keep the project going.")
+    assert donate_mod.DETAIL == "donate to $Zoeflapjacks on Cash App"
+    assert donate_mod.HANDLE == "$Zoeflapjacks"
+
+
+def test_github_link_is_on_the_donate_tab():
+    """Bunny's order (V40.9): the Donate tab links to Wren on
+    GitHub — the URL constant exists, and the tab builder
+    builds a link row for it (same pattern as the Facebook
+    contact link)."""
+    import inspect
+
+    from gui.app import WrenGui
+
+    assert donate_mod.GITHUB_URL == "https://github.com/bunnyxoii/wren"
+    assert donate_mod.GITHUB_LINE == (
+        "Wren on GitHub: https://github.com/bunnyxoii/wren")
+    build_src = inspect.getsource(WrenGui._build_donate)
+    assert "GITHUB_URL" in build_src
+    assert "donate_github_link" in build_src
+    assert "Wren on GitHub: " in build_src
+    assert "webbrowser.open" in build_src
+
+
 def test_copy_handle_writes_the_handle_to_a_clipboard():
     """copy_handle works against any clipboard-shaped object —
     a Tk window qualifies, and so does this small fake."""

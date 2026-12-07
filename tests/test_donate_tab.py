@@ -34,9 +34,11 @@ from gui.app import WrenGui
 
 def test_donate_words_unchanged():
     """The move relocates the words — it does not rewrite
-    them. Same handle, same heading, same detail."""
+    them. Same handle, same heading, same detail. (V40.9:
+    the heading is Bunny's new sentence.)"""
     assert donate_mod.HANDLE == "$Zoeflapjacks"
-    assert donate_mod.HEADING == "Please donate for future apps!"
+    assert donate_mod.HEADING == (
+        "Please donate to help improve Wren and keep the project going.")
     assert donate_mod.DETAIL == "donate to $Zoeflapjacks on Cash App"
     assert donate_mod.COPY_BUTTON_TEXT == \
         "Tap to copy $Zoeflapjacks"

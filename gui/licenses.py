@@ -26,7 +26,13 @@ WREN_COPYRIGHT = "Copyright (c) 2026 Bunny Xii"
 # Fallback when main.py cannot be imported (a headless test
 # building the tab without the CLI): the tab still shows the
 # real version. Production reads main.VERSION.
-DEFAULT_VERSION = "Wren V40.7"
+DEFAULT_VERSION = "Wren V40.9"
+
+# Bunny's order (V40.9): right under the version at the very
+# top of the Licenses tab, the tab says what Wren is — a free
+# thinking AI that makes its own decisions, use at your own risk.
+FREE_THINKING_NOTICE = ("Wren is a free thinking AI. It makes its own "
+                        "decisions. Use at your own risk.")
 
 MIT_LICENSE_TEXT = """MIT License
 
@@ -188,6 +194,7 @@ def licenses_text(version=None):
     these licenses belong to."""
     version = version or DEFAULT_VERSION
     lines = [version, "",
+             FREE_THINKING_NOTICE, "",
              "Wren itself is MIT licensed:",
              "",
              MIT_LICENSE_TEXT,

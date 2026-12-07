@@ -30,7 +30,7 @@ ROW_EXPLANATION = ("Wren is free while it is being tested. If "
                    "Donate panel says where — nothing here pops "
                    "up or asks again.")
 
-HEADING = "Please donate for future apps!"
+HEADING = "Please donate to help improve Wren and keep the project going."
 
 DETAIL = "donate to $Zoeflapjacks on Cash App"
 
@@ -44,6 +44,12 @@ CONTACT_URL = ("https://www.facebook.com/profile.php?"
 
 CONTACT_LINE = ("For issues, contact the developer on Facebook at "
                 + CONTACT_URL)
+
+# Wren on GitHub (V40.9): the project's home — same kind of
+# clickable link as the Facebook contact link above.
+GITHUB_URL = "https://github.com/bunnyxoii/wren"
+
+GITHUB_LINE = "Wren on GitHub: " + GITHUB_URL
 
 
 def donate_lines():
@@ -98,6 +104,31 @@ def open_donate_panel(parent):
     ttk.Label(panel, text=HANDLE, wraplength=380,
               justify="left").pack(anchor="w", padx=12, pady=2)
     confirm_var = tk.StringVar(value="")
+    # GitHub link (V40.9): same kind of clickable link as the
+    # tab's — tap it and it opens in the browser; a failed
+    # open says so plainly and names the address to copy.
+    github_row = ttk.Frame(panel)
+    github_row.pack(anchor="w", padx=12, pady=2)
+    ttk.Label(github_row, text="Wren on GitHub: ").pack(side="left")
+
+    def _open_github():
+        try:
+            import webbrowser
+            webbrowser.open(GITHUB_URL)
+        except Exception:
+            confirm_var.set(
+                "I could not open that link — the address is "
+                "%s, to copy by hand." % GITHUB_URL)
+
+    github_link = ttk.Label(github_row, text=GITHUB_URL,
+                            foreground="blue", cursor="hand2")
+    try:
+        github_link.configure(font=("", 9, "underline"))
+    except Exception:
+        pass
+    github_link.bind("<Button-1>", lambda _e: _open_github())
+    github_link.pack(side="left")
+    panel.donate_github_link = github_link
     confirm_label = ttk.Label(panel, textvariable=confirm_var,
                               wraplength=380, justify="left")
     confirm_label.pack(anchor="w", padx=12, pady=2)

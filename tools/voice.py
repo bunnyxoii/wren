@@ -378,9 +378,30 @@ def _new_recognizer(path):
 
 def _result_text(result_json):
     try:
-        return json.loads(result_json).get("text", "").strip()
+        return normalize_heard_name(
+            json.loads(result_json).get("text", "").strip())
     except Exception:
         return ""
+
+
+# The small Vosk model (vosk-model-small-en-us-0.15) does not
+# know the name "Wren" — it hears it as "rin" every time, and
+# there was no correction anywhere, so the misheard name went
+# straight to the brain. This maps the standalone word "rin"
+# to "Wren" in transcribed speech. Word-boundary only: words
+# that merely contain "rin" ("ring", "during", "rinse") are
+# untouched. Narrow on purpose — no general homophone fixer.
+_RIN_RE = re.compile(r"\brin\b", re.IGNORECASE)
+
+
+def normalize_heard_name(text):
+    """Map the standalone word "rin" to "Wren" in transcribed
+    speech (the small Vosk model hears the name that way).
+    Case-insensitive; only the whole word, never inside another
+    word. Empty input stays empty."""
+    if not text:
+        return ""
+    return _RIN_RE.sub("Wren", text)
 
 
 def _partial_text(result_json):
@@ -672,6 +693,14 @@ def _listen_once_impl(timeout=5.0, _stream=None, _recognizer=None,
                                     dtype="int16", blocksize=BLOCK_FRAMES)
             stream.start()
         except Exception as exc:
+            # If the stream was created but start() failed, close
+            # it — an unstarted stream left open here is a leak on
+            # the failure path (V40.9).
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
             return False, "", (f"Could not open the microphone "
                                f"({exc.__class__.__name__}: {exc})."), None
         chunks = _live_chunks(stream, deadline_box)

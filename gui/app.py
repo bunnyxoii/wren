@@ -8646,6 +8646,35 @@ class WrenGui:
                           lambda _e: _open_contact())
         contact_link.pack(side="left")
         self.donate_contact_link = contact_link
+        # GitHub (V40.9): Wren's home on GitHub — the same kind
+        # of clickable link as the contact link above; tapping
+        # it opens it in the browser. A failed open says so
+        # plainly and names the address to copy by hand.
+        github_row = ttk.Frame(f)
+        github_row.pack(anchor="w", pady=2)
+        ttk.Label(github_row,
+                  text="Wren on GitHub: ").pack(side="left")
+
+        def _open_github():
+            try:
+                import webbrowser
+                webbrowser.open(donate_mod.GITHUB_URL)
+            except Exception:
+                confirm_var.set(
+                    "I could not open that link — the address is "
+                    "%s, to copy by hand." % donate_mod.GITHUB_URL)
+
+        github_link = ttk.Label(
+            github_row, text=donate_mod.GITHUB_URL,
+            foreground="blue", cursor="hand2")
+        try:
+            github_link.configure(font=("", 9, "underline"))
+        except Exception:
+            pass
+        github_link.bind("<Button-1>",
+                         lambda _e: _open_github())
+        github_link.pack(side="left")
+        self.donate_github_link = github_link
         confirm_label = ttk.Label(f, textvariable=confirm_var,
                                   wraplength=880, justify="left")
         confirm_label.pack(anchor="w", pady=2)
@@ -8743,6 +8772,18 @@ class WrenGui:
         self._refresh_switches()
 
     # -- Models -----------------------------------------------------------
+    # Performance note (V40.9, Bunny's order): the same words as
+    # the GitHub README — real-time conversation needs a powerful
+    # machine, and on a modest PC vision is what slows it most.
+    MODELS_PERFORMANCE_NOTE = (
+        "Wren is designed for real-time conversation on a powerful "
+        "machine — a strong CPU, plenty of RAM, and ideally a good "
+        "graphics card. On a more modest PC it still works, but it "
+        "will not keep up in real time: replies take longer, and "
+        "that is most noticeable with vision turned on, since "
+        "watching the screen or camera adds a lot of work. If Wren "
+        "feels slow, try a smaller model, or switch vision to "
+        "picture-at-a-time instead of real-time.")
 
     def _build_models(self):
         f = self._tab("Models")
@@ -8772,6 +8813,12 @@ class WrenGui:
         f = inner
         ttk.Button(f, text="Refresh",
                    command=self._models_refresh).pack(anchor="w")
+        # Performance note (V40.9): real-time needs a powerful
+        # machine — at the top of the tab, where someone picking
+        # a brain will see it before choosing a model size.
+        ttk.Label(f, text=self.MODELS_PERFORMANCE_NOTE,
+                  wraplength=900, justify="left").pack(
+                      anchor="w", pady=(6, 0))
         self.models_out = tk.Text(f, wrap="word", state="disabled",
                                   height=30)
         self.models_out.pack(fill="both", expand=True, pady=6)

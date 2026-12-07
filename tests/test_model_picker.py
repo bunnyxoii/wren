@@ -686,5 +686,37 @@ class BrowseAndStartupTest(unittest.TestCase):
         self.assertIn("still picked", notes)
 
 
+# --- Models tab performance note (V40.9) -------------------------
+# Bunny's order: the Models tab says plainly, at the top where
+# someone picking a brain will see it, that real-time needs a
+# powerful machine. Same words as the GitHub README.
+
+def test_models_tab_carries_the_performance_note():
+    """The Models tab shows the performance note — the exact
+    words Bunny approved — at the top, as a label, from the
+    MODELS_PERFORMANCE_NOTE constant the builder renders."""
+    import inspect
+
+    from gui.app import WrenGui
+
+    note = WrenGui.MODELS_PERFORMANCE_NOTE
+    assert note == (
+        "Wren is designed for real-time conversation on a powerful "
+        "machine — a strong CPU, plenty of RAM, and ideally a good "
+        "graphics card. On a more modest PC it still works, but it "
+        "will not keep up in real time: replies take longer, and "
+        "that is most noticeable with vision turned on, since "
+        "watching the screen or camera adds a lot of work. If Wren "
+        "feels slow, try a smaller model, or switch vision to "
+        "picture-at-a-time instead of real-time.")
+    assert "real-time conversation on a powerful machine" in note
+    assert "picture-at-a-time" in note
+    build_src = inspect.getsource(WrenGui._build_models)
+    assert "MODELS_PERFORMANCE_NOTE" in build_src
+    # The note is a plain label at the top of the tab, before
+    # the models list — not a pop-up, not a nag.
+    assert "ttk.Label" in build_src
+
+
 if __name__ == "__main__":
     unittest.main()
