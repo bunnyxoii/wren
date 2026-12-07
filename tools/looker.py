@@ -37,6 +37,7 @@ Stdlib + OpenCV-when-present only. Never raises.
 
 import os
 import random
+import re
 import tempfile
 import threading
 import time
@@ -174,17 +175,70 @@ def is_repeat(description, last_description):
         return False
 
 
+# The person-would-remark bar (V40.7 Slice 2): a look is worth
+# thinking about only when a person in the room would actually
+# remark on it — not on every novel or changed thing. A remark
+# needs something to remark ON: a living thing, someone doing
+# something, something appearing / leaving / going wrong, or
+# something unexpected. A plain description of the screen being
+# a screen is never worth a remark, however new it is.
+_REMARK_LIVING = (
+    "person", "someone", "somebody", "people", "person 1",
+    "person 2", "person 3", "child", "baby", "woman", "man",
+    "cat", "dog", "bird", "face", "hand", "someone's",
+)
+_REMARK_DOING = (
+    "walked", "walking", "leapt", "entered", "entering", "left",
+    "leaving", "appeared", "appearing", "disappeared", "looking",
+    "waving", "waved", "raised", "raising", "fell", "falling",
+    "opened", "opening", "closed", "moving", "moved", "talking",
+    "speaking", "laughing", "crying", "sleeping", "eating",
+    "running", "standing", "sitting", "typing", "reading",
+    "playing", "dancing", "pointing", "reaching", "holding",
+    "carrying", "driving", "cooking", "arrived", "arriving",
+    "came in", "went out", "looking at the camera",
+)
+_REMARK_SURPRISE = (
+    "suddenly", "unexpected", "strange", "unusual", "different",
+    "new ", "broken", "burning", "on fire", "wrong", "missing",
+    "fallen", "knocked over", "spilled",
+)
+_GENERIC_SCREEN = (
+    "the screen ", "the screen,", "the screen.", "a window is open",
+    "the desktop", "a browser window", "the screen shows",
+    "the screen changed", "nothing changed", "the display shows",
+    "a blank screen", "an empty screen",
+)
+
+
 def has_something_to_say(description):
-    """A look is worth speaking about only when the description
-    says something real — not "nothing", not an error, not
-    empty."""
+    """A look is worth thinking about only when a person would
+    actually remark on it. Not \"nothing\", not an error, not
+    empty — and not a plain description of the screen being a
+    screen. A remark needs something to remark on: a living
+    thing, someone doing something, something appearing or
+    leaving or going wrong, or something unexpected. The
+    description is CONTEXT for the brain, never words to read
+    out — this gate only decides whether the sight is worth
+    the brain's attention at all."""
     text = (description or "").strip().lower()
     if not text:
         return False
     if text.startswith(("i could not", "no camera", "the camera",
                         "nothing", "i cannot")):
         return False
-    return True
+    words = " " + re.sub(r"[^a-z0-9 ]+", " ", text) + " "
+    for marker in _REMARK_LIVING + _REMARK_DOING + _REMARK_SURPRISE:
+        if " %s " % marker.strip() in words:
+            return True
+    # A generic screen-state description, with nothing to
+    # remark on in it, stays silent however new it is.
+    if text.startswith(_GENERIC_SCREEN):
+        return False
+    # Anything else that survived the empty/error gates but
+    # carries no remark signal is not worth a remark either:
+    # a person would not speak up about it.
+    return False
 
 
 class Looker:
@@ -563,7 +617,11 @@ class Looker:
             return False, "already talked about this view — same scene"
         self.last_description = description
         self.last_look_at = now
-        text = "I looked around: %s" % description
+        # The raw description goes to the look feed — context
+        # for the brain, never a framed sentence. The brain
+        # phrases anything said about the look, in its own
+        # words (V40.7); nothing here is spoken verbatim.
+        text = description
         try:
             if self.on_look:
                 self.on_look(text)

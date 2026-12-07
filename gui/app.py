@@ -818,10 +818,11 @@ class WrenGui:
         self._maybe_start_remote()
         self.root.after(self._room_tick_ms(), self._room_tick)
         # Steps engine (Stage 1): a half-finished job found on
-        # reopen is paused, never running — Wren asks "halfway
-        # through X — carry on?" and waits for the Carry on
-        # button on the Projects tab. Never a popup, never
-        # auto-resumed.
+        # reopen is paused, never running — Wren asks whether
+        # to carry on, in its own words (V40.7: the brain
+        # phrases the ask from the job's facts, never a fixed
+        # template), and waits for the Carry on button on the
+        # Projects tab. Never a popup, never auto-resumed.
         try:
             _unfinished = stepsmod.find_unfinished_jobs()
         except Exception:
@@ -829,10 +830,7 @@ class WrenGui:
         if _unfinished:
             _job = _unfinished[0]
             try:
-                self._notify_chat("Wren", stepsmod.resume_prompt(_job)
-                                  + " Use the Carry on button on the "
-                                  "Projects tab when you want to carry "
-                                  "on — nothing runs until then.")
+                self._announce_resume(_job)
             except Exception:
                 pass
         try:
@@ -1189,24 +1187,29 @@ class WrenGui:
                 except Exception:
                     pass
                 if not ok:
+                    # Plain human wording (V40.7): no error
+                    # code, no raw error text.
                     self._notify_chat(
-                        "Wren", "I could not answer that (%s) — "
+                        "Wren", "I could not answer that — "
                         "your words are already saved, nothing "
-                        "was lost." % value)
+                        "was lost.")
                     return
                 result = value or {}
-                reply = result.get("reply") or "I have no reply."
-                if result.get("rule_only"):
-                    reply = ("[No brain loaded — rule reply]\n"
-                             + reply)
-                self._append_chat("Wren", reply)
-                try:
-                    self._maybe_show_reply_picture(reply)
-                except Exception:
-                    pass
+                # No fixed fallback string (V40.7): when the
+                # brain has no reply, chat_turn already asked
+                # the brain once for a fallback in its own
+                # words — an empty reply here means silence,
+                # and silence is shown as nothing.
+                reply = (result.get("reply") or "").strip()
+                if reply:
+                    self._append_chat("Wren", reply)
+                    try:
+                        self._maybe_show_reply_picture(reply)
+                    except Exception:
+                        pass
                 if self._avatar_panel is not None:
                     self._avatar_panel.request_expression_for_reply(
-                        result.get("reply") or "")
+                        reply)
 
             self._send_btn.configure(
                 text="\u23f9 Stop", command=self._stop_chat_generation)
@@ -1392,6 +1395,7 @@ class WrenGui:
         self._build_guide()
         self._build_live()
         self._build_review()
+        self._build_licenses()
         self._build_donate()
         status = ttk.Label(self.root, textvariable=self._status_var,
                            relief="sunken", anchor="w")
@@ -1904,9 +1908,10 @@ class WrenGui:
         # used to carry already lives elsewhere: Listen needing
         # Voice on, a microphone and the offline voice model is
         # the Voice switch's explanation on the Switches tab, and
-        # a no-brain reply is labelled inline ("[No brain loaded
-        # — rule reply]") on the reply itself. So this line stays
-        # short enough to wrap to at most two lines even in Big.
+        # a no-brain reply is plain words in the chat itself
+        # ("no brain is loaded, you have to load an LLM", V40.7
+        # — no bracketed label). So this line stays short enough
+        # to wrap to at most two lines even in Big.
         self._hint_frame = ttk.Frame(f)
         self._hint_frame.pack(fill="x")
         self.chat_hint = ttk.Label(
@@ -2698,13 +2703,14 @@ class WrenGui:
             return False
 
     def _heartbeat_deliver_unseen(self, state=None):
-        """Deliver findings parked unseen, oldest first, as
-        chat lines — the same path as a due reminder
-        (_append_chat + log_chat_row, so the line survives a
-        restart). Gated on proactive_allowed: with the gate
-        off, parked findings stay parked, never lost. Only
-        delivers when Wren is free; a finding never jumps the
-        line ahead of her message. Never raises."""
+        """Deliver findings parked unseen, oldest first — the
+        same brain-phrased path as a fresh telling (see
+        _heartbeat_say): the brain phrases what, if anything,
+        to say about each finding, in its own words. Gated on
+        proactive_allowed: with the gate off, parked findings
+        stay parked, never lost. Only delivers when Wren is
+        free; a finding never jumps the line ahead of her
+        message. Never raises."""
         try:
             from tools import heartbeat as hbmod
         except Exception:
@@ -2727,35 +2733,87 @@ class WrenGui:
             parked = hbmod.take_unseen(own_state)
             if not parked:
                 return
+            items = []
             for finding in parked:
-                line = " ".join("%s %s" % (
-                    finding.get("line", ""),
-                    finding.get("fix", "")).split())
-                if not line:
-                    continue
-                try:
-                    chatmod.log_chat_row("helper", line)
-                except Exception:
-                    pass
-                try:
-                    self._append_chat("Wren", line)
-                except Exception:
-                    pass
-                try:
-                    hbmod.mark_told(own_state, finding.get("key"))
-                except Exception:
-                    pass
-            hbmod.save_state(own_state)
+                facts = hbmod.finding_facts(finding)
+                if facts:
+                    items.append((finding, False, facts))
+            if items:
+                self._heartbeat_say(own_state, items)
+            else:
+                hbmod.save_state(own_state)
         except Exception:
             pass
 
+    def _heartbeat_say(self, state, items):
+        """Phrase heartbeat findings with the BRAIN, in its own
+        words (V40.7): each item is (finding, resurfaced,
+        facts). One worker thread phrases them in turn; the
+        brain's words reach chat (logged + shown), and each
+        finding is marked told — including when the brain
+        chooses silence, which is a decision, not a loss (the
+        underlying item is re-found by the next check if it
+        is still stuck). A failed thread parks the findings
+        unseen again, never dropped. Never raises."""
+        try:
+            from tools import heartbeat as hbmod
+        except Exception:
+            return
+        items = list(items or [])
+        if not items:
+            return
+
+        def _work():
+            out = []
+            for finding, resurfaced, facts in items:
+                words = chatmod.phrase_in_own_words(
+                    "heartbeat", facts)
+                out.append((finding, resurfaced, words))
+            return out
+
+        def _done(ok, value):
+            if not ok:
+                for finding, _r, _w in items:
+                    try:
+                        hbmod.park_unseen(state, [finding])
+                    except Exception:
+                        pass
+                try:
+                    hbmod.save_state(state)
+                except Exception:
+                    pass
+                return
+            for finding, resurfaced, words in (value or []):
+                words = (words or "").strip()
+                if words:
+                    try:
+                        chatmod.log_chat_row("helper", words)
+                    except Exception:
+                        pass
+                    try:
+                        self._append_chat("Wren", words)
+                    except Exception:
+                        pass
+                try:
+                    hbmod.mark_told(state, finding.get("key"),
+                                    resurfaced=resurfaced)
+                except Exception:
+                    pass
+            try:
+                hbmod.save_state(state)
+            except Exception:
+                pass
+
+        self._run_in_thread("Thinking", _work, _done)
+
     def _heartbeat_tell(self, state, findings):
-        """Tell fresh findings right away, in chat, one line
-        each with the question attached. Told at most once a
-        day; one short re-surface the next day, then silence
-        until the item changes. A finding that cannot go out
-        because Wren got busy mid-delivery is parked unseen,
-        never dropped. Never raises."""
+        """Tell fresh findings right away, in chat — phrased by
+        the BRAIN, in its own words (V40.7), never as fixed
+        status lines. Told at most once a day; one short
+        re-surface the next day, then silence until the item
+        changes. A finding that cannot go out because Wren
+        got busy mid-delivery is parked unseen, never
+        dropped. Never raises."""
         try:
             from tools import heartbeat as hbmod
         except Exception:
@@ -2771,33 +2829,25 @@ class WrenGui:
                 last_owner_at = None
             tell, short = hbmod.filter_fresh(
                 findings, state, last_owner_at=last_owner_at)
-            for finding in list(tell) + list(short):
+            items = []
+            for finding in list(tell):
                 if self._heartbeat_busy():
                     hbmod.park_unseen(state, [finding])
                     continue
-                if finding in short:
-                    line = hbmod.short_line(finding)
-                    resurfaced = True
-                else:
-                    line = " ".join("%s %s" % (
-                        finding.get("line", ""),
-                        finding.get("fix", "")).split())
-                    resurfaced = False
-                if not line:
+                facts = hbmod.finding_facts(finding)
+                if facts:
+                    items.append((finding, False, facts))
+            for finding in list(short):
+                if self._heartbeat_busy():
+                    hbmod.park_unseen(state, [finding])
                     continue
-                try:
-                    chatmod.log_chat_row("helper", line)
-                except Exception:
-                    pass
-                try:
-                    self._append_chat("Wren", line)
-                except Exception:
-                    pass
-                try:
-                    hbmod.mark_told(state, finding.get("key"),
-                                    resurfaced=resurfaced)
-                except Exception:
-                    pass
+                facts = hbmod.finding_facts(finding)
+                if facts:
+                    items.append((finding, True,
+                                  "Still the case a day later: "
+                                  + facts))
+            if items:
+                self._heartbeat_say(state, items)
             hbmod.save_state(state)
         except Exception:
             pass
@@ -3077,8 +3127,8 @@ class WrenGui:
         that died on a capture failure is re-created on the
         next tick. The session's events feed the seeing loop,
         so the narration filter is still the only judge of
-        whether one speaks. Guarded — a failed tick is
-        quiet, never a crash."""
+        whether one becomes a thought for the brain. Guarded
+        — a failed tick is quiet, never a crash."""
         try:
             from tools import switches as switches_mod
             sw = switches_info.read_switches()
@@ -3559,7 +3609,8 @@ class WrenGui:
                 # rides the seeing loop — its triggers feed
                 # the loop like any other sight, so the
                 # decider's narration filter is still the
-                # only judge of whether one speaks. The
+                # only judge of whether one becomes a thought
+                # for the brain. The
                 # pipeline needs the camera switch ON and a
                 # camera; without them it refuses plainly
                 # and fires nothing.
@@ -3686,9 +3737,9 @@ class WrenGui:
             # loop arrive at the thinker as text lines — the
             # thinker judges them first (they are live) through
             # the narration filter, and only the filter can let
-            # one speak. Draining here is what stops a sight
-            # speaking twice (the room tick drains the same
-            # queue when the room is live).
+            # one become a thought. Draining here is what stops
+            # a sight being thought about twice (the room tick
+            # drains the same queue when the room is live).
             observations = []
             try:
                 loop = self._get_seeing_loop()
@@ -3708,6 +3759,18 @@ class WrenGui:
                     since=thinker.last_stream_at)
             except Exception:
                 stream_lines = []
+            # Sight memory (V40.7 Slice 3): sights drained
+            # here never reach a decider tick, so they are
+            # persisted now — a sight Wren does not speak
+            # about is still remembered. Same as the CLI
+            # think tick (main.py _think_tick).
+            try:
+                _sight_store = fm.load_memories()
+                if fm.store_stream_sights(_sight_store,
+                                          stream_lines):
+                    fm.save_memories(_sight_store)
+            except Exception:
+                pass
             # People names, for the relevance test: a line that
             # names someone Wren knows is worth more.
             people_names = []
@@ -3868,6 +3931,16 @@ class WrenGui:
             thought = traymod.release()
             if thought is None:
                 return
+            # Context thoughts (V40.7): a sight, a curiosity, a
+            # health finding — the text is CONTEXT for the
+            # brain, never words to read out. The brain phrases
+            # it in its own words, or says nothing. Wren's own
+            # saved thoughts (notebook wonders and the like)
+            # carry no needs_brain flag and are read out
+            # exactly as saved, as before.
+            if thought.get("needs_brain"):
+                self._release_brain_thought(thought, sw)
+                return
             text = (thought.get("text") or "").strip()
             if not text:
                 return
@@ -3900,14 +3973,14 @@ class WrenGui:
                         _wonder, switches=_sw2)
 
                 def _show_wonder(ok, value):
+                    # The picture joins the words when ready —
+                    # no canned disclaimer line about it (V40.7:
+                    # the line is dropped; the picture speaks
+                    # for itself, or the brain mentions it).
                     try:
                         if ok and isinstance(value, dict) \
                                 and value.get("path"):
                             self._append_chat_image(value["path"])
-                            self._append_chat(
-                                "Wren", "That picture is an "
-                                "impression of the thought above, "
-                                "not a reading of my thoughts.")
                     except Exception:
                         pass
 
@@ -3915,6 +3988,115 @@ class WrenGui:
                                     _show_wonder)
             except Exception:
                 pass
+        except Exception:
+            pass
+
+    def _release_brain_thought(self, thought, sw):
+        """Release a context thought (V40.7): the parked text
+        is FACTS for the brain — a sight description, a
+        curiosity topic, a health finding — never words to
+        read out. The brain phrases anything said about it
+        in its own words, off the main thread; only the
+        brain's words reach chat, and only when the brain
+        actually says something. A silence notes nothing as
+        spoken, so the next pause can try again (the sight
+        is already in memory; the curiosity stays open).
+        Never raises."""
+        try:
+            thought = thought or {}
+            source = (thought.get("source") or "").strip()
+            text = (thought.get("text") or "").strip()
+            facts = thought.get("facts")
+            if source == "curiosity":
+                kind = "curiosity"
+                topic = (thought.get("topic") or "").strip()
+                spark = (thought.get("spark") or "").strip()
+                facts_text = topic
+                if spark and spark.lower() not in topic.lower():
+                    facts_text = "%s — %s" % (topic, spark)
+            elif source == "health watch":
+                kind = "heartbeat"
+                if isinstance(facts, list):
+                    facts_text = " ".join(
+                        str(f).strip() for f in facts if str(f).strip())
+                elif isinstance(facts, dict):
+                    facts_text = " ".join(
+                        "%s: %s" % (k, v)
+                        for k, v in facts.items())
+                else:
+                    facts_text = text
+            else:
+                kind = "sight"
+                if isinstance(facts, dict):
+                    bits = []
+                    if facts.get("display"):
+                        bits.append(str(facts["display"]))
+                    if facts.get("event"):
+                        bits.append(str(facts["event"]))
+                    if facts.get("needs_name"):
+                        bits.append("you do not know who this is yet")
+                    facts_text = " ".join(bits) or text
+                    if facts.get("needs_name"):
+                        facts_text += (" — ask who they are, in "
+                                       "your own words.")
+                elif isinstance(facts, str) and facts.strip():
+                    facts_text = facts.strip()
+                else:
+                    facts_text = text
+            if not facts_text:
+                return
+
+            def _work():
+                return chatmod.phrase_in_own_words(kind, facts_text)
+
+            def _done(ok, value):
+                if not ok:
+                    return
+                words = (value or "").strip()
+                if not words:
+                    return
+                try:
+                    chatmod.log_chat_row("helper", words)
+                except Exception:
+                    pass
+                try:
+                    self._append_chat("Wren", words)
+                except Exception:
+                    pass
+                try:
+                    from tools import proactive_state as pstate
+                    pstate.note_unprompted_spoken()
+                except Exception:
+                    pass
+                # Self-expression (V26): a vivid wonder may
+                # carry a picture — drawn from the brain's
+                # words, like the verbatim path above.
+                try:
+                    from tools import thought_picture as _tp
+                    _wonder = {"source": source,
+                               "text": words,
+                               "topic": thought.get("topic"),
+                               "thought_id": thought.get("thought_id")}
+                    _sw2 = dict(sw or {})
+
+                    def _draw_wonder():
+                        return _tp.maybe_draw_for_release(
+                            _wonder, switches=_sw2)
+
+                    def _show_wonder(ok2, value2):
+                        try:
+                            if ok2 and isinstance(value2, dict) \
+                                    and value2.get("path"):
+                                self._append_chat_image(value2["path"])
+                        except Exception:
+                            pass
+
+                    self._run_in_thread("Drawing", _draw_wonder,
+                                        _show_wonder)
+                except Exception:
+                    pass
+
+            self._run_in_thread("Thinking", _work, _done)
         except Exception:
             pass
 
@@ -3946,13 +4128,16 @@ class WrenGui:
         The tick only picks: a picked room message is
         answered through the normal chat turn
         (``_room_answer``), never with invented words. A
-        "not important now" pick is answered on the spot
-        with the rotating ask — a fixed line, not a model
-        reply. A picked sight is narrated on the spot
-        (``_room_narrate``) — its own words, shown in chat
-        and spoken. While a room answer is generating, the
-        tick waits (the decider's busy rule), so nothing is
-        picked twice and nothing is dropped."""
+        "not important now" pick is answered by the BRAIN,
+        in its own words (``_room_ask_what_matters``) — no
+        canned line anywhere on that path. A picked sight
+        becomes a THOUGHT (``_room_think_sight``): it parks
+        in the thought tray, and the tray releases it into
+        chat only at a genuine pause (tools/think.py
+        is_real_pause) — the room never speaks unprompted
+        over someone (V40.7). While a room answer is
+        generating, the tick waits (the decider's busy rule),
+        so nothing is picked twice and nothing is dropped."""
         try:
             self.root.after(self._room_tick_ms(), self._room_tick)
         except Exception:
@@ -3989,7 +4174,8 @@ class WrenGui:
             # Stage 4 S4: sights from the seeing loop are also
             # a reason to run the tick — a quiet room with a
             # fresh sight still gets a decider pass, so the
-            # sight can narrate when nothing else is waiting.
+            # sight can become a thought when nothing else is
+            # waiting.
             loop = None
             try:
                 loop = self._get_seeing_loop()
@@ -4047,42 +4233,109 @@ class WrenGui:
                 pass
             action = decision.get("action")
             if action == "ask_what_matters":
-                try:
-                    self._append_chat("Wren",
-                                      decision.get("reply") or "")
-                except Exception:
-                    pass
+                self._room_ask_what_matters(decision)
                 self._refresh_live()
             elif action == "answer" and not busy:
                 self._room_answer(decision)
-            elif action == "narrate" and not busy:
-                self._room_narrate(decision)
+            elif action == "think_sight" and not busy:
+                self._room_think_sight(decision)
             self._refresh_live()
         except Exception:
             pass
 
-    def _room_narrate(self, decision):
-        """Speak one narrated sight: the decider picked it
-        through the narration filter, so its words are said
-        out loud (when Voice is on) and shown in chat — the
-        sight's own text, never invented words. Before this
-        method the tick had no branch for "narrate", so a
-        picked sight was drained from the seeing loop and
-        then silently dropped: watch-together narration
-        never reached chat at all. Never raises."""
+    def _room_think_sight(self, decision):
+        """Park one picked sight as a thought (V40.7): the
+        decider picked it through the narration filter, so it
+        is worth thinking about — but a sight never speaks by
+        itself. It parks in the thought tray as CONTEXT for
+        the brain (``needs_brain``), and the tray releases it
+        into chat only at a genuine pause, where the brain
+        phrases anything said about it in its own words, or
+        says nothing. The sight's own text is never read out
+        verbatim. Never raises."""
         try:
             cand = (decision or {}).get("candidate") or {}
             text = (cand.get("text") or "").strip()
             if not text:
                 return
-            self._append_chat("Wren", text)
+            facts = cand.get("facts")
+            if facts is None:
+                facts = text
             try:
-                self._speak_then(text,
-                                 after=self._drain_input_queue)
+                traymod.park({
+                    "text": text,
+                    "topic": cand.get("topic") or "",
+                    "is_question": False,
+                    "source": "seeing",
+                    "kind": "sight",
+                    "needs_brain": True,
+                    "facts": facts})
+            except Exception:
+                pass
+            # The tray releases at the next real pause; try
+            # now, in case the pause is already here.
+            try:
+                self._release_parked_thought()
             except Exception:
                 pass
         except Exception:
             pass
+
+    def _room_ask_what_matters(self, decision):
+        """Answer a "not important now" pick with the BRAIN's
+        own words (V40.7): what IS important now, or whether
+        they want to talk about or do something else instead.
+        No canned line anywhere on this path. The brain
+        phrases the ask off the main thread; the message is
+        marked handled with the brain's words — or, when the
+        brain says nothing, with an empty reply, so the same
+        message is not re-picked and re-asked forever. A
+        failed generation marks nothing handled, so the
+        message stays queued for the next tick. While the
+        brain phrases, the room counts as answering, so the
+        tick does not pick the same message twice. Never
+        raises."""
+        try:
+            cand = (decision or {}).get("candidate") or {}
+            msg_id = cand.get("id")
+            if msg_id is None:
+                return
+            facts = (decision.get("facts") or "").strip()
+            if not facts:
+                facts = "something is not important now."
+            self._room_answering = True
+
+            def _work():
+                return chatmod.phrase_in_own_words(
+                    "not_important", facts)
+
+            def _done(ok, value):
+                self._room_answering = False
+                if not ok:
+                    self._drain_input_queue()
+                    return
+                words = (value or "").strip()
+                if words:
+                    try:
+                        self._append_chat("Wren", words)
+                    except Exception:
+                        pass
+                try:
+                    livemod.mark_handled(msg_id, reply=words)
+                except Exception:
+                    pass
+                try:
+                    self._refresh_live()
+                except Exception:
+                    pass
+                self._drain_input_queue()
+
+            self._run_in_thread("Thinking", _work, _done)
+        except Exception:
+            try:
+                self._room_answering = False
+            except Exception:
+                pass
 
     def _room_answer(self, decision):
         """Answer one picked room message through the normal
@@ -4114,16 +4367,22 @@ class WrenGui:
                 if (cand.get("role") or "general").lower() \
                         == "owner":
                     _flow = self._name_flow()
-                return chatmod.chat_turn(text, name_flow=_flow)
+                # The author rides along so the brain addresses
+                # them by name naturally, inside the reply —
+                # never as a "To Name:" label (V40.7).
+                return chatmod.chat_turn(text, name_flow=_flow,
+                                         reply_to_name=author)
 
             def _done(ok, value):
                 self._room_answering = False
                 if not ok:
+                    # Plain human wording (V40.7): no error
+                    # code, no raw error text.
                     try:
                         self._append_chat(
-                            "Wren", "I could not answer %s (%s) — "
+                            "Wren", "I could not answer %s — "
                             "their message is still waiting in the "
-                            "live room." % (author, value))
+                            "live room." % author)
                     except Exception:
                         pass
                     # The brain is free again: answer the next
@@ -4131,25 +4390,31 @@ class WrenGui:
                     self._drain_input_queue()
                     return
                 result = value or {}
-                reply = result.get("reply") or "I have no reply."
-                try:
-                    self._append_chat("Wren", "To %s: %s"
-                                      % (author, reply))
-                except Exception:
-                    pass
+                # No fixed fallback string (V40.7): an empty
+                # reply means the brain had nothing to say —
+                # silence, shown as nothing. The message is
+                # still marked handled: it was answered.
+                reply = (result.get("reply") or "").strip()
+                if reply:
+                    try:
+                        self._append_chat("Wren", reply)
+                    except Exception:
+                        pass
                 try:
                     livemod.mark_handled(msg_id, reply=reply)
                 except Exception:
                     pass
-                if result.get("ok") and not result.get("refused"):
+                if reply and result.get("ok") \
+                        and not result.get("refused"):
                     # The drain waits until the room reply has
                     # finished speaking, so a new reply never
                     # talks over it.
                     self._speak_then(reply,
                                      after=self._drain_input_queue)
                 else:
-                    # Refused: nothing is spoken, so the next
-                    # waiting message is answered at once.
+                    # Refused or silent: nothing is spoken, so
+                    # the next waiting message is answered at
+                    # once.
                     self._drain_input_queue()
                 try:
                     self._refresh_live()
@@ -5569,27 +5834,32 @@ class WrenGui:
             self._send_btn.configure(
                 text="Send", command=self._send_chat)
             if not ok:
+                # Plain human wording (V40.7): no error code,
+                # no raw error text.
                 self._notify_chat(
-                    "Wren", "I could not answer that (%s) — your "
-                    "words are already saved, nothing was lost."
-                    % value)
+                    "Wren", "I could not answer that — your "
+                    "words are already saved, nothing was lost.")
                 # The brain is free again either way: answer
                 # the next waiting message, if any, then any
                 # parked heartbeat findings.
                 self._drain_after_turn()
                 return
             result = value
-            reply = result.get("reply") or "I have no reply for that."
-            if result.get("rule_only"):
-                reply = ("[No brain loaded — rule reply]\n" + reply)
-            self._append_chat("Wren", reply)
-            # Self-expression (V26): a reply naming a saved
-            # picture file shows the picture in chat beside
-            # the words.
-            try:
-                self._maybe_show_reply_picture(reply)
-            except Exception:
-                pass
+            # No fixed fallback string (V40.7): when the brain
+            # has no reply, chat_turn already asked the brain
+            # once for a fallback in its own words — an empty
+            # reply here means silence, and silence is shown
+            # as nothing.
+            reply = (result.get("reply") or "").strip()
+            if reply:
+                self._append_chat("Wren", reply)
+                # Self-expression (V26): a reply naming a saved
+                # picture file shows the picture in chat beside
+                # the words.
+                try:
+                    self._maybe_show_reply_picture(reply)
+                except Exception:
+                    pass
             for _kind, _text in (result.get("noted") or []):
                 # The note updated itself from this turn: one
                 # short confirmation line each, so the owner can
@@ -5605,11 +5875,13 @@ class WrenGui:
             cur = result.get("curiosity")
             if cur:
                 # Already in the chat history: chat_turn logged
-                # this exact text as a helper row, so the screen
-                # append below must NOT log it again.
-                self._append_chat(
-                    "Wren", "Something I am curious about: %s"
-                    % cur.get("question"))
+                # the brain's own words as a helper row, so the
+                # screen append below must NOT log it again.
+                # The words are the brain's ("spoken"), never
+                # the module's fixed frame (V40.7).
+                spoken = (cur.get("spoken") or "").strip()
+                if spoken:
+                    self._append_chat("Wren", spoken)
             # One expression per final reply, with the reply text
             # only — never the owner's message, never per sentence.
             if self._avatar_panel is not None:
@@ -6614,7 +6886,8 @@ class WrenGui:
             self._show_text(self.mem_out, "No open curiosities.")
             return
         self._show_text(self.mem_out, "\n".join(
-            "%s: %s (topic: %s)" % (r["id"], r["question"], r["topic"])
+            "%s: %s (topic: %s)" % (r["id"], curiosity.curiosity_text(r),
+                                    r["topic"])
             for r in rows))
 
     def _curiosity_answer(self):
@@ -6641,7 +6914,7 @@ class WrenGui:
         if row is None:
             self._set_status("No curiosity with id %s." % cid)
             return
-        self._set_status("Answered: %s" % row["question"])
+        self._set_status("Answered: %s" % curiosity.curiosity_text(row))
         self._memory_curiosities()
 
     def _curiosity_brush_off(self):
@@ -8292,6 +8565,35 @@ class WrenGui:
                    command=self._refresh_switches).pack(anchor="w",
                                                        pady=6)
 
+    # -- Licenses -------------------------------------------------------
+
+    def _build_licenses(self):
+        """The Licenses tab (V40.7): Wren's own MIT license
+        plus every third-party license for code and libraries
+        bundled in the tree. The version is the first line of
+        the tab, read from main.VERSION so it stays in sync
+        with the build. Plain scrolling text, like the Guide
+        tab — never a blank tab, never a crash."""
+        f = self._tab("Licenses")
+        self._licenses_tab = f
+        try:
+            from main import VERSION as _version
+        except Exception:
+            _version = None
+        try:
+            from gui import licenses as licenses_mod
+            text = licenses_mod.licenses_text(_version)
+        except Exception:
+            text = ("%s\n\nThe licenses could not be loaded."
+                    % (_version or "Wren"))
+        widget = tk.Text(f, wrap="word", state="disabled",
+                         width=1, height=1)
+        widget.pack(fill="both", expand=True)
+        self._licenses_text = widget
+        widget.configure(state="normal")
+        widget.insert("1.0", text)
+        widget.configure(state="disabled")
+
     def _build_donate(self):
         """The Donate tab (V19): Donate is its own tab, last in
         the tab row — the same words as the old Switches-tab row
@@ -9674,10 +9976,65 @@ class WrenGui:
             self._steps_stop_event.set()
         self._set_status("Stopping after the task in progress …")
 
+    def _announce_task_report(self, rep):
+        """The finished-run summary for chat (V40.7): the full
+        run report lives in the Projects tab (and the runs
+        file) ONLY — chat gets a short natural summary from
+        the brain, in its own words, phrased off the main
+        thread. A silence means no chat line at all. Never
+        raises."""
+        try:
+            rep = rep or {}
+            facts = ("Project %s, run on %s: %d done, %d need you, "
+                     "%d failed, %d refused."
+                     % (rep.get("project") or "the list",
+                        rep.get("date") or "today",
+                        rep.get("done", 0), rep.get("needs_you", 0),
+                        rep.get("failed", 0), rep.get("refused", 0)))
+            if rep.get("stopped"):
+                facts += (" Stopped early: %s"
+                          % (rep.get("stop_reason")
+                             or "stopped before the list was finished."))
+            if rep.get("error"):
+                facts += " Run problem: %s" % rep["error"]
+
+            def _work():
+                return chatmod.phrase_in_own_words("task_done", facts)
+
+            def _done(ok, value):
+                if not ok:
+                    return
+                words = (value or "").strip()
+                if not words:
+                    return
+                try:
+                    chat_ok = chatmod.log_chat_row("helper", words)
+                except Exception:
+                    chat_ok = False
+                try:
+                    self._append_chat("Wren", words)
+                except Exception:
+                    pass
+                if not chat_ok:
+                    try:
+                        self._set_status(
+                            self._status_var.get()
+                            + " I could not write this run to the "
+                              "chat log — the report is still in the "
+                              "Projects tab and in the runs file.")
+                    except Exception:
+                        pass
+
+            self._run_in_thread("Thinking", _work, _done)
+        except Exception:
+            pass
+
     def _task_list_done(self, rep):
         """Main thread only: the worker thread posted this with
         root.after(0, ...). Shows the report, refreshes the list,
-        and frees the buttons."""
+        and frees the buttons. The full report goes to the
+        Projects tab only; chat gets a short natural summary
+        from the brain (see _announce_task_report, V40.7)."""
         self._tasks_running = False
         self._tasks_stop_event = None
         from tools import cancel as cancelmod
@@ -9690,15 +10047,7 @@ class WrenGui:
         text = tasksmod.format_report(rep)
         if rep.get("report_path"):
             text += "\nReport written to %s" % rep["report_path"]
-        # Companion-initiated report: the run finished on its own
-        # schedule, so the same text shown in the Projects tab
-        # goes in the chat history FIRST (the runs/tasks-<date>.md
-        # file alone is not the chat history). A failed chat write
-        # still shows the report and says so plainly.
-        try:
-            chat_ok = chatmod.log_chat_row("helper", text)
-        except Exception:
-            chat_ok = False
+        self._announce_task_report(rep)
         self._show_text(self.task_report, text)
         self._refresh_tasks()
         if rep.get("error"):
@@ -9712,12 +10061,6 @@ class WrenGui:
                              % (rep.get("done", 0),
                                 rep.get("needs_you", 0),
                                 rep.get("failed", 0)))
-        if not chat_ok:
-            self._set_status(
-                self._status_var.get()
-                + " I could not write this run to the chat log — "
-                  "the report is still in the Projects tab and in "
-                  "the runs file.")
 
     # -- steps engine (Stage 1) ------------------------------------
 
@@ -9873,7 +10216,7 @@ class WrenGui:
 
     def _steps_progress(self, job):
         """Main thread only: the live progress list + the running
-        indicator (app + step) in the status bar."""
+        indicator (plain words) in the status bar."""
         try:
             self._show_text(self.steps_progress,
                             "\n".join(stepsmod.progress_lines(job)))
@@ -9884,7 +10227,9 @@ class WrenGui:
     def _steps_job_done(self, rep):
         """Main thread only: the worker thread posted this with
         root.after(0, ...). Shows the report, refreshes the list,
-        and frees the buttons."""
+        and frees the buttons. The full report goes to the
+        Projects tab only; chat gets a short natural summary
+        from the brain (see _announce_task_report, V40.7)."""
         self._steps_running = False
         self._steps_stop_event = None
         from tools import cancel as cancelmod
@@ -9897,10 +10242,7 @@ class WrenGui:
         text = tasksmod.format_report(rep)
         if rep.get("report_path"):
             text += "\nReport written to %s" % rep["report_path"]
-        try:
-            chat_ok = chatmod.log_chat_row("helper", text)
-        except Exception:
-            chat_ok = False
+        self._announce_task_report(rep)
         self._show_text(self.task_report, text)
         if self._steps_job is not None:
             self._show_text(self.steps_progress,
@@ -9920,12 +10262,46 @@ class WrenGui:
                              % (rep.get("done", 0),
                                 rep.get("needs_you", 0),
                                 rep.get("failed", 0)))
-        if not chat_ok:
-            self._set_status(
-                self._status_var.get()
-                + " I could not write this run to the chat log — "
-                  "the report is still in the Projects tab and in "
-                  "the runs file.")
+
+    def _announce_resume(self, job):
+        """Announce a half-finished job found on reopen (V40.7):
+        the BRAIN phrases the carry-on ask in its own words,
+        from the job's facts — never a fixed template. The
+        Carry-on instruction is plain UI text, shown as its
+        own line whether or not the brain says anything, so
+        the owner always knows the job is waiting. Never a
+        popup, never auto-resumed. Never raises."""
+        try:
+            facts = stepsmod.resume_facts(job)
+            task = (facts.get("task") or "").strip()
+            facts_text = "Half-finished job"
+            if task:
+                facts_text += ": %s" % task
+            facts_text += " — %d of %d steps done." % (
+                facts.get("done", 0), facts.get("total", 0))
+            instruction = ("Use the Carry on button on the "
+                           "Projects tab when you want to carry "
+                           "on — nothing runs until then.")
+
+            def _work():
+                return chatmod.phrase_in_own_words(
+                    "resume", facts_text)
+
+            def _done(ok, value):
+                words = (value or "").strip() if ok else ""
+                if words:
+                    try:
+                        self._notify_chat("Wren", words)
+                    except Exception:
+                        pass
+                try:
+                    self._notify_chat("Wren", instruction)
+                except Exception:
+                    pass
+
+            self._run_in_thread("Thinking", _work, _done)
+        except Exception:
+            pass
 
     def _carry_on_steps(self):
         """The owner's yes to a half-finished job. A job whose

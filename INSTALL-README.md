@@ -4,7 +4,7 @@
 > the window open so you can read everything it says, and tells you
 > plainly if Python is missing.
 
-# Wren V3 pc — Install Guide
+# Wren V40.7 — Install Guide
 
 Wren is a non-human person, free to be its own person, who helps
 with engineering, physics, chemistry, and building things

@@ -41,10 +41,13 @@ Rules the tick holds, in order:
    picks one thing per tick until a later stage wires its
    parallel half, and the app says so.
 5. A direct question always breaks silence. A thought (or a
-   sight worth narrating) speaks only when nothing else is
+   sight worth thinking about) speaks only when nothing else is
    waiting — never while someone's message waits unanswered.
+   A sight becomes a thought for the brain, which decides
+   whether to say anything (V40.7: change -> think -> maybe
+   speak) — a sight never speaks by itself.
 6. A snooze ("stay quiet for a while", "that's enough")
-   blocks thoughts and narration only. Answering someone
+   blocks thoughts and sights only. Answering someone
    who is talking to Wren right now is not speaking up
    unprompted, so the room is still answered. There are no
    quiet hours any more (Bunny, Nov 13 ~23:11).
@@ -101,23 +104,15 @@ DECIDER_TICK_SECONDS = 5
 # while the room is live, not a second indicator.
 ROOM_EYE_STATES = ("looking", "listening", "thinking")
 
-# "Not important now" asks (Bunny, Q41/42/43): when told
-# something is not important now, Wren asks what IS
-# important now, or whether they want to talk about or do
-# something else — and never asks the same way twice in a
-# row. A small rotation; the board remembers which shape
-# was used last.
-NOT_IMPORTANT_ASKS = (
-    "Got it — that's not important right now. What is "
-    "important now?",
-    "Understood, I'll leave that one alone. What matters "
-    "most to you right now?",
-    "Okay, parking that one. Would you rather talk about "
-    "something else, or do something else instead?",
-    "Fair enough — not now. What's on your mind instead, "
-    "or is there something you'd like to do?",
-)
-
+# "Not important now" (Bunny, Q41/42/43): when told something is
+# not important now, Wren asks what IS important now, or whether
+# they want to talk about or do something else — in the BRAIN's own
+# words, never a canned line (V40.7 Slice 2: the rotating fixed
+# asks are gone). The decider only DETECTS the phrase (see
+# is_not_important_now); the words come from the brain at delivery
+# (room_tick_once carries a brain prompt for it). The board
+# remembers nothing about the shape used — there is no shape any
+# more.
 _NOT_IMPORTANT_RE = re.compile(
     r"not important (right )?now|not important at the moment|"
     r"doesn'?t matter (right )?now|don'?t worry about that now",
@@ -235,34 +230,6 @@ def is_not_important_now(text):
         return False
 
 
-def next_not_important_ask(board, name=None):
-    """The next "not important now" ask, rotating so it is
-    never the same way twice in a row. ``board`` is a Board
-    (or a plain state dict, which is wrapped) — the last
-    shape used is remembered on it, so the rotation holds
-    across ticks. ``name`` is used only when the room
-    already knows it in-session (address by name only when
-    told in-session). Never raises; falls back to the first
-    shape."""
-    try:
-        if not isinstance(board, Board):
-            board = Board(board or {})
-        last = board.state.get("not_important_last")
-        try:
-            last = int(last)
-        except (TypeError, ValueError):
-            last = -1
-        nxt = (last + 1) % len(NOT_IMPORTANT_ASKS)
-        board.state["not_important_last"] = nxt
-        ask = NOT_IMPORTANT_ASKS[nxt]
-        name = (name or "").strip()
-        if name:
-            ask = "%s — %s%s" % (name, ask[0].lower(), ask[1:])
-        return ask
-    except Exception:
-        return NOT_IMPORTANT_ASKS[0]
-
-
 # --- Candidates ------------------------------------------------------
 
 def _topic_of(text):
@@ -296,10 +263,12 @@ def thought_candidate(thought):
     """One think-tick thought as a candidate. Thoughts are
     low-score by shape: they carry no direct address and no
     owner voice, so they only win when nothing else is
-    waiting."""
+    waiting. The delivery shape rides along (V40.7):
+    ``needs_brain`` / ``spark`` / ``facts`` — context for
+    the brain, never words to read out."""
     thought = thought or {}
     text = (thought.get("text") or "").strip()
-    return {
+    cand = {
         "kind": "thought",
         "id": thought.get("interest_id"),
         "author": "wren",
@@ -312,7 +281,11 @@ def thought_candidate(thought):
         "received_at": None,
         "source": thought.get("source") or "thought",
         "trace": thought.get("trace") or "",
+        "needs_brain": bool(thought.get("needs_brain")),
+        "spark": thought.get("spark") or "",
+        "facts": thought.get("facts"),
     }
+    return cand
 
 
 def browser_job_candidate(job, step):
@@ -348,17 +321,28 @@ def browser_job_candidate(job, step):
 
 def sight_candidate(sight):
     """One sight (camera look or screen change) as a
-    candidate. Sights are scored by the narration filter,
-    not by points — a sight speaks only when the four-layer
-    filter says so and nothing else is waiting."""
+    candidate. Sights are judged by the narration filter,
+    not by points — a sight the filter passes becomes a
+    THOUGHT for the brain, which decides whether to say
+    anything about it, in its own words (V40.7: change ->
+    think -> maybe speak; a sight never speaks by itself).
+    ``facts`` and ``needs_brain`` ride along when the sight
+    carries them (a visual trigger's facts, for example)."""
     sight = sight or {}
     text = (sight.get("text") or sight.get("description") or "").strip()
-    return {
+    # The source rides along so sight memory knows where the
+    # sight came from (V40.7): screen, or camera for a look /
+    # visual trigger / describe.
+    kind = (sight.get("kind") or "").strip().lower()
+    source = sight.get("source") or (
+        "screen" if kind == "screen" else "camera")
+    cand = {
         "kind": "sight",
         "id": None,
         "author": "wren",
         "role": "general",
         "text": text,
+        "source": source,
         "topic": (sight.get("topic") or _topic_of(text)),
         "thread": None,
         "direct": False,
@@ -366,27 +350,36 @@ def sight_candidate(sight):
         "received_at": sight.get("at"),
         "changed": bool(sight.get("changed", True)),
         "brushed_off": bool(sight.get("brushed_off", False)),
+        # A sight is context for the brain, never words to
+        # read out: the brain phrases anything said about it.
+        "needs_brain": True,
     }
+    if isinstance(sight.get("facts"), dict):
+        cand["facts"] = dict(sight["facts"])
+    return cand
 
 
 def visual_trigger_candidate(trigger):
     """One camera-aware room trigger as a decider
     candidate (Stage 5 S6). A visual trigger is a sight:
-    the decider scores it through the narration filter,
-    never by points — it speaks only when nothing else
-    is waiting, never while anyone is talking, never with
-    master off. The topic is the trigger kind plus its
-    face label, so the content dedupe is per face, not per
-    kind — Face 3 entering an hour after Face 2 is still
-    news. A trigger carries no name, ever: the text is the
-    pipeline's own plain sentence."""
+    the decider judges it through the narration filter,
+    never by points — it becomes a thought for the brain
+    only when nothing else is waiting, never while anyone
+    is talking, never with master off. The topic is the
+    trigger kind plus its face label, so the content dedupe
+    is per face, not per kind — Face 3 entering an hour
+    after Face 2 is still news. A trigger carries facts
+    (kind, label, display name), never a sentence: the
+    brain reacts in its own words. The ``text`` is a plain
+    fact note for the filter and the dedupe, never words
+    to read out."""
     trigger = trigger or {}
     text = (trigger.get("text") or "").strip()
     label = (trigger.get("label") or "").strip()
     kind = (trigger.get("kind") or "visual").strip()
     topic = ((kind + " " + label).strip().lower()
              if label else kind.lower())
-    return {
+    cand = {
         "kind": "sight",
         "id": None,
         "author": "wren",
@@ -399,7 +392,11 @@ def visual_trigger_candidate(trigger):
         "received_at": trigger.get("at"),
         "changed": True,
         "brushed_off": False,
+        "needs_brain": True,
     }
+    if isinstance(trigger.get("facts"), dict):
+        cand["facts"] = dict(trigger["facts"])
+    return cand
 
 
 # --- Scorer (pure function) ------------------------------------------
@@ -457,15 +454,20 @@ def score_candidate(candidate, board_state=None, weights=None,
 def narration_filter(sight, board_state=None, switches=None,
                      busy=False, now=None, hour=None, snoozed=False):
     """The four-layer filter for a sight: did anything
-    change? Is it new? Is it interesting? Is now a good
-    time? Returns (speak, reason) — the reason is plain
-    words either way. Built on the looker's
-    ``has_something_to_say`` gate: a description that says
-    nothing real never speaks, whatever else is true. NO
-    quiet hours and NO 30-minute gap (Bunny, Nov 13
-    ~21:53, ~23:11): a sight speaks when it is new and
-    worth saying and now is a good time — the clock does
-    not decide. ``hour`` is accepted and ignored (kept so
+    change? Is it new? Is it worth thinking about? Is now a
+    good time? Returns (think, reason) — the reason is plain
+    words either way. A sight that passes does NOT speak: it
+    becomes a THOUGHT for the brain (V40.7: change -> think
+    -> maybe speak). The brain decides whether anything is
+    worth saying, in its own words — the filter only decides
+    whether the sight is worth the brain's attention. Built
+    on the looker's ``has_something_to_say`` gate: a
+    description that says nothing real never becomes a
+    thought, whatever else is true. NO quiet hours and NO
+    30-minute gap (Bunny, Nov 13 ~21:53, ~23:11): a sight
+    becomes a thought when it is new and worth thinking
+    about and now is a good time — the clock does not
+    decide. ``hour`` is accepted and ignored (kept so
     older callers still work)."""
     sight = sight or {}
     now = now if now is not None else time.time()
@@ -531,10 +533,10 @@ class Board:
                 state.get("last_spoken_sight_text"),
             "activity": list(state.get("activity") or [])[-100:],
             "decisions": dict(state.get("decisions") or {}),
-            # Stage 3 S3-7: which "not important now" ask
-            # shape was used last (-1 = none yet), and the
-            # eye state the last room tick showed.
-            "not_important_last": state.get("not_important_last", -1),
+            # Stage 3 S3-7: the eye state the last room tick
+            # showed. (The "not important now" rotation used
+            # to live here too — V40.7 removed the canned asks,
+            # so there is no shape to remember any more.)
             "last_eye": state.get("last_eye") or "looking",
         }
 
@@ -548,8 +550,6 @@ class Board:
                     self.state.get("last_spoken_sight_text"),
                 "activity": list(self.state["activity"]),
                 "decisions": dict(self.state["decisions"]),
-                "not_important_last": self.state.get(
-                    "not_important_last", -1),
                 "last_eye": self.state.get("last_eye") or "looking"}
 
     def save(self, base=None):
@@ -572,18 +572,24 @@ class Board:
         counts = self.state["decisions"]
         counts[action] = int(counts.get(action) or 0) + 1
         cand = decision.get("candidate") or {}
-        if action in ("answer", "speak_thought", "narrate"):
+        if action in ("answer", "speak_thought", "think_sight"):
             self.state["last_answered"] = {
                 "author": cand.get("author") or "",
                 "topic": cand.get("topic") or "",
                 "at": now}
             if cand.get("topic"):
                 self.state["seen_topics"][cand["topic"]] = now
-            self.state["last_spoken_at"] = now
-            if action == "narrate":
+            if action == "think_sight":
                 # The content dedupe reads this, not the clock.
+                # A sight that became a thought is not raised
+                # again — the brain already had its chance to
+                # say something about it. Nothing was spoken,
+                # so last_spoken_at does NOT move here: only
+                # the brain speaking moves it (at delivery).
                 self.state["last_spoken_sight_text"] = (
                     cand.get("text") or "")
+            else:
+                self.state["last_spoken_at"] = now
 
     def summary(self, pending_counts=None):
         """Plain lines about the board, for the CLI and the
@@ -691,8 +697,12 @@ def decide(board, candidates, switches=None, busy=False, now=None,
     the S0 isBusy guard: speaking, listening, thinking, or
     typing. Returns {"action", "candidate", "score",
     "reason"} — action is one of "answer", "speak_thought",
-    "narrate", "wait", "silent". The board is updated and
-    saved by the caller (see decider_tick); this function
+    "think_sight", "wait", "silent". A sight never "narrates"
+    any more (V40.7): a sight that passes the filter becomes
+    a THOUGHT for the brain ("think_sight") — change -> think
+    -> maybe speak — and the brain decides whether to say
+    anything about it, in its own words. The board is updated
+    and saved by the caller (see decider_tick); this function
     only writes the board's in-memory decision log. Never
     raises: an unexpected error falls back to silence with
     a plain reason, and the queue is untouched. A snooze
@@ -821,26 +831,31 @@ def decide(board, candidates, switches=None, busy=False, now=None,
                         "score": pick_score, "reason": reason}
             board.note_decision(decision, now=now)
             return decision
-        # Nothing cleared the threshold. A sight narrates when
-        # Wren is otherwise staying silent: a below-threshold
-        # side conversation is not "something else waiting"
-        # in a way that should kill a fresh sight — Wren is
-        # not going to answer it, so a sight that passes the
-        # filter speaks. (A thought speaks only when nothing
-        # else is waiting at all.) The sights are judged
-        # BEFORE the side-conversation return, so a fresh
-        # sight is never drained and then dropped unjudged
-        # with a reason claiming nothing was dropped.
+        # Nothing cleared the threshold. A sight becomes a
+        # THOUGHT when Wren is otherwise staying silent: a
+        # below-threshold side conversation is not "something
+        # else waiting" in a way that should kill a fresh
+        # sight — Wren is not going to answer it, so a sight
+        # that passes the filter becomes a thought for the
+        # brain, which decides whether to say anything about
+        # it. (A thought speaks only when nothing else is
+        # waiting at all.) The sights are judged BEFORE the
+        # side-conversation return, so a fresh sight is never
+        # drained and then dropped unjudged with a reason
+        # claiming nothing was dropped.
         for cand in sights:
-            speak, why = narration_filter(cand, board, switches,
+            think, why = narration_filter(cand, board, switches,
                                           busy=busy, now=now, hour=hour,
                                           snoozed=snoozed)
-            if speak:
-                decision = {"action": "narrate", "candidate": cand,
+            if think:
+                decision = {"action": "think_sight", "candidate": cand,
                             "score": 0,
                             "reason": "The sight passed all four layers "
                                       "— it changed, it is new, it is "
-                                      "worth saying, and now is a good time."}
+                                      "worth thinking about, and now is "
+                                      "a good time. It becomes a thought "
+                                      "for the brain, which decides "
+                                      "whether to say anything."}
                 board.note_decision(decision, now=now)
                 return decision
             board.note_decision(
@@ -948,7 +963,8 @@ def collect_candidates(base=None, switches=None, now=None):
         except Exception:
             ints = []
         thought = _think.pick(curiosities=cur, memory_rows=rows,
-                              followups=fus, interests=ints, now=now)
+                              followups=fus, interests=ints, now=now,
+                              context={"thread": thread or ""})
         if thought:
             cands.append(thought_candidate(thought))
     except Exception:
@@ -1075,6 +1091,36 @@ def decider_tick(base=None, switches=None, busy=False, now=None,
             people=people, contacts_root=contacts_root)
         decision["eye"] = room_eye_state(
             thinking=bool(busy))
+        # Sight memory (V40.7): every sight handed to this
+        # tick is persisted to forever memory — thought about
+        # or not, judged or dropped by the answer path. A sight
+        # Wren does not speak about is still remembered, so
+        # "what did you see on my screen earlier?" can find
+        # it. Master off writes nothing, like every other
+        # memory write. Never breaks the tick: a failed
+        # persist is silent, the decision still stands.
+        try:
+            if switches.get("master", True):
+                sight_cands = [
+                    c for c in cands
+                    if isinstance(c, dict)
+                    and c.get("kind") == "sight"
+                    and (c.get("text") or "").strip()]
+                if sight_cands:
+                    from tools import forever_memory as _fm
+                    mem_path = (Path(base) / "self" / "memories.json"
+                                if base else None)
+                    mem_store = store
+                    if mem_store is None:
+                        mem_store = _fm.load_memories(mem_path)
+                    for cand in sight_cands:
+                        _fm.store_sight(
+                            mem_store, cand.get("text") or "",
+                            source=cand.get("source") or "camera",
+                            at=cand.get("received_at"))
+                    _fm.save_memories(mem_store, mem_path)
+        except Exception:
+            pass
         try:
             board.save(base=base)
         except Exception:
@@ -1108,12 +1154,17 @@ def room_tick_once(base=None, switches=None, busy=False, now=None,
       and the message stays unanswered, waiting for the
       chat turn or an explicit reply — the tick only picks,
       it never invents words.
-    - A picked "not important now" message is answered with
-      the rotating ask instead: what IS important now, or
-      whether they want to talk about or do something else
-      — never the same way twice in a row (the rotation
-      lives on the board). The ask is a fixed line, not a
-      model reply, so it needs no handler.
+    - A picked "not important now" message is answered by
+      the BRAIN, in its own words: what IS important now,
+      or whether they want to talk about or do something
+      else. The tick carries the facts and a brain prompt
+      (``brain_prompt``) and NO canned words — with a
+      handler the handler phrases it (the brain in
+      production, a stub in tests) and the message is
+      marked handled with those words; with no handler the
+      decision goes back unhandled, for the caller to
+      phrase and mark handled. Nothing is ever answered
+      with a fixed line.
 
     Returns the decision dict (with ``eye`` and, when a
     handler answered, ``reply``). Never raises: a tick
@@ -1142,13 +1193,36 @@ def room_tick_once(base=None, switches=None, busy=False, now=None,
         msg_id = cand.get("id")
         if msg_id is None:
             return decision
-        # "Not important now" — the rotating ask, no model
-        # needed, and the message is handled with the ask.
+        # "Not important now" — the brain phrases the ask, in
+        # its own words: what IS important now, or whether
+        # they want to talk about or do something else. No
+        # canned line anywhere on this path. With a handler
+        # the handler's words are the reply and the message
+        # is marked handled with them; with no handler the
+        # decision goes back with the facts and a brain
+        # prompt, unhandled, for the caller to phrase.
         if is_not_important_now(cand.get("text") or ""):
             try:
+                from tools import say_it as _say
+                facts = ("%s said %r is not important now."
+                         % (cand.get("author") or "someone",
+                            (cand.get("text") or "").strip()))
+                brain_prompt = _say.phrase_prompt(
+                    "not_important", facts)
+            except Exception:
+                facts = "something is not important now."
+                brain_prompt = ""
+            decision = dict(decision)
+            decision["action"] = "ask_what_matters"
+            decision["reply"] = None
+            decision["facts"] = facts
+            decision["brain_prompt"] = brain_prompt
+            decision["reason"] = (
+                "Told that is not important now — the brain "
+                "asks what is important now instead, in its "
+                "own words.")
+            try:
                 board = load_board(base)
-                ask = next_not_important_ask(
-                    board, name=cand.get("author"))
                 board.note_decision(
                     {"action": "ask_what_matters", "candidate": cand,
                      "score": decision.get("score"),
@@ -1156,18 +1230,32 @@ def room_tick_once(base=None, switches=None, busy=False, now=None,
                     now=now)
                 board.save(base=base)
             except Exception:
-                ask = NOT_IMPORTANT_ASKS[0]
-            decision = dict(decision)
-            decision["action"] = "ask_what_matters"
-            decision["reply"] = ask
-            decision["reason"] = (
-                "Told that is not important now — asked what "
-                "is important now instead.")
+                pass
+            if handler is None:
+                decision["reply_reason"] = (
+                    "No reply words were given yet — the brain "
+                    "phrases the ask, and the message stays "
+                    "unanswered until then.")
+                return decision
+            try:
+                reply = (handler(decision) or "").strip()
+            except Exception as e:
+                decision["reply_reason"] = (
+                    "The reply words could not be made (%s) — "
+                    "nothing was sent, nothing was marked handled."
+                    % e.__class__.__name__)
+                return decision
+            if not reply:
+                decision["reply_reason"] = (
+                    "No reply words came back — nothing was sent, "
+                    "nothing was marked handled.")
+                return decision
+            decision["reply"] = reply
             try:
                 from tools import live_room as _live
                 path = (Path(base) / "self" / "live_room.json"
                         if base else None)
-                _live.mark_handled(msg_id, reply=ask, path=path)
+                _live.mark_handled(msg_id, reply=reply, path=path)
             except Exception:
                 pass
             return decision

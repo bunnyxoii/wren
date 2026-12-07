@@ -229,11 +229,16 @@ class TestSightsThroughLoop(unittest.TestCase):
                 base=tmp, switches=dict(ON), hour=12,
                 extra_candidates=[sight])
 
-    def test_interesting_sight_narrates_through_the_loop(self):
+    def test_interesting_sight_becomes_a_thought_through_the_loop(self):
         with _tmpdir() as tmp:
             decision = self._sight_tick(
                 tmp, "A cat walked across the desk.")
-            self.assertEqual(decision["action"], "narrate")
+            self.assertEqual(decision["action"], "think_sight")
+            # The sight is a thought for the brain, never
+            # words to read out: the candidate carries the
+            # brain-phrasing flag.
+            self.assertTrue(
+                (decision.get("candidate") or {}).get("needs_brain"))
 
     def test_boring_sight_stays_silent_and_the_silence_is_scored(self):
         with _tmpdir() as tmp:
@@ -252,39 +257,67 @@ class TestSightsThroughLoop(unittest.TestCase):
 # --- "Not important now" ----------------------------------------------
 
 class TestNotImportantNow(unittest.TestCase):
-    def test_rotation_never_repeats_twice_in_a_row(self):
-        board = dec.Board({}, base=None)
-        asks = [dec.next_not_important_ask(board)
-                for _ in range(4)]
-        self.assertEqual(len(set(asks)), 4)
-        self.assertEqual(dec.next_not_important_ask(board), asks[0])
-        # Every shape asks what IS important now (in its own
-        # words), or whether they want to talk about or do
-        # something else.
-        for ask in asks:
-            self.assertTrue(
-                "important now" in ask or "matters most" in ask
-                or "something else" in ask
-                or "on your mind" in ask,
-                ask)
+    def test_no_canned_ask_anywhere(self):
+        # V40.7 Slice 2: the rotating fixed asks are gone —
+        # there is no rotation, no canned line, and no helper
+        # that produces one.
+        self.assertFalse(hasattr(dec, "NOT_IMPORTANT_ASKS"))
+        self.assertFalse(hasattr(dec, "next_not_important_ask"))
 
-    def test_tick_asks_what_is_important_and_varies(self):
+    def test_tick_carries_facts_and_a_brain_prompt_not_words(self):
+        # Without a handler the tick returns the facts and a
+        # brain prompt — and NO reply words at all. The message
+        # stays unanswered until the brain phrases the ask.
         with _tmpdir() as tmp:
             _submit(tmp, "Alex", "general",
                     "Wren, the shed plan is not important now")
             first = dec.room_tick_once(
                 base=tmp, switches=dict(ON), hour=12)
             self.assertEqual(first["action"], "ask_what_matters")
-            self.assertTrue(
-                "important now" in first["reply"]
-                or "something else" in first["reply"])
+            self.assertIsNone(first.get("reply"))
+            self.assertIn("shed plan", first.get("facts") or "")
+            prompt = first.get("brain_prompt") or ""
+            self.assertIn("important", prompt)
+            self.assertEqual(len(_pending(tmp)), 1)
+
+    def test_tick_with_a_handler_uses_the_handlers_words(self):
+        # With a handler (the brain in production, a stub in
+        # tests) the handler's words ARE the reply, and the
+        # message is marked handled with them.
+        with _tmpdir() as tmp:
+            _submit(tmp, "Alex", "general",
+                    "Wren, the shed plan is not important now")
+            first = dec.room_tick_once(
+                base=tmp, switches=dict(ON), hour=12,
+                handler=lambda d: "Got it — what matters most "
+                                  "right now?")
+            self.assertEqual(first["action"], "ask_what_matters")
+            self.assertEqual(
+                first["reply"],
+                "Got it — what matters most right now?")
             self.assertEqual(len(_pending(tmp)), 0)
             _submit(tmp, "Jo", "general",
                     "Wren, that paint colour is not important now")
             second = dec.room_tick_once(
-                base=tmp, switches=dict(ON), hour=12)
+                base=tmp, switches=dict(ON), hour=12,
+                handler=lambda d: "Okay, let's talk about "
+                                  "something else instead.")
             self.assertEqual(second["action"], "ask_what_matters")
             self.assertNotEqual(second["reply"], first["reply"])
+            self.assertEqual(len(_pending(tmp)), 0)
+
+    def test_tick_with_a_silent_handler_marks_nothing_handled(self):
+        # A handler that gives back no words marks nothing
+        # handled — the message waits for a real reply.
+        with _tmpdir() as tmp:
+            _submit(tmp, "Alex", "general",
+                    "Wren, the shed plan is not important now")
+            first = dec.room_tick_once(
+                base=tmp, switches=dict(ON), hour=12,
+                handler=lambda d: "")
+            self.assertEqual(first["action"], "ask_what_matters")
+            self.assertIsNone(first.get("reply"))
+            self.assertEqual(len(_pending(tmp)), 1)
 
     def test_is_not_important_now_matches_plain_words_only(self):
         self.assertTrue(dec.is_not_important_now(

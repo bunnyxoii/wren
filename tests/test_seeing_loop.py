@@ -291,7 +291,7 @@ def test_attach_hooks_feed_the_loop():
     assert kinds == {"look", "screen"}
 
 
-def test_decider_narrates_a_loop_sight_when_the_room_is_quiet():
+def test_decider_thinks_about_a_loop_sight_when_the_room_is_quiet():
     loop = seemod.SeeingLoop(switches=dict(ON))
     loop.feed_observation(
         "look", "A cat walked across the desk.", at=NOW)
@@ -299,6 +299,6 @@ def test_decider_narrates_a_loop_sight_when_the_room_is_quiet():
     decision = boardmod.decide(
         board, loop.sight_candidates(), switches=dict(ON),
         now=NOW, hour=12, snoozed=False)
-    assert decision["action"] == "narrate"
+    assert decision["action"] == "think_sight"
     assert "cat" in (decision.get("candidate") or {}).get(
         "text", "")

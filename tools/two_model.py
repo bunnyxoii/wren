@@ -747,6 +747,10 @@ def _route_and_generate_thought(thought, two_model_status, switches,
             pass
         if result.get("ok") and (result.get("text") or "").strip():
             thought["text"] = result["text"].strip()
+            # The second model already worded it — these ARE
+            # the brain's words, so the release may speak them
+            # as they are (V40.7: needs_brain is cleared).
+            thought["needs_brain"] = False
             info["generated"] = True
             return thought, info
         if result.get("abstained"):
@@ -777,6 +781,10 @@ def _route_and_generate_thought(thought, two_model_status, switches,
         pass
     if result.get("ok") and (result.get("text") or "").strip():
         thought["text"] = result["text"].strip()
+        # The second model already worded it — these ARE the
+        # brain's words, so the release may speak them as they
+        # are (V40.7: needs_brain is cleared).
+        thought["needs_brain"] = False
         info["generated"] = True
         return thought, info
     info["generation_error"] = (

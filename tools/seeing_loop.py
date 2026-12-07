@@ -4,7 +4,8 @@ feeding the board and the thinker.
 The pieces existed separately: the looker (random camera
 look-and-talk), the screen watcher (on-change capture, one
 line per change), the decider's narration filter (four
-layers: changed? new? interesting? good time?), and the
+layers: changed? new? worth thinking about? good time?),
+and the
 thinker (proactive thoughts to the tray). What did not exist
 was the loop that joins them. This module is the loop — it
 does not rebuild any of them.
@@ -19,12 +20,13 @@ The loop's rules:
 - Observations arrive at the thinker as text lines
   (`observations_as_text`), and the decider scores them
   like any other candidate (`sight_candidates` feeds
-  `decider_tick`'s extra_candidates). A sight speaks once,
-  through whichever mouth is live — draining the queue is
-  what prevents double-speak.
+  `decider_tick`'s extra_candidates). A sight becomes a
+  thought once, through whichever mouth is live — draining
+  the queue is what prevents double-thinking.
 - The narration filter is the only judge of whether a sight
-  speaks. The loop never invents its own reason: every
-  silent sight is logged with the filter's reason string.
+  becomes a thought for the brain. The loop never invents
+  its own reason: every silent sight is logged with the
+  filter's reason string.
 - Sampling is Wren's call, separate or together
   (`decide_sampling`): together only when more than one
   piece is due on the same tick AND the mode allows it —
@@ -62,7 +64,7 @@ TOGETHER_FREE_RAM_FLOOR_BYTES = 8 * 1024 ** 3
 
 # A sight older than this is stale news about a screen or
 # a room that has moved on — it is dropped rather than
-# narrated late. The room tick runs every 1-5 seconds, so
+# thought about late. The room tick runs every 1-5 seconds, so
 # a fresh sight is normally judged within seconds; a sight
 # that waited this long survived a long busy stretch.
 # Only applied when the caller passes ``now`` (see
@@ -104,12 +106,20 @@ def _process_rss_bytes(pid=None):
 class SeeingLoop:
     """The loop: a thread-safe queue of vision observations,
     a worker thread for describes, and the judgment that
-    turns observations into narrations. One loop per app —
+    turns observations into thoughts for the brain. One loop
+    per app —
     the GUI holds it on the app object; the CLI holds one
     for the length of a command."""
 
     def __init__(self, base=None, switches=None):
         self.base = Path(base) if base else BASE
+        # Sight memory (V40.7) only writes when the caller
+        # gave this loop a base of its own: a loop built with
+        # no base is the live tree's loop (or a scripted test
+        # loop), and its judged sights must never land in the
+        # real memory file unasked — the room tick's
+        # decider_tick owns persistence for the live path.
+        self._base_explicit = base is not None
         self.switches = dict(switches or {})
         self._queue = []
         self._lock = threading.Lock()
@@ -127,7 +137,8 @@ class SeeingLoop:
     # --- Feeding ---------------------------------------------------
 
     def feed_observation(self, kind, text, changed=True,
-                         topic=None, at=None, brushed_off=False):
+                         topic=None, at=None, brushed_off=False,
+                         facts=None):
         """One sight from the looker or the screen watcher.
         Thread-safe. Returns the observation dict, or None
         when there is nothing to feed (empty text is not a
@@ -135,7 +146,10 @@ class SeeingLoop:
         the thinker sees it the same way it sees screen and
         audio moments — the stream is the one feed for all
         three senses (Bunny, Nov 13 ~22:01). A failed stream
-        write never breaks the feed. Never raises."""
+        write never breaks the feed. ``facts`` rides along
+        when the sight carries them (a visual trigger's
+        event/label/display) — facts for the brain, never
+        words to read out. Never raises."""
         try:
             text = (text or "").strip()
             if not text:
@@ -146,6 +160,8 @@ class SeeingLoop:
                        text.lower().split()[:4]),
                    "at": at if at is not None else time.time(),
                    "brushed_off": bool(brushed_off)}
+            if isinstance(facts, dict):
+                obs["facts"] = dict(facts)
             with self._lock:
                 self._queue.append(obs)
             try:
@@ -213,7 +229,10 @@ class SeeingLoop:
                     self.feed_observation(
                         "visual", trigger.get("text") or "",
                         topic=(trigger.get("kind") or "visual"),
-                        at=trigger.get("at"))
+                        at=trigger.get("at"),
+                        facts=(trigger.get("facts")
+                               if isinstance(trigger.get("facts"), dict)
+                               else None))
                 except Exception:
                     pass
 
@@ -251,8 +270,8 @@ class SeeingLoop:
         ``now`` is given, sights older than
         STALE_SIGHT_MAX_AGE_SECONDS are dropped as stale
         instead of being handed over — a screen or a room
-        from minutes ago is not news any more, and narrating
-        it late would describe a scene that is gone. With
+        from minutes ago is not news any more, and thinking
+        about it late would describe a scene that is gone. With
         no ``now`` nothing is pruned, so on-demand callers
         (and scripted sights with fixed epochs) see the
         queue exactly as fed."""
@@ -346,11 +365,15 @@ class SeeingLoop:
               switches=None, busy=False, now=None, hour=None,
               snoozed=False):
         """Run the narration filter over observations. Returns
-        (speaking, silent): speaking is the first observation
-        that passes all four layers, or None; silent is every
-        other observation with the filter's reason string.
-        The judgment is logged: spoken ones to spoken_log,
-        silent ones to silent_log, each with its reason."""
+        (thinking, silent): thinking is the first observation
+        that passes all four layers — it becomes a THOUGHT
+        for the brain, which decides whether to say anything
+        about it (V40.7: change -> think -> maybe speak; a
+        sight never speaks by itself) — or None; silent is
+        every other observation with the filter's reason
+        string. The judgment is logged: thought-about ones
+        to spoken_log, silent ones to silent_log, each with
+        its reason."""
         try:
             from tools import board as boardmod
         except Exception:
@@ -360,22 +383,48 @@ class SeeingLoop:
         now = now if now is not None else time.time()
         switches = switches if switches is not None \
             else self.switches
-        speaking = None
+        thinking = None
         silent = []
         for obs in observations:
-            speak, reason = boardmod.narration_filter(
+            think, reason = boardmod.narration_filter(
                 obs, board_state=board_state, switches=switches,
                 busy=busy, now=now, hour=hour, snoozed=snoozed)
-            if speak and speaking is None:
-                speaking = obs
+            if think and thinking is None:
+                thinking = obs
                 self.spoken_log.append(dict(obs))
             else:
                 entry = {"observation": dict(obs),
                          "reason": reason or
-                         "another sight spoke first"}
+                         "another sight became a thought first"}
                 silent.append(entry)
                 self.silent_log.append(entry)
-        return speaking, silent
+        # Sight memory (V40.7): every sight judged here is
+        # persisted — the one that becomes a thought AND the
+        # silent ones. A sight Wren does not speak about is
+        # still remembered. Only when this loop has a base of
+        # its own, and only with Master on. Never breaks the
+        # judgment: a failed persist is silent.
+        try:
+            if self._base_explicit and (switches or {}).get(
+                    "master", True):
+                from tools import forever_memory as _fm
+                judged = ([thinking] if thinking is not None else [])
+                judged += [e["observation"] for e in silent]
+                if judged:
+                    mem_path = (self.base / "self"
+                                / "memories.json")
+                    store = _fm.load_memories(mem_path)
+                    for obs in judged:
+                        kind = (obs.get("kind") or "").lower()
+                        _fm.store_sight(
+                            store, obs.get("text") or "",
+                            source=("screen" if kind == "screen"
+                                    else "camera"),
+                            at=obs.get("at"))
+                    _fm.save_memories(store, mem_path)
+        except Exception:
+            pass
+        return thinking, silent
 
     # --- Sampling --------------------------------------------------
 

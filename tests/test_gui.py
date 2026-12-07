@@ -459,13 +459,18 @@ def test_gui_sound_door_answers_a_sound_ask(monkeypatch, tmp_path):
 
 
 def test_chat_turn_rule_reply_when_no_brain(monkeypatch, tmp_path):
+    # V40.7 Slice 2: the plain message, in the chat — no
+    # brackets, no parroting of the owner's words.
     monkeypatch.setattr(chatmod.brain, "route",
                         lambda task, **kw: {"model": None})
     paths = _chat_paths(tmp_path)
     result = chatmod.chat_turn("hello there", paths)
     assert result["ok"] is True
     assert result["rule_only"] is True
-    assert result["reply"].startswith("You said:")
+    assert result["reply"] == chatmod.NO_BRAIN_MESSAGE
+    assert result["reply"] == \
+        "no brain is loaded, you have to load an LLM"
+    assert not result["reply"].startswith("You said:")
 
 
 def test_chat_turn_teaching_stores_the_fact(monkeypatch, tmp_path):

@@ -358,7 +358,7 @@ class TestNarrationFilter(unittest.TestCase):
         sight.update(extra)
         return sight
 
-    def test_fresh_interesting_sight_speaks(self):
+    def test_fresh_interesting_sight_becomes_a_thought(self):
         speak, _why = dec.narration_filter(
             self._sight("A cat walked across the desk."),
             board_state={}, switches=dict(ON), now=NOW, hour=12)
@@ -393,7 +393,7 @@ class TestNarrationFilter(unittest.TestCase):
         self.assertFalse(speak)
         self.assertIn("same scene", why)
 
-    def test_same_topic_new_words_speaks(self):
+    def test_same_topic_new_words_become_a_thought(self):
         # No 24-hour cooldown: the same topic with genuinely
         # new words speaks.
         sight = self._sight("A cat leapt onto the bookshelf.")
@@ -415,7 +415,7 @@ class TestNarrationFilter(unittest.TestCase):
 
     def test_no_quiet_hours_snooze_busy_stay_silent(self):
         sight = self._sight("A cat walked across the desk.")
-        # No quiet hours: 23:00 narrates.
+        # No quiet hours: 23:00 becomes a thought.
         speak, _ = dec.narration_filter(
             sight, board_state={}, switches=dict(ON), now=NOW, hour=23)
         self.assertTrue(speak)
@@ -430,13 +430,15 @@ class TestNarrationFilter(unittest.TestCase):
             now=NOW, hour=12)
         self.assertFalse(speak)
 
-    def test_sight_narrates_when_only_a_side_conversation_waits(self):
+    def test_sight_becomes_a_thought_when_only_a_side_conversation_waits(self):
         # Bug V1 (vision cycle, Dec 5): a below-threshold side
         # message is not "something waiting" in a way that
         # should kill a fresh sight — Wren is not going to
         # answer it, so a sight that passes the filter
-        # narrates instead of being drained and dropped
-        # unjudged with a reason claiming nothing was dropped.
+        # becomes a thought for the brain (V40.7: change ->
+        # think -> maybe speak) instead of being drained and
+        # dropped unjudged with a reason claiming nothing was
+        # dropped.
         board = _board(None)
         sight = dec.sight_candidate(
             {"text": "A cat walked across the desk.",
@@ -445,16 +447,17 @@ class TestNarrationFilter(unittest.TestCase):
             board, [sight, _msg("lol nice", author="sam",
                                 role="general")],
             switches=dict(ON), now=NOW, hour=12)
-        self.assertEqual(side_room["action"], "narrate")
-        # A different sight alone still narrates (a fresh
-        # board, so the repeat filter does not silence it).
+        self.assertEqual(side_room["action"], "think_sight")
+        # A different sight alone still becomes a thought
+        # (a fresh board, so the repeat filter does not
+        # silence it).
         board2 = _board(None)
         sight2 = dec.sight_candidate(
             {"text": "A red mug appeared on the desk.",
              "topic": "a red mug appeared", "changed": True})
         quiet_room = dec.decide(board2, [sight2], switches=dict(ON),
                                 now=NOW + 5, hour=12, snoozed=False)
-        self.assertEqual(quiet_room["action"], "narrate")
+        self.assertEqual(quiet_room["action"], "think_sight")
 
     def test_sight_stays_silent_when_a_message_is_being_answered(self):
         # The other side: when a message DOES clear the

@@ -12,8 +12,10 @@ hours, never while someone is talking).
 
 Faces are scripted boxes, never real people. The module
 writes no files and names nobody: a trigger carries a kind,
-an anonymous Face label, and a plain sentence — never a
-name, never a template, never a picture. The face detector
+an anonymous Face label, a compact fact note, and a facts
+dict — never a name, never a canned sentence, never a
+picture. The brain reacts in its own words, off the facts
+(V40.7 Slice 2). The face detector
 is not available in this sandbox (OpenCV without its
 cascade file), so detect_faces refuses plainly here; the
 7B vision model is never loaded in tests — the VLM leg is
@@ -85,7 +87,13 @@ def test_entering_fires_once_when_a_new_face_appears():
     assert len(fired) == 1
     assert fired[0]["kind"] == "entered"
     assert fired[0]["label"] == "Face 2"
-    assert "came into the room" in fired[0]["text"]
+    # V40.7 Slice 2: the trigger is facts, never a canned
+    # sentence — the brain reacts in its own words.
+    assert fired[0]["text"] == "entered: Person 2"
+    facts = fired[0]["facts"]
+    assert facts["event"] == "entered"
+    assert facts["display"] == "Person 2"
+    assert facts["needs_name"] is True
     assert fired[0]["reason"]
     # The same room again: no repeat entrance. (CENTRED
     # has sat still for three frames by now, so a
@@ -190,7 +198,11 @@ def test_face_gone_past_the_grace_gets_a_fresh_label():
     assert len(fired) == 1
     assert fired[0]["kind"] == "entered"
     assert fired[0]["label"] == "Face 3"
-    assert "Who is that?" in fired[0]["text"]
+    # The new face is unnamed, so the facts say the brain
+    # does not know who this is yet — the question itself
+    # is the brain's to phrase, never a fixed line.
+    assert fired[0]["facts"]["needs_name"] is True
+    assert "Who is that?" not in fired[0]["text"]
 
 
 def test_labels_start_fresh_each_session():
@@ -214,22 +226,22 @@ def test_entering_two_unnamed_faces_asks_only_the_leftmost():
     # at a time. When several unnamed faces enter in one
     # frame, only the leftmost is asked about — the room
     # asks one question, the owner answers one name, and
-    # the others wait. The announcement still names every
-    # entrance.
+    # the others wait. The facts still name every entrance
+    # (V40.7 Slice 2: facts, never canned sentences).
     vision = _vision()
     assert _feed(vision, [], NOW) == []
     right = (700, 350, 150, 200)
     fired = _feed(vision, [LEFT, CENTRED, right], NOW + 1)
     assert len(fired) == 3
     assert fired[0]["label"] == "Face 1"
-    assert fired[0]["text"] == \
-        "Person 1 just came into the room. Who is that?"
+    assert fired[0]["text"] == "entered: Person 1"
+    assert fired[0]["facts"]["needs_name"] is True
     assert fired[1]["label"] == "Face 2"
-    assert fired[1]["text"] == "Person 2 just came into the room."
-    assert "Who is that?" not in fired[1]["text"]
+    assert fired[1]["text"] == "entered: Person 2"
+    assert fired[1]["facts"]["needs_name"] is False
     assert fired[2]["label"] == "Face 3"
-    assert fired[2]["text"] == "Person 3 just came into the room."
-    assert "Who is that?" not in fired[2]["text"]
+    assert fired[2]["text"] == "entered: Person 3"
+    assert fired[2]["facts"]["needs_name"] is False
     # Only the leftmost was asked: a bare name binds Face 1.
     flow = vision.name_flow
     handled, reply = flow.handle("That's Violet")
@@ -248,7 +260,8 @@ def test_looking_fires_after_three_still_centred_frames():
     assert len(fired) == 1
     assert fired[0]["kind"] == "looking"
     assert fired[0]["label"] == "Face 1"
-    assert "looking at the camera" in fired[0]["text"]
+    assert fired[0]["text"] == "looking: Person 1"
+    assert fired[0]["facts"]["event"] == "looking"
     assert fired[0]["reason"]
     # Still looking: no repeat while the face stays put.
     assert _feed(vision, [CENTRED], NOW + 3) == []
@@ -274,7 +287,8 @@ def test_looking_from_the_vlm_words_has_no_label():
     assert len(fired) == 1
     assert fired[0]["kind"] == "looking"
     assert fired[0]["label"] == ""
-    assert "looking at the camera" in fired[0]["text"]
+    assert fired[0]["text"] == "looking: someone"
+    assert fired[0]["facts"]["event"] == "looking"
     # The same words again: no repeat until the look drops.
     assert _feed(vision, [], NOW + 1,
                  vlm_text="Someone is looking at the camera.") == []
@@ -296,7 +310,8 @@ def test_raised_hand_from_the_vlm_words():
     assert len(fired) == 1
     assert fired[0]["kind"] == "raised_hand"
     assert fired[0]["label"] == ""
-    assert "raised a hand" in fired[0]["text"]
+    assert fired[0]["text"] == "raised hand: someone"
+    assert fired[0]["facts"]["event"] == "raised_hand"
     assert fired[0]["reason"]
     # A held-up hand never retriggers.
     assert _feed(vision, [], NOW + 1,
@@ -364,9 +379,10 @@ def test_triggers_carry_no_name_and_nothing_is_stored():
     assert len(fired) >= 3
     for trigger in fired:
         assert set(trigger.keys()) == {
-            "kind", "label", "text", "reason", "at"}
+            "kind", "label", "text", "reason", "at", "facts"}
         assert "name" not in trigger
         assert "name" not in trigger["text"].lower()
+        assert "name" not in trigger["facts"]
     assert vision.end_session() is True
     assert vision.faces_now() == []
     assert vision.status()["window_frames"] == 0
@@ -443,7 +459,7 @@ def _trigger_candidate(kind, label, text):
         "reason": "scripted", "at": NOW})
 
 
-def test_visual_trigger_narrates_when_the_room_is_quiet():
+def test_visual_trigger_becomes_a_thought_when_the_room_is_quiet():
     cand = _trigger_candidate(
         "entered", "Face 2",
         "Person 2 just came into the room. Who is that?")
@@ -451,15 +467,15 @@ def test_visual_trigger_narrates_when_the_room_is_quiet():
     decision = boardmod.decide(
         board, [cand], switches=dict(ON), now=NOW, hour=12,
         snoozed=False)
-    assert decision["action"] == "narrate"
+    assert decision["action"] == "think_sight"
     assert "came into the room" in (
         decision.get("candidate") or {}).get("text", "")
 
 
-def test_visual_trigger_narrates_at_night_and_stays_silent_when_snoozed():
+def test_visual_trigger_thinks_at_night_and_stays_silent_when_snoozed():
     # No quiet hours (Bunny, Nov 13 ~23:11): a trigger at
-    # 23:00 narrates. A snooze ("that's enough", "stay quiet
-    # for a while") does silence it.
+    # 23:00 becomes a thought. A snooze ("that's enough",
+    # "stay quiet for a while") does silence it.
     cand = _trigger_candidate(
         "entered", "Face 2",
         "Person 2 just came into the room. Who is that?")
@@ -467,7 +483,7 @@ def test_visual_trigger_narrates_at_night_and_stays_silent_when_snoozed():
     decision = boardmod.decide(
         board, [cand], switches=dict(ON), now=NOW, hour=23,
         snoozed=False)
-    assert decision["action"] == "narrate"
+    assert decision["action"] == "think_sight"
     board2 = boardmod.Board({}, base=None)
     decision2 = boardmod.decide(
         board2, [cand], switches=dict(ON), now=NOW, hour=12,
@@ -540,15 +556,16 @@ def test_room_vision_triggers_feed_the_seeing_loop():
     queued = loop.queued()
     assert len(queued) == 1
     assert queued[0]["kind"] == "visual"
-    assert "came into the room" in queued[0]["text"]
+    assert queued[0]["text"] == "entered: Person 2"
+    assert queued[0]["facts"]["event"] == "entered"
     cands = loop.sight_candidates()
     assert len(cands) == 1
     assert cands[0]["kind"] == "sight"
-    assert "came into the room" in cands[0]["text"]
+    assert cands[0]["text"] == "entered: Person 2"
     assert loop.queued() == []
 
 
-def test_room_vision_narrates_through_the_loop_and_tick():
+def test_room_vision_becomes_a_thought_through_the_loop_and_tick():
     loop = seemod.SeeingLoop(switches=dict(ON))
     vision = rvmod.RoomVision(switches=dict(ON))
     loop.attach_room_vision(vision)
@@ -559,7 +576,7 @@ def test_room_vision_narrates_through_the_loop_and_tick():
     decision = boardmod.decide(
         board, loop.sight_candidates(), switches=dict(ON),
         now=NOW + 1, hour=12, snoozed=False)
-    assert decision["action"] == "narrate"
+    assert decision["action"] == "think_sight"
 
 
 # --- The looker feeds the pipeline --------------------------------------

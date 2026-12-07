@@ -106,23 +106,50 @@ def is_real_pause(last_owner_at, busy=False, now=None,
     return True, ""
 
 
+# A genuine-worth-saying bar for unprompted speech (V40.7 Slice 2):
+# even when the response window is open, Wren does not speak
+# unprompted twice in quick succession — a short cooldown so it
+# does not chatter. The response window still rules (no reply and
+# no new event means silence); the cooldown only adds a floor
+# between one unprompted speak and the next.
+UNPROMPTED_MIN_GAP_SECONDS = 5 * 60
+
+
 def should_speak(now=None, last_spoken_at=None, last_owner_at=None,
                  busy=False, hour=None, snoozed=False,
-                 last_unprompted_at=None, last_scored_event_at=None):
-    """The full guard, in one place: busy, a snooze, and the
-    response window. No quiet hours, no 30-minute gap, no
+                 last_unprompted_at=None, last_scored_event_at=None,
+                 worth_saying=None,
+                 min_gap_seconds=UNPROMPTED_MIN_GAP_SECONDS):
+    """The full guard, in one place: busy, a snooze, the
+    response window, the genuine-worth-saying bar, and the
+    unprompted cooldown. No quiet hours, no 30-minute gap, no
     5-minute grace, no per-hour limit — those are gone (Bunny,
     Nov 13 ~21:53). ``hour`` is accepted and ignored (kept so
-    older callers still work). Returns (ok, reason) — reason is
-    plain words when not ok."""
+    older callers still work). ``worth_saying`` is the caller's
+    judgement on THIS thought: False means it is not genuinely
+    worth saying out loud, so Wren stays quiet; None means the
+    caller did not judge, and the thought is taken as worth
+    saying (the sources that pick thoughts judge worth at the
+    source). ``min_gap_seconds`` is the cooldown between one
+    unprompted speak and the next. Returns (ok, reason) —
+    reason is plain words when not ok."""
     now = now if now is not None else time.time()
     if busy:
         return False, "busy — speaking, listening, thinking, or typing"
     if snoozed:
         return False, "staying quiet for a while"
+    if worth_saying is False:
+        return False, "nothing here is genuinely worth saying out loud"
     if last_unprompted_at is not None:
         try:
             last_unprompted_at = float(last_unprompted_at)
+            try:
+                gap = float(min_gap_seconds)
+            except (TypeError, ValueError):
+                gap = UNPROMPTED_MIN_GAP_SECONDS
+            if gap > 0 and now - last_unprompted_at < gap:
+                return False, ("spoke up a moment ago — giving it a "
+                               "rest before speaking up again")
             responded = (last_owner_at is not None
                          and float(last_owner_at) > last_unprompted_at)
             new_event = (last_scored_event_at is not None
@@ -315,9 +342,59 @@ def _dearest_first(followups):
     return items
 
 
+def _content_words(text):
+    """Content words of ``text`` (lowercased, short words and
+    stopwords dropped) — for the memory-relevance check. Never
+    raises."""
+    try:
+        words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    except Exception:
+        return set()
+    stop = {"that", "this", "with", "from", "about", "what", "when",
+            "where", "which", "your", "their", "there", "here",
+            "have", "been", "were", "will", "would", "could",
+            "should", "just", "like", "into", "over", "under",
+            "after", "before", "then", "than", "them", "they",
+            "said", "says", "told", "tell", "wren"}
+    return {w for w in words if len(w) >= 4 and w not in stop}
+
+
+def _memory_relevant(row, context):
+    """Is this memory row worth bringing up? A row surfaces
+    only when it is relevant to the current context or Wren
+    genuinely wants to mention it (V40.7 Slice 2). An open
+    question in memory is a genuine open loop — worth asking
+    about. An episodic row needs relevance: a shared content
+    word with the current thread, topics, or recent words.
+    With no context at all, an episodic row never surfaces —
+    a random reminiscence is not worth interrupting for.
+    Never raises."""
+    try:
+        row = row or {}
+        text = (row.get("text") or "").strip()
+        if not text:
+            return False
+        if text.endswith("?"):
+            return True
+        context = context or {}
+        hay = " ".join([
+            str(context.get("thread") or ""),
+            " ".join(str(t) for t in (context.get("topics") or [])),
+            str(context.get("text") or ""),
+        ])
+        ctx_words = _content_words(hay)
+        if not ctx_words:
+            return False
+        row_words = _content_words(
+            (row.get("topic") or "") + " " + text)
+        return bool(row_words & ctx_words)
+    except Exception:
+        return False
+
+
 def pick(curiosities=None, memory_rows=None, now=None,
          followups=None, interests=None, research_fn=None,
-         letters_waiting=None, spoken_texts=None):
+         letters_waiting=None, spoken_texts=None, context=None):
     """Pick one genuine thought to speak, or None.
 
     Sources, in order (§12.4): a curiosity — chained ones
@@ -326,21 +403,28 @@ def pick(curiosities=None, memory_rows=None, now=None,
     whose time has come, or one Wren judges is worth asking
     about now; follow-ups about one of the people who matter
     most come first — see _dearest_first), then a live memory
-    row worth re-surfacing (an open question or a recent
-    episodic row), then a letter waiting. (Notebook wonders are checked first by
-    the tick itself, before pick is called.) Follow-ups,
-    memories, and letters are low-score candidates: they
-    only speak when nothing higher is waiting — never a push.
+    row worth re-surfacing, then a letter waiting. (Notebook
+    wonders are checked first by the tick itself, before pick
+    is called.) Follow-ups, memories, and letters are
+    low-score candidates: they only speak when nothing higher
+    is waiting — never a push.
     A thought already spoken (over 70% content overlap with
     something spoken before) is skipped, never repeated.
     Nothing is invented: no candidates, no thought.
     ``research_fn`` is called only when the pick reaches the
     research step — research runs lazily, never on every
-    tick. Returns {"text", "topic", "is_question", "source"}
-    or None. Follow-up / interest thoughts also carry
-    "interest_id" and "trace" (the source they came from),
-    so the owner can always ask "why did you ask me that?"
-    and get the trace.
+    tick. ``context`` is the current context for the
+    memory-relevance check (thread, topics, recent words) —
+    a memory row surfaces only when it is relevant to it, or
+    is itself an open question (see _memory_relevant).
+    Returns {"text", "topic", "is_question", "source"} or
+    None. Curiosity thoughts carry "spark" (the topic/fact,
+    not a sentence) and "needs_brain" — the brain asks in
+    its own words at delivery; the text is a context note,
+    never words to read out. Follow-up / interest thoughts
+    also carry "interest_id" and "trace" (the source they
+    came from), so the owner can always ask "why did you
+    ask me that?" and get the trace.
     """
     now = now if now is not None else time.time()
     spoken_texts = spoken_texts or []
@@ -354,24 +438,33 @@ def pick(curiosities=None, memory_rows=None, now=None,
                 continue
             if cur.get("status") not in ("open", None):
                 continue
-            question = (cur.get("question") or "").strip()
-            topic = (cur.get("topic") or question).strip()
-            if not question or _is_repeat(question, spoken_texts):
+            topic = (cur.get("topic") or "").strip()
+            spark = (cur.get("spark") or cur.get("question")
+                     or "").strip()
+            if not topic or _is_repeat(spark or topic, spoken_texts):
                 continue
-            return {"text": question, "topic": topic,
+            return {"text": "Curious about %s — %s" % (topic, spark)
+                    if spark else "Curious about %s" % topic,
+                    "topic": topic, "spark": spark,
                     "is_question": True, "source": "curiosity",
+                    "needs_brain": True,
                     "trace": cur.get("source", "")}
         for cur in curs:
             if cur.get("chained_from"):
                 continue
             if cur.get("status") not in ("open", None):
                 continue
-            question = (cur.get("question") or "").strip()
-            topic = (cur.get("topic") or question).strip()
-            if not question or _is_repeat(question, spoken_texts):
+            topic = (cur.get("topic") or "").strip()
+            spark = (cur.get("spark") or cur.get("question")
+                     or "").strip()
+            if not topic or _is_repeat(spark or topic, spoken_texts):
                 continue
-            return {"text": question, "topic": topic,
-                    "is_question": True, "source": "curiosity"}
+            return {"text": "Curious about %s — %s" % (topic, spark)
+                    if spark else "Curious about %s" % topic,
+                    "topic": topic, "spark": spark,
+                    "is_question": True, "source": "curiosity",
+                    "needs_brain": True,
+                    "trace": cur.get("source", "")}
         if research_fn is not None:
             try:
                 research = research_fn()
@@ -405,6 +498,11 @@ def pick(curiosities=None, memory_rows=None, now=None,
             if not text or len(text) < 12:
                 continue
             if _is_repeat(text, spoken_texts):
+                continue
+            # Only when relevant to the current context, or an
+            # open question Wren genuinely wants to ask — never
+            # a random reminiscence (V40.7 Slice 2).
+            if not _memory_relevant(row, context):
                 continue
             kind = row.get("kind") or ""
             if kind == "episodic" or text.endswith("?"):
@@ -514,9 +612,14 @@ class Thinker:
                 text = (obs.get("text") or "").strip()
                 topic = (obs.get("topic") or " ".join(
                     text.lower().split()[:4])).strip()
+                # The sight description is CONTEXT for the
+                # brain, never words to read out: the brain
+                # phrases anything said about it, in its own
+                # words (V40.7), or says nothing.
                 return {"text": text, "topic": topic,
                         "is_question": False, "source": "seeing",
-                        "kind": "sight"}
+                        "kind": "sight", "needs_brain": True,
+                        "facts": text}
             self.silent_sights.append({
                 "text": (obs.get("text") or "").strip(),
                 "reason": reason})
@@ -602,10 +705,14 @@ class Thinker:
                 "last_scored_event_at":
                     proactive.get("last_scored_event_at")})
             if decision.get("action") == "speak":
+                # A sense moment is CONTEXT for the brain, never
+                # words to read out: the brain phrases it, in
+                # its own words (V40.7), or lets the moment pass.
                 return {"text": text, "topic": topic,
                         "is_question": text.endswith("?"),
                         "source": "senses:%s"
                                   % (line.get("source") or "sense"),
+                        "needs_brain": True, "facts": text,
                         "trace": "; ".join(
                             scored.get("reasons") or [])}, None
             if decision.get("action") == "remember":
@@ -809,21 +916,33 @@ class Thinker:
                         lines.append(str(f).strip())
                 lines = [l for l in lines if l]
                 if lines:
+                    # The findings are FACTS for the brain, never
+                    # sentences to read out: the brain phrases
+                    # what (if anything) to say about them, in
+                    # its own words (V40.7).
                     thought = {"text": "Health watch: "
                                + "\n".join(lines),
                                "topic": "health watch",
                                "is_question": False,
-                               "source": "health watch"}
+                               "source": "health watch",
+                               "needs_brain": True,
+                               "facts": lines}
                     self._record_spoken(thought, now)
                     return thought
         # (4) The picker: chained curiosity, research,
-        # follow-up, memory, letter.
+        # follow-up, memory, letter. The memory branch only
+        # surfaces a row relevant to the current context (or
+        # an open question) — see _memory_relevant.
         thought = pick(curiosities=curiosities,
                        memory_rows=memory_rows,
                        spoken_texts=self.last_spoken_texts, now=now,
                        followups=followups, interests=interests,
                        research_fn=research_fn,
-                       letters_waiting=letters_waiting)
+                       letters_waiting=letters_waiting,
+                       context={"thread": thread or "",
+                                "topics": _topics_of(
+                                    curiosities, interests,
+                                    followups)})
         if thought is None:
             # (5) Self-review (V28, item 9): a quiet tick is real
             # downtime — the review takes the next small bounded

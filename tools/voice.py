@@ -1538,8 +1538,10 @@ class VoiceLoop:
             self.heard.append(heard_text)
             reply = self.reply_fn(heard_text)
             reply = (reply or "").strip()
-            if not reply:
-                reply = "I heard you, but I have no reply for that."
+            # No fixed fallback line (V40.7): the brain already
+            # had its chance through reply_fn — silence, never
+            # a canned "I have no reply". An empty reply speaks
+            # nothing (the speaker returns True on no sentences).
             self.turns += 1
             summary["turns"] = self.turns
             summary["heard"] = list(self.heard)
@@ -1811,8 +1813,9 @@ class HandsFreeLoop:
         is on. Returns a pending input string to answer next
         without listening again, or None. Counts one turn."""
         reply = (self.reply_fn(text) or "").strip()
-        if not reply:
-            reply = "I heard you, but I have no reply for that."
+        # No fixed fallback line (V40.7): the brain already had
+        # its chance through reply_fn — silence, never a canned
+        # "I have no reply".
         self.turns += 1
         summary["turns"] = self.turns
         if self.duplex:

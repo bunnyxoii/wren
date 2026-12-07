@@ -109,7 +109,17 @@ class CliCopyTestCase(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("Traceback", out)
         self.assertIn("The brain could not answer", out)
-        self.assertIn("dolphin-1b", out)
+        # V40.7 Slice 2: the failure REPLY is plain human
+        # wording — no model name, no error code, no raw
+        # error text. (The route status line above it may
+        # still name the model; it is a status line, not
+        # Wren's words.)
+        reply_line = [ln for ln in out.splitlines()
+                      if "The brain could not answer" in ln]
+        self.assertEqual(len(reply_line), 1, out)
+        self.assertNotIn("dolphin-1b", reply_line[0])
+        self.assertNotIn("server died", reply_line[0])
+        self.assertNotIn("[", reply_line[0])
         self.assertIn("already saved in memory", out)
         self.assertIn("Say it again", out)
         store = json.loads(
@@ -161,7 +171,11 @@ class CliCopyTestCase(unittest.TestCase):
         self.assertIn("NO BRAIN LOADED", out)
         rc, out = self._talk("I really love The Neon Owls")
         self.assertEqual(rc, 0, out)
-        self.assertIn("no brain loaded", out)
+        # V40.7 Slice 2: the exact plain message, no brackets,
+        # no parroting.
+        self.assertIn("no brain is loaded, you have to load an LLM",
+                      out)
+        self.assertNotIn("You said:", out)
 
     # -- bar 8, live: corrupt soak state ----------------------------
     def test_cli_corrupt_soak_state_and_digest(self):
@@ -325,7 +339,17 @@ class LibraryTestCase(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("Traceback", out)
         self.assertIn("The brain could not answer", out)
-        self.assertIn("dolphin-1b", out)
+        # V40.7 Slice 2: the failure REPLY is plain human
+        # wording — no model name, no error code, no raw
+        # error text. (The route status line above it may
+        # still name the model; it is a status line, not
+        # Wren's words.)
+        reply_line = [ln for ln in out.splitlines()
+                      if "The brain could not answer" in ln]
+        self.assertEqual(len(reply_line), 1, out)
+        self.assertNotIn("dolphin-1b", reply_line[0])
+        self.assertNotIn("server died", reply_line[0])
+        self.assertNotIn("[", reply_line[0])
         self.assertIn("already saved in memory", out)
         self.assertIn("Say it again", out)
         stored = fm.load_memories(mem)

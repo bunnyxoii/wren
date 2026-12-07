@@ -112,7 +112,8 @@ def read_for_thinker(thought=None, context="", switches=None,
     named. The marker topics themselves are never listed.
     Never raises."""
     empty = {"memories": [], "people": [], "relationships": [],
-             "graph": [], "thought": thought, "killed_by": None}
+             "graph": [], "retrieved": [], "thought": thought,
+             "killed_by": None}
     try:
         s = switches or {}
         if s.get("master") is False:
@@ -150,8 +151,14 @@ def read_for_thinker(thought=None, context="", switches=None,
                     continue
                 if topic and fm.is_topic_hidden(store, topic):
                     continue
-                scored.append((_score_row(row, thought_words),
-                               row.get("id") or 0, row))
+                score = _score_row(row, thought_words)
+                # Sight memory (V40.7): a stored sight
+                # surfaces only when it bears on the thought
+                # — quiet thinking (no thought words) must
+                # not drown in every sight Wren ever saw.
+                if row.get("kind") == "sight" and score == 0:
+                    continue
+                scored.append((score, row.get("id") or 0, row))
             except Exception:
                 continue
         if thought_words:
@@ -160,6 +167,74 @@ def read_for_thinker(thought=None, context="", switches=None,
             # Quiet thinking: the most recent rows first.
             scored.sort(key=lambda t: -t[1])
         memories = [_row_out(r) for _s, _i, r in scored[:limit_memories]]
+        # Preference leg (V40.7): when the thought names a
+        # choice, the stored preference for it leads the
+        # memories — so the brain uses what the owner said
+        # they prefer instead of guessing. Only preferences
+        # the keyword leg did not already surface.
+        try:
+            prefs = fm.preferences_for(
+                store, thought_text + " " + extra)
+            seen_ids = {m.get("id") for m in memories}
+            pref_outs = []
+            for row in prefs:
+                if row.get("id") in seen_ids:
+                    continue
+                pref_outs.append(_row_out(row))
+                seen_ids.add(row.get("id"))
+            memories = (pref_outs + memories)[:limit_memories]
+        except Exception:
+            pass
+        # Hybrid leg (V40.7 Slice 3): the unified retrieval —
+        # BM25 + dense where an embedder is available, else
+        # keyword + recency/importance — as its OWN key, so
+        # the keyword leg above stays exactly as it was and
+        # this leg only ADDS rows it missed (a stemmed match
+        # the plain word-overlap leg cannot see, for
+        # example). Same gates: a hidden topic never
+        # surfaces, and a sight surfaces only when it bears
+        # on the thought — quiet thinking is not drowned in
+        # sights. The relevance bar for SPEAKING (Slice 2)
+        # is untouched: this is a read, not a voice.
+        retrieved = []
+        try:
+            from tools import thinking as _thinkmod
+            seen_ids = {m.get("id") for m in memories}
+            seen_texts = {m.get("text") for m in memories}
+            for hit in _thinkmod.retrieve(
+                    thought_text + " " + extra, store=store,
+                    top_k=3, people=people,
+                    graph_leg=False) or []:
+                try:
+                    text = (hit.get("text") or "").strip()
+                    if not text or text in seen_texts:
+                        continue
+                    if hit.get("id") is not None \
+                            and hit.get("id") in seen_ids:
+                        continue
+                    if fm.is_topic_hidden(store, text):
+                        continue
+                    # No extra bearing check here: this leg only
+                    # returns rows the retrieval itself deemed
+                    # relevant (stemmed, above its abstention
+                    # threshold) — that IS the bearing test.
+                    # The keyword leg above needs its own gate
+                    # because it lists rows regardless of score;
+                    # this leg never does.
+                    retrieved.append({
+                        "id": hit.get("id"),
+                        "text": text,
+                        "topic": "",
+                        "kind": hit.get("kind") or "",
+                        "date": hit.get("date") or "",
+                        "source": hit.get("source") or ""})
+                    seen_texts.add(text)
+                    if hit.get("id") is not None:
+                        seen_ids.add(hit.get("id"))
+                except Exception:
+                    continue
+        except Exception:
+            retrieved = []
         # People: hidden records never surface, and a person
         # (or one of their notes) about a forgotten topic is
         # held back the same way.
@@ -290,6 +365,7 @@ def read_for_thinker(thought=None, context="", switches=None,
             graph_out = []
         return {"memories": memories, "people": people_out,
                 "relationships": relationships, "graph": graph_out,
+                "retrieved": retrieved,
                 "thought": thought_text or None, "killed_by": None}
     except Exception:
         return dict(empty)
@@ -305,6 +381,10 @@ def format_context(read_result, max_lines=8):
         result = read_result or {}
         lines = []
         for row in result.get("memories") or []:
+            text = (row.get("text") or "").strip()
+            if text:
+                lines.append("Memory: %s" % text)
+        for row in result.get("retrieved") or []:
             text = (row.get("text") or "").strip()
             if text:
                 lines.append("Memory: %s" % text)

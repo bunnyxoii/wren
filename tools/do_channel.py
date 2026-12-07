@@ -222,6 +222,27 @@ DIRECT_ACTIONS = (
             "go through the stuff", "work for the day",
         ),
     },
+    {
+        # "think" (V40.7 Slice 3, item H): a task that needs
+        # working through step by step — the unified ReAct
+        # loop (tools/thinking.py), not the plan runner.
+        # The plan runner drafts a plan once and executes it
+        # step by step; the loop thinks after every tool
+        # result, so it fits tasks whose next step depends on
+        # what the last one found. Deterministic fast paths
+        # (exact commands, regex dates/files) run in the doors
+        # before the do-channel and never reach here.
+        "name": "think",
+        "description": "A task that needs working through step by step — look things up, check files and memory, then do it.",
+        "args": '"task": string',
+        "arg_fields": ("task",),
+        "switch": "automation",
+        "side_effect": True,
+        "keywords": (
+            "figure out", "think it through", "work out how to",
+            "think through",
+        ),
+    },
 )
 
 _ACTION_BY_NAME = {a["name"]: a for a in DIRECT_ACTIONS}
@@ -1341,6 +1362,63 @@ def _run_ground(args):
             "error": None}
 
 
+def _run_think(args, ctx):
+    """The "think" action (V40.7 Slice 3, item H): a task
+    that needs working through step by step runs through the
+    unified ReAct loop (tools/thinking.py) — Thought -> one
+    tool call -> Observation -> think again, step cap 8.
+    The loop's answer rides back as the observation, so the
+    talk brain reports it in its own words; a loop that
+    stopped to ask (a destructive action needing a yes, or
+    something missing) comes back as a successful observation
+    carrying the question — the question is what the owner
+    needs to hear, not a failure to re-plan. A loop that hit
+    the step cap comes back not-ok with its summary, and the
+    harness's re-plan may try something else once. Never
+    raises."""
+    task = (args.get("task") or "").strip()
+    if not task:
+        return {"ok": False, "observation": "",
+                "error": "There was nothing to think through."}
+    try:
+        from tools import thinking as _think
+    except Exception as e:
+        return {"ok": False, "observation": "",
+                "error": "The thinking loop could not load (%s)."
+                         % e.__class__.__name__}
+    generate_fn = (ctx or {}).get("generate_fn")
+    if generate_fn is None:
+        try:
+            from tools import brain as _brain
+
+            def generate_fn(prompt, _b=_brain):
+                return _b.generate("chat", prompt,
+                                   max_tokens=400)
+        except Exception:
+            generate_fn = None
+    if generate_fn is None:
+        return {"ok": False, "observation": "",
+                "error": "There was no brain to think with."}
+    result = _think.run_react(
+        task, generate_fn, ctx=ctx,
+        store=(ctx or {}).get("store"),
+        base=(ctx or {}).get("base"))
+    if not isinstance(result, dict):
+        return {"ok": False, "observation": "",
+                "error": "The thinking loop gave back nothing usable."}
+    if result.get("question"):
+        return {"ok": True,
+                "observation": _truncate(result["question"]),
+                "error": None}
+    if result.get("ok"):
+        return {"ok": True,
+                "observation": _truncate(result.get("answer") or ""),
+                "error": None}
+    return {"ok": False,
+            "observation": _truncate(result.get("answer") or ""),
+            "error": None}
+
+
 def _run_workbench(args, switches, base):
     from tools import workbench as wbmod
     script = (args.get("script") or "").strip()
@@ -1369,6 +1447,7 @@ _RUNNERS = {
     "ground": lambda args, ctx: _run_ground(args),
     "workbench": lambda args, ctx: _run_workbench(
         args, ctx.get("switches"), ctx.get("base")),
+    "think": lambda args, ctx: _run_think(args, ctx),
 }
 
 
@@ -1609,7 +1688,8 @@ def _replan_decision(asked, failed_action, error, observation,
         return None
 
 
-def _run_one_step(action, args, switches, base, asked, store=None):
+def _run_one_step(action, args, switches, base, asked, store=None,
+                  generate_fn=None):
     """One loop step: the lessons for this action shown back,
     the action run, the outcome checked against what was
     asked (verify-and-reflect), and the outcome observed into
@@ -1619,7 +1699,8 @@ def _run_one_step(action, args, switches, base, asked, store=None):
         lessons = _lessons_before(action, base)
     except Exception:
         lessons = ""
-    ctx = {"switches": switches, "store": store, "base": base}
+    ctx = {"switches": switches, "store": store, "base": base,
+           "generate_fn": generate_fn}
     try:
         outcome = _RUNNERS[action](args, ctx)
     except Exception as e:
@@ -1757,7 +1838,8 @@ def execute(action, args, switches, decision=None, decision_prompt=None,
         for _step_no in range(MAX_REACT_STEPS):
             outcome, observation, verification, lessons = \
                 _run_one_step(current_action, current_args,
-                              switches, base, asked, store=store)
+                              switches, base, asked, store=store,
+                              generate_fn=generate_fn)
             steps.append({"action": current_action,
                           "ok": bool(outcome.get("ok")),
                           "observation":

@@ -1043,8 +1043,17 @@ def test_unfinished_job_found_and_resumed(tmp_path):
     unfinished = eng.find_unfinished_jobs(jobs_dir=jobs)
     assert [j["id"] for j in unfinished] == [job["id"]]
     prompt = eng.resume_prompt(loaded)
-    assert "Halfway through 'build the shelf'" in prompt
-    assert "Carry on?" in prompt
+    # V40.7 Slice 2: a plain fact note for the brain to
+    # phrase — never a fixed template, never a question.
+    # (No step is done yet in this saved job: 0 of 3.)
+    assert "build the shelf" in prompt
+    assert "0 of 3" in prompt
+    assert "Carry on?" not in prompt
+    assert "?" not in prompt
+    facts = eng.resume_facts(loaded)
+    assert facts["kind"] == "resume"
+    assert facts["task"] == "build the shelf"
+    assert facts["done"] == 0 and facts["total"] == 3
     # Carry on: the done step is not re-run.
     loaded["steps"][0].update({"status": "done", "note": "done earlier",
                                "date": "2026-11-11"})

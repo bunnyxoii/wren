@@ -1263,6 +1263,27 @@ def store_row(store: dict, text: str, kind: str = "semantic",
             entry = _supersede(store, old, reason=supersede_reason, date=date,
                                new_row_id=None, raw_clause=clause, log=log)
             superseded.append((old, entry))
+    if polarity == "prefer":
+        # A new preference supersedes a live one it
+        # contradicts — the same choice stated again, or an
+        # item that was dispreferred now preferred (or the
+        # reverse). The old row is superseded, never
+        # rewritten and never removed. A preference about
+        # other items ("coffee over juice" after "coffee
+        # over tea") does NOT conflict and both stay live.
+        new_pref = (extras.get("preferred") or "").strip().lower()
+        new_disp = (extras.get("dispreferred") or "").strip().lower()
+        if new_pref:
+            for old in _find_live(store, polarity="prefer"):
+                old_pref, old_disp = _preference_pair(old)
+                if _preference_conflicts(
+                        (new_pref, new_disp or None),
+                        (old_pref, old_disp)):
+                    entry = _supersede(store, old,
+                                       reason=supersede_reason, date=date,
+                                       new_row_id=None, raw_clause=clause,
+                                       log=log)
+                    superseded.append((old, entry))
 
     row = _new_row(store, kind=kind, text=text, importance=importance,
                    confidence=confidence, source=source, topic=topic,
@@ -1272,6 +1293,213 @@ def store_row(store: dict, text: str, kind: str = "semantic",
         if entry is not None:
             entry["new_row_id"] = row["id"]
     return row
+
+
+# ---------------------------------------------------------------------------
+# Preferences (V40.7) — "I prefer X instead of Y" as a fact
+# ---------------------------------------------------------------------------
+# A preference is a live semantic row with polarity "prefer"
+# and the structured pair on the row itself ("preferred" /
+# "dispreferred"), so it is retrievable AS a preference —
+# which thing wins the choice — not just as a remembered
+# sentence. Corrections supersede, never delete: the old
+# row stays in the store with status "superseded".
+
+_PREFERENCE_TEXT_RE = re.compile(
+    r"^User prefers:\s*(.+?)(?:\s+over\s+(.+))?$", re.I)
+
+
+def _preference_pair(row: dict) -> tuple[str | None, str | None]:
+    """The (preferred, dispreferred) pair on a preference row:
+    the structured fields when present, else parsed back out
+    of the canonical "User prefers: X over Y" text. Either
+    side may be None."""
+    if not isinstance(row, dict):
+        return None, None
+    preferred = row.get("preferred") or None
+    dispreferred = row.get("dispreferred") or None
+    if preferred is not None or dispreferred is not None:
+        return (preferred.lower().strip() if preferred else None,
+                dispreferred.lower().strip() if dispreferred else None)
+    m = _PREFERENCE_TEXT_RE.match((row.get("text") or "").strip())
+    if not m:
+        return None, None
+    return (m.group(1).strip().lower() if m.group(1) else None,
+            m.group(2).strip().lower() if m.group(2) else None)
+
+
+def _preference_conflicts(new: tuple, old: tuple) -> bool:
+    """True when a new preference contradicts a live one: the
+    same choice stated again, or an item that was
+    dispreferred now preferred (or the reverse)."""
+    new_pref, new_disp = new
+    old_pref, old_disp = old
+    if new_pref and old_pref and new_pref == old_pref \
+            and (new_disp or None) == (old_disp or None):
+        return True
+    if new_pref and old_disp and new_pref == old_disp:
+        return True
+    if new_disp and old_pref and new_disp == old_pref:
+        return True
+    return False
+
+
+def get_preferences(store: dict) -> list[dict]:
+    """Every live preference, newest first — the owner's
+    standing choices, as structured facts."""
+    rows = [r for r in live_rows(store)
+            if r.get("polarity") == "prefer"]
+    rows.sort(key=lambda r: -(r.get("id") or 0))
+    return rows
+
+
+def preferences_for(store: dict, text: str) -> list[dict]:
+    """The live preferences that bear on ``text`` — a
+    preference whose preferred or dispreferred thing is
+    named in the text. Newest first. This is the lookup the
+    decider uses when Wren faces a choice: "coffee or tea?"
+    finds "User prefers: coffee over tea"."""
+    words = {_stem(w) for w in _tokens(text or "")}
+    if not words:
+        return []
+    out = []
+    for row in get_preferences(store):
+        pref, disp = _preference_pair(row)
+        row_words = set()
+        for value in (pref, disp):
+            if value:
+                row_words |= {_stem(w) for w in _tokens(value)}
+        if row_words & words:
+            out.append(row)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Sight memory (V40.7) — what Wren saw, narrated or not
+# ---------------------------------------------------------------------------
+# A sight is a live row of kind "sight": the description, the
+# source (screen or camera), and when it was seen. Every
+# sight is stored — a sight Wren does not speak about is
+# still remembered, so "what did you see on my screen
+# earlier?" can find it. Near-duplicate sights (the same
+# scene seen again) store once: content overlap over 70%
+# with a live sight from the same source is the same sight,
+# the same rule the narration filter uses for repeats.
+
+_SIGHT_SKIP_PREFIXES = ("i could not", "i cannot", "no camera")
+
+
+def store_sight(store: dict, text: str, source: str = "screen",
+                at: float | None = None, topic: str | None = None,
+                date: str | None = None) -> dict | None:
+    """Persist one sight to forever memory. Returns the new
+    row, the existing live row when this is a near-duplicate
+    of a sight already stored, or None when there is nothing
+    to store (empty text, or a capture failure, never a
+    sight). Never raises."""
+    try:
+        text = (text or "").strip()
+        if not text:
+            return None
+        if text.lower().startswith(_SIGHT_SKIP_PREFIXES):
+            return None
+        source = (source or "screen").strip().lower()
+        if source in ("look", "visual", "describe"):
+            source = "camera"
+        if source not in ("screen", "camera"):
+            source = "screen"
+        if date is None and at is not None:
+            try:
+                import datetime as _dt
+                date = _dt.datetime.fromtimestamp(
+                    float(at)).date().isoformat()
+            except Exception:
+                date = None
+        row_text = ("I saw on the %s: %s" % (source, text))
+        # Near-duplicate: the same scene from the same
+        # source, already stored live — store once.
+        try:
+            from tools import senses_stream as _stream
+            overlap = _stream.content_overlap
+        except Exception:
+            def overlap(a, b):
+                wa = {_stem(w) for w in _tokens(a)}
+                wb = {_stem(w) for w in _tokens(b)}
+                if not wa or not wb:
+                    return 0.0
+                return len(wa & wb) / len(wa | wb)
+        for old in live_rows(store):
+            if old.get("kind") != "sight":
+                continue
+            if (old.get("sight_source") or "") != source:
+                continue
+            if overlap(row_text, old.get("text") or "") > 0.7:
+                return old
+        return _new_row(
+            store, kind="sight", text=row_text, importance=40,
+            confidence=90, source="sight",
+            topic=topic or " ".join(text.lower().split()[:4]),
+            date=date, sight_source=source, sight_at=at)
+    except Exception:
+        return None
+
+
+def find_sights(store: dict, query: str | None = None) -> list[dict]:
+    """Stored sights, newest first — every sight Wren saw,
+    narrated or not. With a query, only sights sharing a
+    content word with it ("what did you see on my screen
+    earlier?" finds screen sights by "screen")."""
+    rows = [r for r in live_rows(store) if r.get("kind") == "sight"]
+    rows.sort(key=lambda r: -(r.get("id") or 0))
+    if not query:
+        return rows
+    words = {_stem(w) for w in _tokens(query)}
+    if not words:
+        return rows
+    out = []
+    for row in rows:
+        row_words = {_stem(w) for w in _tokens(
+            "%s %s" % (row.get("topic") or "", row.get("text") or ""))}
+        if row_words & words:
+            out.append(row)
+    return out
+
+
+def store_stream_sights(store: dict, lines) -> list[dict]:
+    """Persist the sight lines of one senses-stream drain
+    (V40.7 Slice 3): sights the thinker tick drains directly
+    from the stream — main.py _think_tick, the GUI think tick
+    — never reach a decider tick, so without this they were
+    never stored as sights at all. Only sight lines count:
+    source screen or camera (a look / visual trigger /
+    describe counts as camera); audio and other lines are
+    not sights and are skipped. Near-duplicates store once,
+    through store_sight, and are not listed twice. Returns
+    the rows newly stored. Never raises."""
+    try:
+        stored = []
+        for line in lines or []:
+            if not isinstance(line, dict):
+                continue
+            source = (line.get("source") or "").strip().lower()
+            if source not in ("screen", "camera", "look",
+                              "visual", "describe"):
+                continue
+            text = (line.get("text") or "").strip()
+            if not text:
+                continue
+            # A new row takes the next id; a near-duplicate
+            # returns the existing row, whose id is older.
+            next_id = store.get("next_id")
+            row = store_sight(
+                store, text, source=source,
+                at=line.get("at"))
+            if row is not None and next_id is not None \
+                    and (row.get("id") or 0) >= next_id:
+                stored.append(row)
+        return stored
+    except Exception:
+        return []
 
 
 # Open loops from talk (Phase 3 fix round, GAP 3): a plain
@@ -1447,6 +1675,17 @@ def note_recall(store: dict, row_id: int, profile: dict | None,
 # ---------------------------------------------------------------------------
 
 _LIKE_RE = re.compile(r"\bi (?:really )?(?:like|love|enjoy)\s+(.+)$", re.I)
+# A stated preference (V40.7): "I prefer coffee instead of
+# tea" / "I prefer coffee over tea" / "I prefer tea now" — a
+# DURABLE preference fact, not just a remembered sentence.
+# Group 1 is the preferred thing, group 2 the dispreferred
+# alternative ("instead of" / "rather than" / "over"); the
+# alternative is optional — "I prefer tea now" names no
+# alternative, and still counts.
+_PREFER_RE = re.compile(
+    r"\bi (?:really )?prefer\s+(.+?)"
+    r"(?:\s+(?:instead of|rather than|over)\s+(.+?))?"
+    r"\s*[.!?]?\s*$", re.I)
 _DISLIKE_RE = re.compile(
     r"\bi (?:really )?(?:hate|dislike|can'?t stand)\s+(.+)$", re.I)
 _WANT_RE = re.compile(r"\bi want\s+(?:a\s+|an\s+|to\s+)?(.+)$", re.I)
@@ -1685,6 +1924,38 @@ def classify_turn(text: str) -> dict | None:
                     "text": f"User's {relation} is {name}",
                     "topic": name, "relation": relation,
                     "importance": 90, "confidence": 95}
+    # A stated preference (V40.7): "I prefer coffee instead
+    # of tea" files as a structured preference fact — the
+    # preferred thing, the dispreferred alternative, and the
+    # topic — so it is retrievable AS a preference, not just
+    # as a raw remembered sentence. Checked before the like
+    # branch: "prefer" is not a like-verb, but the preference
+    # shape is the more specific one and must win. A trailing
+    # "now" ("actually I prefer tea now") is timing, not part
+    # of the thing preferred.
+    m = _PREFER_RE.search(stripped)
+    if m:
+        preferred = _clean_value(m.group(1))
+        preferred = re.sub(r"\s+now$", "", preferred, flags=re.I).strip()
+        dispreferred = m.group(2)
+        if dispreferred:
+            dispreferred = _clean_value(dispreferred)
+            dispreferred = re.sub(
+                r"\s+now$", "", dispreferred, flags=re.I).strip()
+        else:
+            dispreferred = None
+        if preferred and not _is_vague_value(preferred):
+            if dispreferred:
+                text = ("User prefers: %s over %s"
+                        % (preferred.lower(), dispreferred.lower()))
+            else:
+                text = "User prefers: %s" % preferred.lower()
+            return {"kind": "semantic", "text": text,
+                    "topic": preferred.lower(), "polarity": "prefer",
+                    "importance": 80, "confidence": 95,
+                    "preferred": preferred.lower(),
+                    "dispreferred": (dispreferred.lower()
+                                     if dispreferred else None)}
     m = _DISLIKE_RE.search(stripped)
     if m:
         value = _clean_value(m.group(1))
@@ -2878,7 +3149,8 @@ def learn_turn(store: dict, text: str, speaker: str = "owner",
                             **{k: v for k, v in one.items()
                                if k in ("identity_field", "relation",
                                         "polarity", "person",
-                                        "person_relation")})
+                                        "person_relation", "preferred",
+                                        "dispreferred")})
             stored_rows.append(row)
     else:
         if not blocked:
@@ -3188,6 +3460,28 @@ def split_rows(store: dict, merged_id: int, date: str | None = None,
          target=row["text"], reason="restored", date=date,
          old_text=row["text"], target_row_id=merged_id)
     return row
+
+
+def supersede_row(store: dict, row_id: int, reason: str = "changed",
+                  date: str | None = None, raw_clause: str = "",
+                  new_row_id: int | None = None,
+                  log: dict | None = None) -> dict | None:
+    """Mark a live row superseded — the Mem0 UPDATE/DELETE
+    step, and the Zep bi-temporal idea in one column: the old
+    row is invalidated (status "superseded", valid_to set),
+    never rewritten and never deleted, so "what did I used to
+    think?" stays answerable. Returns the row, or None when
+    there is no live row with that id. Never raises."""
+    try:
+        row = get_row(store, row_id)
+        if row is None or row["status"] != "live":
+            return None
+        _supersede(store, row, reason=reason, date=date,
+                   new_row_id=new_row_id, raw_clause=raw_clause,
+                   log=log)
+        return row
+    except Exception:
+        return None
 
 
 def hide_row(store: dict, row_id: int, reason: str = "forgotten",

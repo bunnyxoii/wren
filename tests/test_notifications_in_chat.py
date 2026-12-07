@@ -8,7 +8,8 @@ tree's real runs/ or self/):
 
 - a voice-note confirmation reply from chat_turn (the "remember
   this: ..." path used to log only the owner's turn);
-- a curiosity offered after a chat turn (used to be screen-only);
+- a curiosity offered after a chat turn (used to be screen-only;
+  V40.7: phrased by the brain, silent without one);
 - a launch reminder (reminder_lines -> chat row);
 - a task-list runner report (format_report -> chat row);
 - log_chat_row itself, including its False return on a failed
@@ -82,17 +83,7 @@ def test_chat_turn_voice_note_reply_is_logged(tmp_path):
     assert rows[1]["text"] == "Noted."
 
 
-def test_chat_turn_curiosity_offer_is_logged(tmp_path, monkeypatch):
-    """A curiosity offered after a turn gets its own helper row,
-    in the exact words the Chat tab shows. Before the fix it was
-    screen-only."""
-    # No brain in this test env: the route call itself probes for
-    # a model and can hang, so pin it to "no brain" (the existing
-    # chat-turn tests do the same) — the curiosity row does not
-    # depend on which brain answered.
-    monkeypatch.setattr(chatmod.brain, "route",
-                        lambda task, **kw: {"model": None})
-    paths = _chat_paths(tmp_path)
+def _write_curiosity(paths):
     Path(paths["curiosities"]).write_text(json.dumps({
         "curiosities": [{
             "id": 1, "topic": "woodworking",
@@ -101,17 +92,58 @@ def test_chat_turn_curiosity_offer_is_logged(tmp_path, monkeypatch):
             "created": "2026-11-08", "cooldown_until": None,
             "answer": None, "last_asked": None}]}),
         encoding="utf-8")
+
+
+def test_chat_turn_curiosity_offer_is_logged(tmp_path, monkeypatch):
+    """A curiosity offered after a turn gets its own helper row,
+    in the exact words the Chat tab shows. Before the fix it was
+    screen-only. V40.7 Slice 2: the words are the BRAIN's — the
+    curiosity row supplies the topic/fact, never the sentence —
+    so the row is the brain's phrasing, and the row is marked
+    asked only when the brain actually said something."""
+    # No brain in this test env: the route call itself probes for
+    # a model and can hang, so pin it to "no brain" (the existing
+    # chat-turn tests do the same). The main reply is the plain
+    # no-brain message; the curiosity phrasing is stubbed here.
+    monkeypatch.setattr(chatmod.brain, "route",
+                        lambda task, **kw: {"model": None})
+    brain_words = ("By the way — do you know what wood "
+                   "Robin Hale likes best?")
+    monkeypatch.setattr(
+        chatmod.brain, "generate",
+        lambda task, prompt, **kw: {"ok": True, "text": brain_words})
+    paths = _chat_paths(tmp_path)
+    _write_curiosity(paths)
     result = chatmod.chat_turn("hello there", paths)
     assert result["ok"] is True
     assert result["curiosity"] is not None
+    assert result["curiosity"]["spoken"] == brain_words
     rows = _log_rows(paths["chat_log"])
     assert rows[-1]["speaker"] == "helper"
-    assert rows[-1]["text"] == (
-        "Something I am curious about: "
-        "What wood does Robin Hale prefer?")
-    # No duplicate: the curiosity appears exactly once.
+    assert rows[-1]["text"] == brain_words
+    # No duplicate, and no fixed frame anywhere: the brain's
+    # words, not "Something I am curious about".
     assert sum(1 for r in rows
-               if "curious about" in r["text"]) == 1
+               if "curious about" in r["text"].lower()) == 0
+    assert sum(1 for r in rows if r["text"] == brain_words) == 1
+
+
+def test_chat_turn_curiosity_silent_without_a_brain(tmp_path,
+                                                    monkeypatch):
+    """With no brain, a curiosity is NOT offered and NOT marked
+    asked — the brain's silence is a decision, not a loss, and
+    the curiosity stays to be offered again when a brain is
+    loaded (V40.7 Slice 2)."""
+    monkeypatch.setattr(chatmod.brain, "route",
+                        lambda task, **kw: {"model": None})
+    paths = _chat_paths(tmp_path)
+    _write_curiosity(paths)
+    result = chatmod.chat_turn("hello there", paths)
+    assert result["ok"] is True
+    assert result["curiosity"] is None
+    rows = _log_rows(paths["chat_log"])
+    assert not any("Robin Hale" in r["text"] and
+                   "wood" in r["text"] for r in rows)
 
 
 # --- log_chat_row itself ------------------------------------------

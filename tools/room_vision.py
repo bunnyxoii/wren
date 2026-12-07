@@ -43,10 +43,12 @@ The privacy shape, asserted in the tests:
 - Faces are counted and positioned, and named ONLY in this
   session from a name the owner told Wren (Nov 28, V40.2 —
   Q1: session-only face-name matching, accepted by Bunny).
-  A trigger carries a kind, an anonymous Face label, and a
-  plain sentence — never a template, never a picture. The
-  sentence shows the told name when there is one, or
-  Person 1 / Person 2 when nobody has named the face yet.
+  A trigger carries a kind, an anonymous Face label, and
+  FACTS (event, label, display name) — never a sentence,
+  never a template, never a picture. The facts show the
+  told name when there is one, or Person 1 / Person 2 when
+  nobody has named the face yet, and the brain reacts in
+  its own words (V40.7).
   The face-to-name link lives in RAM only and dies with the
   session; the name and what the person said stay in
   conversation memory, the face does not.
@@ -382,9 +384,11 @@ class RoomVision:
     touches a camera itself, never writes a file, and names
     a face only from a name the owner told it in this
     session (Nov 28, V40.2 — Q1): triggers carry a kind,
-    an anonymous Face label, and a plain sentence that
-    shows the told name when there is one, or Person 1 /
-    Person 2 when nobody has named the face yet.
+    an anonymous Face label, and facts (event, label,
+    display name) that show the told name when there is
+    one, or Person 1 / Person 2 when nobody has named the
+    face yet. The brain reacts in its own words (V40.7) —
+    no trigger text is ever read out.
 
     Consent lives with the caller: frames are only fed
     when the camera is on and the session allows looking.
@@ -649,27 +653,27 @@ class RoomVision:
         one — someone came into the room. The very first
         frame is the baseline: a face already there when
         the session starts is not entering. An unnamed face
-        is asked about once — "Who is that?" — so the owner
-        can tell Wren who it is (Nov 28, V40.2 — Q1). One
-        face at a time: when several unnamed faces enter in
-        one frame, only the leftmost is asked about — the
-        room asks one question, the owner answers one name,
-        and the others wait (they are asked only if they
-        leave and come back — the choice-1 default, §11.10).
-        The announcement still names every entrance, so
-        nothing is hidden. A face that blinks off for a
-        frame or two is not an entrance when it comes back:
-        the tracker holds its label through the grace
-        window, so the room does not announce a person
-        "coming in" who never left. The question rides the trigger
-        text, so the room tick speaking that sight IS the
-        ask, and note_asked is called at that same moment
-        (see the §11.12 note in the design doc: threading
-        the label through the sight path to the exact spoken
-        moment would mean rebuilding the observation/decider
-        path for one call — the pending's one-turn + 120 s
-        expiry bounds the gap to a question that can only
-        ever ask, never bind)."""
+        is asked about once — the brain asks who it is, in
+        its own words (V40.7) — so the owner can tell Wren
+        who it is (Nov 28, V40.2 — Q1). One face at a time:
+        when several unnamed faces enter in one frame, only
+        the leftmost is asked about — the room asks one
+        question, the owner answers one name, and the others
+        wait (they are asked only if they leave and come back
+        — the choice-1 default, §11.10). The announcement
+        still names every entrance, so nothing is hidden. A
+        face that blinks off for a frame or two is not an
+        entrance when it comes back: the tracker holds its
+        label through the grace window, so the room does not
+        announce a person "coming in" who never left. The
+        "needs_name" fact rides the trigger, so the brain's
+        phrasing of the sight IS the ask, and note_asked is
+        called at that same moment (see the §11.12 note in
+        the design doc: threading the label through the sight
+        path to the exact spoken moment would mean rebuilding
+        the observation/decider path for one call — the
+        pending's one-turn + 120 s expiry bounds the gap to
+        a question that can only ever ask, never bind)."""
         current = set(labels or {})
         held = self._held_labels()
         if not self._baseline_done:
@@ -684,12 +688,18 @@ class RoomVision:
             if label in self._announced_labels:
                 continue
             self._announced_labels.add(label)
-            text = "%s just came into the room." \
-                % self._display(label)
-            if self.name_flow is not None \
-                    and self.name_flow.name_for(label) is None \
-                    and not asked:
-                text += " Who is that?"
+            display = self._display(label)
+            # An unnamed face is asked about once — the brain
+            # asks who it is, in its own words (V40.7: no
+            # canned "Who is that?" on the trigger). The
+            # note_asked bookkeeping still happens here, at
+            # fire time, so the ask is bounded to one turn +
+            # 120 s (see the §11.12 note in the design doc).
+            needs_name = bool(
+                self.name_flow is not None
+                and self.name_flow.name_for(label) is None
+                and not asked)
+            if needs_name:
                 try:
                     self.name_flow.note_asked(label)
                 except Exception:
@@ -698,7 +708,13 @@ class RoomVision:
             fired.append({
                 "kind": "entered",
                 "label": label,
-                "text": text,
+                # Facts, not a sentence: the trigger text is
+                # a plain fact note for the filter and the
+                # dedupe. The brain reacts in its own words.
+                "text": "entered: %s" % display,
+                "facts": {"event": "entered", "label": label,
+                          "display": display,
+                          "needs_name": needs_name},
                 "reason": "a new face appeared that was not "
                           "in the last frame",
                 "at": at,
@@ -740,11 +756,16 @@ class RoomVision:
             if label in self._look_latched:
                 continue
             self._look_latched.add(label)
+            display = self._display(label)
             fired.append({
                 "kind": "looking",
                 "label": label,
-                "text": "%s is looking at the camera."
-                        % self._display(label),
+                # Facts, not a sentence: a plain fact note
+                # for the filter and the dedupe. The brain
+                # reacts in its own words.
+                "text": "looking: %s" % display,
+                "facts": {"event": "looking", "label": label,
+                          "display": display},
                 "reason": ("a face stayed still, facing the "
                            "camera, for %d frames in a row"
                            % self.look_frames),
@@ -768,7 +789,10 @@ class RoomVision:
             return [{
                 "kind": "raised_hand",
                 "label": "",
-                "text": "Someone in the room raised a hand.",
+                # Facts, not a sentence: a plain fact note.
+                # The brain reacts in its own words.
+                "text": "raised hand: someone",
+                "facts": {"event": "raised_hand"},
                 "reason": ("the vision model said a hand is "
                            "raised" if _mentions(
                                vlm_text, _HAND_PHRASES)
@@ -794,8 +818,11 @@ class RoomVision:
             return [{
                 "kind": "looking",
                 "label": "",
-                "text": "Someone in the room is looking at "
-                        "the camera.",
+                # Facts, not a sentence: a plain fact note.
+                # The brain reacts in its own words.
+                "text": "looking: someone",
+                "facts": {"event": "looking", "label": "",
+                          "display": "someone"},
                 "reason": ("the vision model said someone is "
                            "looking at the camera"),
                 "at": at,

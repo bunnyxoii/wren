@@ -455,9 +455,16 @@ class TestThink(unittest.TestCase):
 
     def test_pick_curiosity_first(self):
         thought = thinkmod.pick(
-            curiosities=[{"question": "Why do owls hoot at night?",
+            curiosities=[{"spark": "why owls hoot at night",
                           "topic": "owls", "status": "open"}])
-        self.assertEqual(thought["text"], "Why do owls hoot at night?")
+        # V40.7 Slice 2: a context note for the brain, never
+        # a speakable sentence; the brain asks from topic +
+        # spark.
+        self.assertEqual(
+            thought["text"],
+            "Curious about owls — why owls hoot at night")
+        self.assertEqual(thought["spark"], "why owls hoot at night")
+        self.assertTrue(thought["needs_brain"])
         self.assertTrue(thought["is_question"])
 
     def test_pick_nothing_when_empty(self):
@@ -465,9 +472,11 @@ class TestThink(unittest.TestCase):
 
     def test_pick_skips_already_spoken_text(self):
         # Repetition is prevented by content, not the clock:
-        # the same words already spoken stay silent.
+        # the same words already spoken stay silent. The
+        # repeat check runs on the spark — the content the
+        # brain would phrase from — not the context note.
         thought = thinkmod.pick(
-            curiosities=[{"question": "Why do owls hoot?",
+            curiosities=[{"spark": "Why do owls hoot?",
                           "topic": "owls", "status": "open"}],
             spoken_texts=["Why do owls hoot?"], now=100100)
         self.assertIsNone(thought)
@@ -476,11 +485,13 @@ class TestThink(unittest.TestCase):
         # No topic cooldown (Bunny, Nov 13 ~21:53): the same
         # topic with genuinely new words is picked.
         thought = thinkmod.pick(
-            curiosities=[{"question": "What do owls eat at night?",
+            curiosities=[{"spark": "What do owls eat at night?",
                           "topic": "owls", "status": "open"}],
             spoken_texts=["Why do owls hoot?"], now=100100)
         self.assertIsNotNone(thought)
-        self.assertEqual(thought["text"], "What do owls eat at night?")
+        self.assertEqual(
+            thought["text"],
+            "Curious about owls — What do owls eat at night?")
 
     def test_thinker_tick_rearms(self):
         thinker = thinkmod.Thinker({"next_at": 0})

@@ -43,8 +43,12 @@ class CuriosityTestCase(unittest.TestCase):
             today=DAY1)
         self.assertEqual(len(cands), 1)
         self.assertIn("Alex Rivera", cands[0]["topic"])
-        self.assertTrue(cands[0]["question"].endswith("?"))
-        self.assertNotIn("need input", cands[0]["question"].lower())
+        # V40.7 Slice 2: the module supplies the topic and the
+        # spark, never a sentence — the brain asks in its own
+        # words. The spark is the open loop itself.
+        self.assertEqual(cands[0]["spark"],
+                         "Alex Rivera picks a name for the Helper")
+        self.assertNotIn("need input", cands[0]["spark"].lower())
 
     def test_notice_unknown_returns_candidate(self):
         cands = curiosity.notice(
@@ -62,7 +66,7 @@ class CuriosityTestCase(unittest.TestCase):
              "gap": "which variety grows best in shade"},
             today=DAY1)
         self.assertEqual(len(cands), 1)
-        self.assertIn("shade", cands[0]["question"])
+        self.assertIn("shade", cands[0]["spark"])
         self.assertNotIn("need input", json.dumps(cands).lower())
 
     def test_notice_small_talk_returns_nothing(self):
@@ -80,7 +84,7 @@ class CuriosityTestCase(unittest.TestCase):
         ]
         for ctx in contexts:
             for cand in curiosity.notice(ctx, today=DAY1):
-                self.assertNotIn("need input", cand["question"].lower())
+                self.assertNotIn("need input", cand["spark"].lower())
                 self.assertNotIn("need input", cand["topic"].lower())
                 self.assertNotIn("need input", cand["source"].lower())
 
@@ -109,6 +113,9 @@ class CuriosityTestCase(unittest.TestCase):
         self.assertIsNone(row["answer"])
         self.assertIsNone(row["answer_source"])
         self.assertEqual(row["topic"], "how Jordan Lee tunes a guitar")
+        self.assertEqual(row["spark"],
+                         "How does Jordan Lee tune a guitar?")
+        self.assertNotIn("question", row)
         rows = self._load()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0], row)

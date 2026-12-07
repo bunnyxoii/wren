@@ -52,13 +52,15 @@ def test_build_calls_donate_last_and_switches_has_no_donate():
     """_build() calls _build_donate after every other tab, and
     _build_switches no longer mentions donate at all. (V26:
     13 calls before the Images tab went away, 12 after —
-    pictures live in chat now.)"""
+    pictures live in chat now. V40.7: the Licenses tab joins
+    between Review and Donate, 13 calls.)"""
     build_src = inspect.getsource(WrenGui._build)
     calls = [line.strip() for line in build_src.splitlines()
              if line.strip().startswith("self._build_")]
     assert calls[-1] == "self._build_donate()", calls
-    assert calls[-2] == "self._build_review()", calls
-    assert len(calls) == 12, calls
+    assert calls[-2] == "self._build_licenses()", calls
+    assert calls[-3] == "self._build_review()", calls
+    assert len(calls) == 13, calls
     switches_src = inspect.getsource(WrenGui._build_switches)
     assert "donate" not in switches_src.lower()
     assert "Donate" not in switches_src

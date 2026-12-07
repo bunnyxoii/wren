@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "WREN V3 pc"
+VERSION = "Wren V40.7"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -1408,6 +1408,20 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
     block below calls the wrapper per part, so each part gets
     the same treatment."""
     try:
+        # What am I doing? (V40.7 Slice 3, item G): "what are
+        # you doing?" / "how much do you have left?" — the
+        # activity facts are stashed for the brain prompt and
+        # the turn falls through to the brain, which answers
+        # in its own words. Never a canned status line, and
+        # never answered here: the brain phrases it. First, so
+        # no door claims the question as a command. Same as
+        # the GUI half (gui/chat.py).
+        try:
+            from tools import activity as _actmod
+            if _actmod.stash_for_turn(text, base=BASE):
+                return None
+        except Exception:
+            pass
         # General cancel FIRST (Nov 14): "stop that", "never
         # mind", "don't do that" stops the running job — before
         # any other door, so a stop never also does the thing
@@ -3392,6 +3406,17 @@ def cmd_talk(a):
     if _do_obs:
         prompt = ("Something I just did for this turn:\n" + _do_obs
                   + "\n\n" + prompt)
+    # What am I doing? (V40.7 Slice 3, item G): the activity
+    # facts stashed when the question was detected ride in
+    # the talk prompt, so the brain answers in its own words
+    # from real state. Same as the GUI talk path (gui/chat.py).
+    try:
+        from tools import activity as _actmod
+        _act_prompt = _actmod.take_for_turn(a.text)
+    except Exception:
+        _act_prompt = None
+    if _act_prompt:
+        prompt = _act_prompt + "\n\n" + prompt
     _save_last_cited(used_ids)
     reply_text = ""
     # Multi-part record for the run log (fixer #6): set where
@@ -3405,9 +3430,11 @@ def cmd_talk(a):
     # that loaded and answered closes the brain-pick loop.
     _model_answered = False
     if r["model"]:
-        print(f"[Wren, routed to {r['model']} — generating with the "
+        # Status line, not Wren's words: which model is
+        # generating. Plain words, no brackets (V40.7).
+        print(f"Routed to {r['model']} — generating with the "
               f"local runner; if generation fails, that failure is "
-              f"reported, not replaced with a rule reply.]")
+              f"reported, not replaced with a rule reply.")
         try:
             # No max_tokens cap here: the tier's full output
             # reserve applies, and a long answer that still hits
@@ -3636,17 +3663,17 @@ def cmd_talk(a):
                 _try_save(lambda: fm.save_profile(profile),
                           "the learned importance profile")
             if g.get("continuations_used"):
-                print(f"[The reply was finished across "
+                print(f"The reply was finished across "
                       f"{g['continuations_used']} continuation "
                       f"pass(es) — the text above is the whole "
-                      f"answer.]")
+                      f"answer.")
                 reply_legs = {
                     "count": len(g.get("leg_sizes") or []),
                     "chars": list(g.get("leg_sizes") or []),
                 }
             if g.get("truncated") and not g.get("ran_out_of_room"):
-                print("[NOTE: reply hit the output reserve and may be "
-                      "incomplete.]")
+                print("The reply hit the output limit and may be "
+                      "incomplete.")
         elif g.get("stopped"):
             # Stopped, not failed: the partial reply is thrown
             # away, nothing is faked, and the owner just talks
@@ -3655,20 +3682,25 @@ def cmd_talk(a):
             print(_runner.STOPPED_TEXT)
             reply_text = _runner.STOPPED_TEXT
         else:
-            # The brain could not answer. Say so plainly, name the
-            # model and what was tried, offer a retry — and the
-            # turn is already safe in memory (stored before the
-            # brain was called), so nothing was lost.
-            print(f"The brain could not answer what you just said — "
-                  f"I tried to ask {r['model']} to reply, but it "
-                  f"failed ({g['error']}). Your words are already "
-                  f"saved in memory, nothing was lost. Say it again "
-                  f"if you want me to try again.")
-            print(f"[rule reply only] You said: {a.text!r}")
-            reply_text = f"You said: {a.text!r}"
+            # The brain could not answer. Say so in plain human
+            # wording (V40.7): no model name, no error code, no
+            # raw error text — and no parroting of the owner's
+            # words. The turn is already safe in memory (stored
+            # before the brain was called), so nothing was lost.
+            print("The brain could not answer that — something "
+                  "went wrong on my side. Your words are already "
+                  "saved in memory, nothing was lost. Say it again "
+                  "to try again.")
+            reply_text = ("The brain could not answer that — "
+                          "something went wrong on my side. Your "
+                          "words are already saved in memory, "
+                          "nothing was lost. Say it again to try "
+                          "again.")
     else:
-        print(f"[Wren, no brain loaded — rule reply] You said: {a.text!r}")
-        reply_text = f"You said: {a.text!r}"
+        # No brain loaded: the plain message, with no brackets
+        # and no parroting of the owner's words (V40.7).
+        print("no brain is loaded, you have to load an LLM")
+        reply_text = "no brain is loaded, you have to load an LLM"
     if reply_text:
         # Proactive learning (Bunny, 2026-11-09 ~21:37 CST; V37,
         # no canned replies): the offer to look something up or
@@ -3706,16 +3738,38 @@ def cmd_talk(a):
               f"carrying on without one.")
         cur = None
     if cur:
-        print(f"[Something I'm curious about: {cur['question']}]")
-        _log_chat("helper", "Something I am curious about: %s"
-                  % cur["question"])
-        # V34: a spoken wonder is never offered again — mark it
-        # asked so next_curiosity() skips it next turn. The row
-        # stays open, so the owner can still answer it later.
+        # The offered curiosity is Wren speaking to the owner,
+        # so the BRAIN asks it, in its own words (V40.7) — the
+        # row supplies the topic/fact, not the sentence. The
+        # brain's words are printed and logged, and the row is
+        # marked asked only when the brain actually said
+        # something — a silence leaves the curiosity to be
+        # offered again when a brain is loaded, the same rule
+        # as the GUI chat turn.
+        _spoken = ""
         try:
-            curiosity.mark_asked(cur.get("id"))
+            from gui import chat as _chatmod
+            _topic = (cur.get("topic") or "").strip()
+            _spark = (cur.get("spark") or cur.get("question")
+                      or "").strip()
+            _facts = _topic
+            if _spark and _spark.lower() not in _topic.lower():
+                _facts = "%s — %s" % (_topic, _spark)
+            _spoken = _chatmod.phrase_in_own_words("curiosity",
+                                                   _facts)
         except Exception:
-            pass
+            _spoken = ""
+        if _spoken:
+            print(_spoken)
+            _log_chat("helper", _spoken)
+            # V34: a spoken wonder is never offered again —
+            # mark it asked so next_curiosity() skips it next
+            # turn. The row stays open, so the owner can still
+            # answer it later.
+            try:
+                curiosity.mark_asked(cur.get("id"))
+            except Exception:
+                pass
     # Reminders (V6): one quiet block after the reply, never a
     # popup. reminder_lines() itself returns nothing when master
     # is off, or the reminders switch is off.
@@ -3737,6 +3791,18 @@ def cmd_talk(a):
         _soak_after_turn(a.text, learned.get("stored") is not None, day)
     except Exception:
         pass  # the soak hook already guards itself; never break a reply
+    # Mem0-style memory (V40.7 Slice 3, item H): after the
+    # reply, in a daemon thread — never in the reply path.
+    # The gate stops chit-chat before any extraction, and the
+    # extraction itself is rule-based (no model call, so the
+    # thread never contends with the talk brain). Same as the
+    # GUI talk path (gui/chat.py).
+    try:
+        if s.get("memory_write", True):
+            from tools import memory_extract as _mxmod
+            _mxmod.schedule_after_reply(a.text, base=BASE)
+    except Exception:
+        pass
     # Save the learned profile once, at the end of the command
     # (signal 2 bumps from learn_turn live here).
     if profile.get("words"):
@@ -4165,7 +4231,7 @@ def cmd_curiosity(a):
             print("No open curiosities.")
             return 0
         for r in rows:
-            print(f"{r['id']}: {r['question']} (topic: {r['topic']})")
+            print(f"{r['id']}: {curiosity.curiosity_text(r)} (topic: {r['topic']})")
         return 0
     b = blocked()
     if b:
@@ -4184,7 +4250,7 @@ def cmd_curiosity(a):
         if row is None:
             print(f"No curiosity with id {a.id}.")
             return 1
-        print(f"Answered: {row['question']}")
+        print(f"Answered: {curiosity.curiosity_text(row)}")
         if mem:
             print(f"Remembered as a fact "
                   f"(confidence {mem['confidence']}).")
@@ -7968,6 +8034,19 @@ def _think_tick(background=False, seeing_loop=None):
                 since=thinker.last_stream_at)
         except Exception:
             stream_lines = []
+        # Sight memory (V40.7 Slice 3): sights drained here
+        # never reach a decider tick, so they are persisted
+        # now — a sight Wren does not speak about is still
+        # remembered, and "what did you see on my screen
+        # earlier?" can find it. Audio and other non-sight
+        # lines are skipped by store_stream_sights; a failed
+        # persist never breaks the tick.
+        try:
+            _sight_store = fm.load_memories()
+            if fm.store_stream_sights(_sight_store, stream_lines):
+                fm.save_memories(_sight_store)
+        except Exception:
+            pass
         people_names = []
         try:
             book = fm.load_people()

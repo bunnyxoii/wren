@@ -32,7 +32,17 @@ TRAY_FILE = BASE / "self" / "thought_tray.json"
 def _blank_tray():
     return {"thought_id": None, "text": "", "topic": "",
             "is_question": False, "parked_at": None,
-            "source": "", "interest_id": None}
+            "source": "", "interest_id": None,
+            # V40.7: how the release must deliver this thought.
+            # "needs_brain" means the text is CONTEXT for the
+            # brain (a sight description, a curiosity topic),
+            # never words to read out — the brain phrases it,
+            # in its own words, or says nothing. "spark" is a
+            # curiosity's topic/fact; "facts" is a sight's or
+            # health finding's facts. Wren's own saved thoughts
+            # (notebook wonders) carry none of these and are
+            # read out exactly as saved.
+            "needs_brain": False, "spark": "", "facts": None}
 
 
 def _blank_data():
@@ -82,6 +92,11 @@ def get_tray(path=None):
         # ask me that?" can be answered from the tray itself.
         out["source"] = str(tray.get("source") or "")
         out["interest_id"] = tray.get("interest_id")
+        # V40.7: the delivery shape rides along too — see
+        # _blank_tray.
+        out["needs_brain"] = bool(tray.get("needs_brain"))
+        out["spark"] = tray.get("spark") or ""
+        out["facts"] = tray.get("facts")
         return out
     except Exception:
         return _blank_tray()
@@ -97,7 +112,9 @@ def park(thought, path=None):
     """Park a thought in the one-slot tray (newest wins).
     thought is a dict with text/topic/is_question (id optional,
     plus optional "source" and "interest_id" carrying the trace
-    for follow-ups and interests). The thought is also appended
+    for follow-ups and interests, and optional "needs_brain" /
+    "spark" / "facts" — V40.7: context for the brain, never
+    words to read out). The thought is also appended
     to the thoughts list, so the replaced one is kept, not lost.
     Returns the tray dict.
 
@@ -124,14 +141,20 @@ def park(thought, path=None):
               "is_question": bool(thought.get("is_question")),
               "parked_at": int(time.time() * 1000),
               "source": str(thought.get("source") or ""),
-              "interest_id": thought.get("interest_id")}
+              "interest_id": thought.get("interest_id"),
+              "needs_brain": bool(thought.get("needs_brain")),
+              "spark": thought.get("spark") or "",
+              "facts": thought.get("facts")}
     data["thoughts"].append(record)
     data["tray"] = {"thought_id": thought_id,
                     "text": record["text"], "topic": record["topic"],
                     "is_question": record["is_question"],
                     "parked_at": record["parked_at"],
                     "source": record["source"],
-                    "interest_id": record["interest_id"]}
+                    "interest_id": record["interest_id"],
+                    "needs_brain": record["needs_brain"],
+                    "spark": record["spark"],
+                    "facts": record["facts"]}
     _save(data, path)
     return dict(data["tray"])
 
@@ -162,7 +185,10 @@ def release(path=None):
            "is_question": bool(tray.get("is_question")),
            "parked_at": tray.get("parked_at"),
            "source": str(tray.get("source") or ""),
-           "interest_id": tray.get("interest_id")}
+           "interest_id": tray.get("interest_id"),
+           "needs_brain": bool(tray.get("needs_brain")),
+           "spark": tray.get("spark") or "",
+           "facts": tray.get("facts")}
     data["tray"] = _blank_tray()
     _save(data, path)
     return out

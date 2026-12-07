@@ -329,14 +329,38 @@ def find_unfinished_jobs(jobs_dir=None, project=None):
     return out
 
 
+def resume_facts(job):
+    """A half-finished job as FACTS for the brain: what it is,
+    how many steps are done, how many there are. The brain
+    phrases the carry-on ask in its own words (V40.7) — no
+    fixed template. Never raises."""
+    try:
+        job = job or {}
+        steps = job.get("steps") or []
+        done = sum(1 for s in steps if s.get("status") == "done")
+        return {
+            "kind": "resume",
+            "task": (job.get("task_text") or job.get("project") or ""),
+            "done": done,
+            "total": len(steps),
+            "project": job.get("project") or "",
+        }
+    except Exception:
+        return {"kind": "resume", "task": "", "done": 0, "total": 0,
+                "project": ""}
+
+
 def resume_prompt(job):
-    """The plain question Wren asks on reopen for a half-finished
-    job. Asks, then waits for yes — never resumes on its own."""
-    steps = job.get("steps") or []
-    done = sum(1 for s in steps if s.get("status") == "done")
-    return ("Halfway through %r — %d of %d steps done. "
-            "Carry on?" % (job.get("task_text") or job.get("project"),
-                           done, len(steps)))
+    """The half-finished job as a plain FACT note — what it is
+    and how far along it is — never a fixed question. The GUI
+    asks the brain whether to carry on, in its own words
+    (see resume_facts); the CLI prints these facts and asks
+    with its own input() prompt. Asks, then waits for yes —
+    never resumes on its own."""
+    facts = resume_facts(job)
+    task = facts.get("task") or "a job"
+    return ("Half-finished job: %s — %d of %d steps done."
+            % (task, facts.get("done", 0), facts.get("total", 0)))
 
 
 # --- The plan: draft, show, run --------------------------------
@@ -1530,34 +1554,42 @@ def default_verify_step(step, result, project_dir, started_at=None):
 # --- Running a job -----------------------------------------------
 
 def status_line(job, app_name="Wren PC"):
-    """The visible-while-running indicator: the app + the step,
-    in GUI and chat. One line, plain words."""
+    """The visible-while-running indicator, in plain words —
+    like a person describing what they are doing, not program
+    output (V40.7): no app-name prefix, no step counts as
+    labels, no tool names, no quoted task text. One line.
+    ``app_name`` is kept for older callers and ignored."""
     steps = job.get("steps") or []
     status = job.get("status")
+    task = (job.get("task_text") or "").strip()
     if status == "awaiting_approval":
-        return ("%s — plan waiting for you: %r — %d step(s). Say go, "
-                "or edit the steps first."
-                % (app_name, job.get("task_text") or "", len(steps)))
+        line = "That plan is waiting for you"
+        if task:
+            line += " — %s" % task
+        return line + " — %d step(s). Say go, or edit the steps first." % len(steps)
     if status in ("running", "approved", "paused", "stopped"):
         current = next((s for s in steps if s.get("status") == "open"), None)
         done = sum(1 for s in steps if s.get("status") == "done")
         if current is not None:
             idx = steps.index(current) + 1
-            return ("%s — step %d of %d: %s (tool: %s)"
-                    % (app_name, idx, len(steps),
-                       current.get("text") or "",
-                       current.get("tool") or "brain"))
-        return ("%s — %s: %d of %d steps done."
-                % (app_name, status, done, len(steps)))
+            return ("Working on step %d of %d — %s."
+                    % (idx, len(steps),
+                       current.get("text") or ""))
+        return ("%d of %d steps done, still going."
+                % (done, len(steps)))
     if status == "done":
-        return ("%s — finished %r: %d step(s) done."
-                % (app_name, job.get("task_text") or "", len(steps)))
+        line = "Finished"
+        if task:
+            line += " — %s" % task
+        return line + " — %d step(s) done." % len(steps)
     if status == "needs_you":
         needy = sum(1 for s in steps if s.get("status") == "needs_you")
-        return ("%s — %r stopped: %d step(s) need you."
-                % (app_name, job.get("task_text") or "", needy))
-    return ("%s — %r: %s."
-            % (app_name, job.get("task_text") or "", status or "unknown"))
+        line = "That one stopped"
+        if task:
+            line += " — %s" % task
+        return line + " — %d step(s) need you." % needy
+    line = task or "That job"
+    return "%s — %s." % (line, status or "waiting")
 
 
 def progress_lines(job):

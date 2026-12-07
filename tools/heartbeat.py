@@ -396,7 +396,9 @@ def filter_fresh(findings, state, today=None, last_owner_at=None):
 
 
 def short_line(finding):
-    """The next-day re-surface, in shorter words."""
+    """The next-day re-surface, in shorter words. DISPLAY text
+    (Review tab) — never spoken verbatim (V40.7: the brain
+    phrases what, if anything, to say about a finding)."""
     subject = _one_line((finding or {}).get("subject") or
                         (finding or {}).get("line") or "", 80)
     if subject:
@@ -404,10 +406,37 @@ def short_line(finding):
     return "That is still stuck — want me to try again?"
 
 
+def finding_facts(finding):
+    """One finding as plain FACTS for the brain: what is stuck
+    or waiting, and the open question it leaves — never a
+    sentence to read out. The brain phrases what (if
+    anything) to say about it, in its own words (V40.7). The
+    finding's ``line``/``fix`` stay as DISPLAY text (Review
+    tab); this is what speech is built from. Never raises."""
+    try:
+        finding = finding or {}
+        line = " ".join((finding.get("line") or "").split())
+        fix = " ".join((finding.get("fix") or "").split())
+        subject = " ".join((finding.get("subject") or "").split())
+        parts = []
+        if line:
+            parts.append(line)
+        if fix:
+            parts.append(fix)
+        if not parts and subject:
+            parts.append(subject)
+        return " ".join(parts)
+    except Exception:
+        return ""
+
+
 # ---------------------------------------------------------------------------
 # List checkers — each takes plain inputs and returns findings in
 # the health-watch shape: {key, line, fix, subject}. A throwing
-# checker contributes nothing; check() guards each one.
+# checker contributes nothing; check() guards each one. ``line``
+# and ``fix`` are DISPLAY text (Review tab) — never spoken
+# verbatim (V40.7): speech is built from finding_facts() and
+# phrased by the brain, in its own words.
 # ---------------------------------------------------------------------------
 
 def check_tasks(tasks, today=None):

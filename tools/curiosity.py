@@ -1,9 +1,11 @@
 """Curiosity drive for the Helper (Phase 8).
 
 Plain, direct, curious — and never a nuisance. The Helper notices
-things it is genuinely interested in, stores them as open questions,
-and offers at most one per conversation turn. It never interrupts,
-never repeats a brushed-off curiosity, and never says "need input".
+things it is genuinely interested in, stores them as open topics
+with their spark (the fact or unknown, as stated — never a framed
+question; the brain asks in its own words, V40.7), and offers at
+most one per conversation turn. It never interrupts, never repeats
+a brushed-off curiosity, and never says "need input".
 
 Rules, from the curiosity + learning brief (proven on Neuro Sentin)
 and the Helper's own standing rules:
@@ -107,6 +109,19 @@ def _save_json(path, data):
         raise
 
 
+def curiosity_text(row):
+    """Display text for a curiosity row: the framed question for
+    rows stored before V40.7, the spark for V40.7 rows, the topic
+    as a last resort. Readers must use this — a bare
+    row["question"] crashes on V40.7 rows, which carry "spark"
+    instead (the brain asks in its own words)."""
+    if not isinstance(row, dict):
+        return ""
+    return (str(row.get("question") or "").strip()
+            or str(row.get("spark") or "").strip()
+            or str(row.get("topic") or "").strip())
+
+
 def load_curiosities(path=None):
     """Return the list of curiosity rows (empty list if none stored)."""
     data = _load_json(path or CURIOSITIES_FILE, {"curiosities": []})
@@ -126,16 +141,15 @@ def _next_id(rows):
                default=0) + 1
 
 
-def _clean_question(question):
-    """Keep a question plain and direct; strip any forbidden phrasing."""
-    text = " ".join(str(question).strip().split())
-    if text:
-        text = text[0].upper() + text[1:]
+def _clean_spark(spark):
+    """Keep a spark plain and direct; strip any forbidden
+    phrasing. A spark is a topic/fact, never a sentence —
+    the brain asks about it in its own words (V40.7), so
+    nothing here is framed as a question."""
+    text = " ".join(str(spark or "").strip().split())
     for phrase in FORBIDDEN_PHRASES:
         text = text.replace(phrase, "your thoughts")
         text = text.replace(phrase.title(), "your thoughts")
-    if not text.endswith("?"):
-        text += "?"
     return text
 
 
@@ -170,7 +184,11 @@ def notice(context, today=None):
         {"fact": "Jordan Lee grows tomatoes",
          "gap": "which variety grows best in shade",
          "source": "stored fact"}
-    Returns a list of candidate dicts (topic, question, source).
+    Returns a list of candidate dicts (topic, spark, source).
+    A candidate carries the TOPIC and the SPARK (the fact or
+    unknown, as stated) — never a sentence. The brain asks
+    about it in its own words at delivery (V40.7); this
+    module supplies the topic/fact, not the question.
     Candidates are NOT stored here — call add_curiosity() to keep one.
     Returns [] when nothing genuine was noticed. Never uses the
     phrase "need input".
@@ -183,22 +201,15 @@ def notice(context, today=None):
         loop = str(context["open_loop"]).strip()
         candidates.append({
             "topic": loop,
-            "question": _clean_question(
-                "What happened with %s" % loop.rstrip(".?")),
+            "spark": _clean_spark(loop),
             "source": "open loop: %s" % loop,
         })
     if context.get("unknown"):
         unknown = str(context["unknown"]).strip()
         source = str(context.get("source", "recent turn")).strip()
-        bare = unknown.rstrip(".?")
-        if bare.lower().startswith(("how ", "what ", "why ", "when ",
-                                    "where ", "who ", "which ")):
-            question = bare
-        else:
-            question = "How does %s work" % bare
         candidates.append({
             "topic": unknown,
-            "question": _clean_question(question),
+            "spark": _clean_spark(unknown.rstrip(".?")),
             "source": source,
         })
     if context.get("gap"):
@@ -208,7 +219,7 @@ def notice(context, today=None):
         source = str(context.get("source", "stored fact")).strip()
         candidates.append({
             "topic": topic,
-            "question": _clean_question("What is %s" % gap.rstrip(".?")),
+            "spark": _clean_spark(gap.rstrip(".?")),
             "source": source,
         })
     # One curiosity per spark, and never more than a couple per turn —
@@ -216,9 +227,13 @@ def notice(context, today=None):
     return candidates[:2]
 
 
-def add_curiosity(topic, question, source, today=None, path=None):
+def add_curiosity(topic, spark, source, today=None, path=None):
     """Store a curiosity as open, unless the topic was brushed
-    off before.
+    off before. ``spark`` is the topic/fact as stated — never
+    a framed question (V40.7: the brain asks in its own words;
+    the row supplies the topic/fact, not the sentence). Rows
+    stored before V40.7 carry "question" instead of "spark";
+    readers fall back to it (see tools/think.py pick()).
 
     If an open curiosity on the same topic already exists, the
     existing row is returned unchanged and nothing new is
@@ -240,7 +255,7 @@ def add_curiosity(topic, question, source, today=None, path=None):
     row = {
         "id": _next_id(rows),
         "topic": str(topic).strip(),
-        "question": _clean_question(question),
+        "spark": _clean_spark(spark),
         "source": str(source).strip(),
         "status": "open",
         "created": day,
@@ -610,7 +625,7 @@ def chain_from_answer(answer, parent_topic, parent_id=None,
                 continue
             if words[0].lower() not in _QUESTION_WORDS:
                 continue
-            question = _clean_question(clause)
+            spark = _clean_spark(clause)
             topic = " ".join(words)
             # Already open on this topic (or chaining to the
             # parent itself)? Nothing new to chain — the
@@ -624,8 +639,8 @@ def chain_from_answer(answer, parent_topic, parent_id=None,
                 if _norm_topic(existing.get("topic", "")) == norm:
                     return None
             source = ("you told me %s, which made me wonder %s"
-                      % (str(parent_topic).strip(), question))
-            row = add_curiosity(topic, question, source,
+                      % (str(parent_topic).strip(), spark))
+            row = add_curiosity(topic, spark, source,
                                 today=today, path=path)
             if row is None:
                 return None

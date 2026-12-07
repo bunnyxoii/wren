@@ -69,6 +69,20 @@ OTHER_ROW = {
 }
 
 
+def _stub_generate(task, prompt, **kw):
+    """The stub brain: a short reply normally; for a curiosity
+    phrasing prompt, words built from the facts it was given —
+    the way a real brain phrases from topic + spark (V40.7
+    Slice 2). The facts ride the prompt's first line, so the
+    stub echoes them."""
+    marker = "Something you are curious about: "
+    prompt = prompt or ""
+    if marker in prompt:
+        facts = prompt.split(marker, 1)[1].split("\n", 1)[0].strip()
+        return {"ok": True, "text": "By the way — %s" % facts}
+    return {"ok": True, "text": "A short test reply."}
+
+
 class CliCuriosityTestCase(unittest.TestCase):
     """cmd_talk marks wonders asked and retires resolved loops."""
 
@@ -135,8 +149,7 @@ class CliCuriosityTestCase(unittest.TestCase):
             mock.patch.object(brain, "generate", side_effect=generate)
             if generate is not None else
             mock.patch.object(brain, "generate",
-                              return_value={"ok": True,
-                                            "text": "A short test reply."}),
+                              side_effect=_stub_generate),
             mock.patch.object(projectmod, "NOTE_PATH",
                               self.root / "self" / "current_project.md"),
         ]
@@ -153,13 +166,17 @@ class CliCuriosityTestCase(unittest.TestCase):
         # Turn 1: a real model answer retires the brain-pick loop
         # BEFORE the next wonder is offered, so the offered wonder
         # is the other one — and it is marked asked on the spot.
+        # V40.7 Slice 2: the offer is the BRAIN's words, phrased
+        # from the topic + spark — never the fixed
+        # "Something I'm curious about" frame.
         patches = self._patches()
         for p in patches:
             p.start()
         self.addCleanup(lambda: [p.stop() for p in patches])
         rc, out = self._talk("Hello there")
         self.assertEqual(rc, 0, out)
-        self.assertIn("Something I'm curious about", out)
+        self.assertNotIn("Something I'm curious about", out)
+        self.assertIn("By the way — Whether to plant tomatoes", out)
         self.assertIn("plant tomatoes", out)
         self.assertNotIn("picks a brain", out)
         rows = self._rows()
@@ -172,13 +189,16 @@ class CliCuriosityTestCase(unittest.TestCase):
         # and the asked one is skipped, so no wonder repeats.
         rc, out = self._talk("Hello again")
         self.assertEqual(rc, 0, out)
-        self.assertNotIn("Something I'm curious about", out)
+        self.assertNotIn("By the way", out)
         self.assertNotIn("picks a brain", out)
 
-    def test_failed_brain_does_not_retire_but_still_marks_asked(self):
+    def test_failed_brain_does_not_retire_and_leaves_wonder_unasked(self):
         # A brain that could not answer is not proof the loop is
-        # closed: the brain-pick wonder stays open. It is still
-        # offered and marked asked, so it is never re-offered.
+        # closed: the brain-pick wonder stays open. V40.7 Slice 2:
+        # the offer is the brain's words, so a brain that cannot
+        # answer offers NOTHING — the wonder is not marked asked,
+        # and it waits to be offered again when a brain is loaded
+        # (the same rule as the GUI chat turn).
         patches = self._patches(
             generate=RuntimeError("server died"))
         for p in patches:
@@ -186,27 +206,34 @@ class CliCuriosityTestCase(unittest.TestCase):
         self.addCleanup(lambda: [p.stop() for p in patches])
         rc, out = self._talk("Hello there")
         self.assertEqual(rc, 0, out)
-        self.assertIn("Something I'm curious about", out)
-        self.assertIn("picks a brain", out)
+        self.assertNotIn("Something I'm curious about", out)
+        self.assertNotIn("picks a brain", out)
+        self.assertIn("The brain could not answer", out)
         rows = self._rows()
         self.assertEqual(rows[1]["status"], "open")
-        self.assertTrue(rows[1].get("asked"))
+        self.assertFalse(rows[1].get("asked"))
         self.assertIn("picks a brain", " ".join(self._loops()))
 
     def test_no_brain_no_retirement(self):
         # A rule reply with no brain loaded is not proof either:
-        # the loop stays open, the wonder is offered once and
-        # marked asked.
-        patches = self._patches(route={"model": None})
+        # the loop stays open. V40.7 Slice 2: with no brain
+        # there are no words to offer — the wonder is not
+        # marked asked, and it waits for a brain (the same
+        # rule as the GUI chat turn). The plain no-brain
+        # message is the reply instead.
+        patches = self._patches(route={"model": None},
+                                generate=RuntimeError("no brain loaded"))
         for p in patches:
             p.start()
         self.addCleanup(lambda: [p.stop() for p in patches])
         rc, out = self._talk("Hello there")
         self.assertEqual(rc, 0, out)
-        self.assertIn("Something I'm curious about", out)
+        self.assertIn("no brain is loaded, you have to load an LLM", out)
+        self.assertNotIn("Something I'm curious about", out)
         rows = self._rows()
         self.assertEqual(rows[1]["status"], "open")
-        self.assertTrue(rows[1].get("asked"))
+        self.assertFalse(rows[1].get("asked"))
+        self.assertIn("picks a brain", " ".join(self._loops()))
 
 
 if __name__ == "__main__":

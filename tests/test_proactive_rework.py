@@ -311,10 +311,10 @@ def test_small_score_rises_never_cheer():
 
 
 def test_picker_order_chained_then_research_then_followup():
-    chained = {"question": "How do you tune a guitar?",
+    chained = {"spark": "how to tune a guitar",
                "topic": "guitar tuning", "status": "open",
                "chained_from": 1}
-    plain = {"question": "Why do owls hoot?",
+    plain = {"spark": "why owls hoot",
              "topic": "owls", "status": "open"}
     followup = {"question": "How did the fence quote go?",
                 "topic": "the fence quote", "status": "open",
@@ -328,7 +328,12 @@ def test_picker_order_chained_then_research_then_followup():
         curiosities=[plain, chained], followups=[followup],
         memory_rows=[memory],
         research_fn=lambda: research)
-    assert thought["text"] == "How do you tune a guitar?"
+    # V40.7 Slice 2: a context note for the brain, never a
+    # speakable sentence; the brain asks from topic + spark.
+    assert thought["text"] == ("Curious about guitar tuning — "
+                               "how to tune a guitar")
+    assert thought["spark"] == "how to tune a guitar"
+    assert thought["needs_brain"] is True
     # Research beats follow-ups and memories (no plain
     # curiosity waiting — a plain curiosity still beats
     # research, as step 2 of the picker order).
@@ -342,10 +347,14 @@ def test_picker_order_chained_then_research_then_followup():
         curiosities=[], followups=[followup], memory_rows=[memory],
         research_fn=lambda: None)
     assert thought["source"] == "follow_up"
-    # Memory beats letters.
+    # Memory beats letters — but only when the memory is
+    # relevant to the current context (V40.7 Slice 2: an
+    # episodic row with no overlap never surfaces, so the
+    # thread here is about the blueberry bread).
     thought = thinkmod.pick(
         curiosities=[], followups=[], memory_rows=[memory],
-        letters_waiting=["someone"], research_fn=lambda: None)
+        letters_waiting=["someone"], research_fn=lambda: None,
+        context={"thread": "blueberry bread"})
     assert thought["source"] == "memory"
     # Letters last.
     thought = thinkmod.pick(
@@ -367,12 +376,19 @@ def test_curiosity_chaining_from_an_owner_answer(tmp_path):
     chained = [r for r in curiosity.load_curiosities(cpath)
                if r.get("chained_from") == row["id"]]
     assert len(chained) == 1
-    assert "tune" in chained[0]["question"].lower()
+    assert "tune" in chained[0]["spark"].lower()
     assert "you told me" in chained[0]["source"]
     # The chained one is picked first.
     thought = thinkmod.pick(
         curiosities=curiosity.load_curiosities(cpath))
-    assert thought["text"] == chained[0]["question"]
+    # V40.7 Slice 2: the picked thought is a context note
+    # for the brain ("Curious about <topic> — <spark>"),
+    # never a speakable sentence; the brain asks from
+    # topic + spark.
+    assert thought is not None
+    assert thought["text"].startswith("Curious about ")
+    assert "tune" in thought["spark"]
+    assert thought["needs_brain"] is True
 
 
 # --- Real pause, talk-more roller -----------------------------------

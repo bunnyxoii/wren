@@ -624,7 +624,7 @@ def review_day(day=None, chat_path=None, reviews_dir=None,
         try:
             for cand in curiosity.notice({"open_loop": loop}, today=day):
                 added = curiosity.add_curiosity(
-                    cand["topic"], cand["question"], cand["source"],
+                    cand["topic"], cand["spark"], cand["source"],
                     today=day, path=curiosities_path)
                 if added is not None and added.get("id") not in existing_ids:
                     existing_ids.add(added.get("id"))

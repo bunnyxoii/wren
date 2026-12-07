@@ -44,6 +44,41 @@ def _today():
     return datetime.date.today().isoformat()
 
 
+# The plain no-brain message (V40.7): shown IN THE CHAT, with no
+# brackets and no parroting of the owner's words. The message
+# itself stays — only the shape changes.
+NO_BRAIN_MESSAGE = "no brain is loaded, you have to load an LLM"
+
+
+def phrase_in_own_words(kind, facts, generate_fn=None):
+    """Ask the brain to phrase ``facts`` in its own words (V40.7:
+    only the brain produces spoken words). Returns the brain's
+    words stripped, or \"\" when the brain says nothing or fails.
+    ``generate_fn`` is a test hook taking a prompt string and
+    returning a runner-style {"ok", "text"} dict (or a plain
+    string); with no hook the real local brain generates on the
+    chat route. Never raises, never returns a canned line."""
+    try:
+        if generate_fn is None:
+            def generate_fn(p, _b=brain):
+                try:
+                    return _b.generate("chat", p, max_tokens=180)
+                except Exception:
+                    return {"ok": False, "text": ""}
+        from tools import say_it as _say
+        return _say.phrase_with_brain(generate_fn, kind, facts)
+    except Exception:
+        return ""
+
+
+def brain_fallback_reply(generate_fn=None):
+    """One brain attempt at a fallback reply, for a turn whose
+    brain gave back nothing. The brain phrases it in its own
+    words, or says nothing — no fixed fallback string (V40.7).
+    Returns the brain's words stripped, or \"\". Never raises."""
+    return phrase_in_own_words("fallback", "", generate_fn=generate_fn)
+
+
 def _log_chat(speaker, text, chat_log_path=None, project=None,
               legs=None):
     """Append one turn to runs/chat.jsonl. A failed append is
@@ -140,6 +175,20 @@ def _handle_command_turn_inner(text, store, people, day, paths=None,
     treatment."""
     paths = paths or {}
     try:
+        # What am I doing? (V40.7 Slice 3, item G): "what are
+        # you doing?" / "how much do you have left?" — the
+        # activity facts are stashed for the brain prompt and
+        # the turn falls through to the brain, which answers
+        # in its own words. Never a canned status line, and
+        # never answered here: the brain phrases it. First, so
+        # no door claims the question as a command.
+        try:
+            from tools import activity as _actmod
+            if _actmod.stash_for_turn(
+                    text, base=_tree_base(paths)):
+                return None
+        except Exception:
+            pass
         # General cancel FIRST (Nov 14): "stop that", "never
         # mind", "don't do that" stops the running job — before
         # any other door, so a stop never also does the thing
@@ -840,7 +889,7 @@ def _tree_base(paths):
 
 
 def chat_turn(text, paths=None, owner_rec=None, attachments=None,
-              name_flow=None):
+              name_flow=None, reply_to_name=None):
     """Run one owner turn and return a result dict:
 
     {"ok": True, "reply": str, "rule_only": bool,
@@ -851,6 +900,11 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
     ``rule_only`` is True when no brain was loaded and the reply
     is the plain rule echo — the GUI shows that plainly instead
     of dressing it up as a model reply.
+
+    ``reply_to_name`` is the name of the person being answered
+    (a live-room reply): the brain addresses them by name
+    naturally inside the reply, as part of a sentence — never
+    as a "To Name:" label (V40.7).
 
     ``owner_rec`` is an optional OwnerRecognition (Stage 5 S7):
     when given, the talker check runs through it, so a typed
@@ -1402,6 +1456,20 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
     if _do_obs:
         prompt = ("Something I just did for this turn:\n" + _do_obs
                   + "\n\n" + prompt)
+    # What am I doing? (V40.7 Slice 3, item G): the activity
+    # facts stashed when the question was detected ride in
+    # the talk prompt, so the brain answers in its own words
+    # from real state — a running job with steps done/left,
+    # or "idle" when nothing is running. The stash is keyed
+    # by the turn text, so a stash from a turn that never
+    # reaches here is dropped, never leaked into a later turn.
+    try:
+        from tools import activity as _actmod
+        _act_prompt = _actmod.take_for_turn(text)
+    except Exception:
+        _act_prompt = None
+    if _act_prompt:
+        prompt = _act_prompt + "\n\n" + prompt
     # Guard firing log (Nov 29): runs/guard-firings.jsonl under
     # this turn's tree (the temp base in tests, the live tree in
     # production) — one JSON line per firing, so a live run can
@@ -1414,6 +1482,20 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
         _guard_log = None
     if r.get("model"):
         try:
+            # Replying to someone by name (V40.7): the room
+            # answer names its author, and the name belongs
+            # INSIDE the reply as part of a sentence ("Bunny,
+            # I like that") — never as a "To Bunny:" label.
+            # The instruction rides the prompt here, last, so
+            # no prompt block rebuilds over it.
+            _reply_name = (reply_to_name or "").strip()
+            if _reply_name:
+                prompt = (
+                    "You are answering %s, who just spoke to you. "
+                    "Address them by name naturally inside your "
+                    "reply, as part of a sentence — never as a "
+                    "'To %s:' label or header.\n\n%s"
+                    % (_reply_name, _reply_name, prompt))
             # No max_tokens cap here: the tier's full output
             # reserve applies, and a long answer that still hits
             # it is finished by the runner's continuation loop
@@ -1590,8 +1672,8 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                     "chars": list(g.get("leg_sizes") or []),
                 }
             if g.get("truncated") and not g.get("ran_out_of_room"):
-                reply_text += ("\n[Note: the reply hit the output "
-                               "limit and may be incomplete.]")
+                reply_text += ("\nThe reply hit the output limit and "
+                               "may be incomplete.")
         elif g.get("stopped"):
             # Stopped, not failed: the partial reply is thrown
             # away, nothing is faked, and the owner just talks
@@ -1600,15 +1682,29 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
             reply_text = _runner.STOPPED_TEXT
             stopped = True
         else:
-            reply_text = ("The brain could not answer that — I tried "
-                          "to ask %s, but it failed (%s). Your words "
-                          "are already saved in memory, nothing was "
-                          "lost. Say it again to try again."
-                          % (r["model"], g.get("error")))
+            # Plain human wording (V40.7): no model name, no
+            # error code, no raw error text.
+            reply_text = ("The brain could not answer that — "
+                          "something went wrong on my side. Your "
+                          "words are already saved in memory, "
+                          "nothing was lost. Say it again to try "
+                          "again.")
             rule_only = True
     else:
-        reply_text = "You said: %r" % text
+        # No brain loaded: the plain message, in the chat, with
+        # no brackets and no parroting of the owner's words
+        # (V40.7).
+        reply_text = NO_BRAIN_MESSAGE
         rule_only = True
+    if not (reply_text or "").strip():
+        # The brain gave back nothing: one attempt at a fallback
+        # phrased by the brain itself, in its own words — or
+        # silence, when the brain has nothing to say (V40.7).
+        # No fixed fallback string anywhere on this path.
+        try:
+            reply_text = brain_fallback_reply()
+        except Exception:
+            reply_text = ""
     if reply_text:
         # Proactive learning (2026-11-09, all builds; V37, no
         # canned replies): the offer to look something up or be
@@ -1662,20 +1758,54 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
     except Exception:
         cur = None
     if cur:
-        # The offered curiosity is Wren speaking to the owner, so
-        # it gets a chat row in the same words the Chat tab shows
-        # (gui/app.py _send_chat appends this exact text).
-        _log_chat("helper", "Something I am curious about: %s"
-                  % cur.get("question"), paths.get("chat_log"))
-        # V33: a spoken wonder is never offered again — mark it
-        # asked so next_curiosity() skips it next turn. The row
-        # stays open, so the owner can still answer it later.
+        # The offered curiosity is Wren speaking to the owner,
+        # so the BRAIN asks it, in its own words (V40.7) — the
+        # row supplies the topic/fact, not the sentence. The
+        # brain's words are the chat row (gui/app.py _send_chat
+        # appends cur["spoken"]), and the row is marked asked
+        # only when the brain actually said something — a
+        # silence leaves the curiosity to be offered again.
+        _spoken = ""
         try:
-            curiosity.mark_asked(cur.get("id"),
-                                 path=paths.get("curiosities"))
+            _topic = (cur.get("topic") or "").strip()
+            _spark = (cur.get("spark") or cur.get("question")
+                      or "").strip()
+            _facts = _topic
+            if _spark and _spark.lower() not in _topic.lower():
+                _facts = "%s — %s" % (_topic, _spark)
+            _spoken = phrase_in_own_words("curiosity", _facts)
         except Exception:
-            pass
+            _spoken = ""
+        if _spoken:
+            _log_chat("helper", _spoken, paths.get("chat_log"))
+            # V33: a spoken wonder is never offered again — mark
+            # it asked so next_curiosity() skips it next turn.
+            # The row stays open, so the owner can still answer
+            # it later.
+            try:
+                curiosity.mark_asked(cur.get("id"),
+                                     path=paths.get("curiosities"))
+            except Exception:
+                pass
+            cur = dict(cur)
+            cur["spoken"] = _spoken
+        else:
+            cur = None
     _soak_after_turn(text, learned.get("stored") is not None, day, paths)
+    # Mem0-style memory (V40.7 Slice 3, item H): after the
+    # reply, in a daemon thread — never in the reply path.
+    # The gate stops chit-chat before any extraction, and the
+    # extraction itself is rule-based (no model call, so the
+    # thread never contends with the talk brain). Owner turns
+    # only, memory_write on only.
+    try:
+        if _speaker == "owner" and _sw.get("memory_write", True):
+            from tools import memory_extract as _mxmod
+            _mxmod.schedule_after_reply(
+                text, store_path=paths.get("store"),
+                base=_tree_base(paths))
+    except Exception:
+        pass
     if profile.get("words"):
         try:
             fm.save_profile(profile, paths.get("profile"))

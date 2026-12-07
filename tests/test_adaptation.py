@@ -407,12 +407,15 @@ def test_s2_program_closed_paper_picks_up_from_the_saved_file(tmp_path):
     assert loaded["status"] == "paused"
     unfinished = eng.find_unfinished_jobs(jobs_dir=jobs)
     assert [j["id"] for j in unfinished] == [job["id"]]
-    # SAY SO plainly: the resume prompt names the paper, says
-    # it was halfway, and asks to carry on.
+    # SAY SO plainly: the resume prompt names the paper and
+    # says how far it got — a fact note for the brain to
+    # phrase, never a fixed template or a question (V40.7
+    # Slice 2).
     prompt = eng.resume_prompt(loaded)
     assert "paper" in prompt.lower()
-    assert "Halfway" in prompt
-    assert "Carry on?" in prompt
+    assert "Half-finished" in prompt
+    assert "Carry on?" not in prompt
+    assert "?" not in prompt
 
     # TRY ANOTHER WAY: pick the work back up from the saved file.
     loaded["status"] = "approved"

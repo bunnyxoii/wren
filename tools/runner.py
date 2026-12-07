@@ -272,7 +272,7 @@ def _lock_for(slot_key):
             lock = threading.Lock()
             _SERVER_LOCKS[key] = lock
         return lock
-STOPPED_TEXT = "\u23f9 Stopped."
+STOPPED_TEXT = "Stopped."
 
 
 def request_stop():
@@ -355,10 +355,11 @@ CONTINUE_INSTRUCTION = (
 # after the continuation cap. It does NOT promise a "continue"
 # will resume — the next turn starts fresh — it asks for the
 # rest in a smaller piece, which is a promise that can be kept.
+# Plain words, no brackets: it is shown as Wren speaking.
 RAN_OUT_NOTE = (
-    "\n[I ran out of room to finish this answer — ask for the "
+    "\nI ran out of room to finish this answer — ask for the "
     "rest in a smaller piece, for example one part at a time, "
-    "and I will answer that.]")
+    "and I will answer that.")
 
 
 
