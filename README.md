@@ -38,7 +38,7 @@ Most AI companions are a chat window on top of a cloud model. Wren is built the 
 ## What Wren can do
 
 - **Talk and listen — voice in and out.** Real voice conversation, with live listening. Best with headphones.
-- **See what is on your screen, and through a camera.** Real-time vision (screen and camera) alongside picture-at-a-time, with a switch to choose.
+- **See what is on your screen, and through a camera — including you.** Real-time vision (screen and camera) alongside picture-at-a-time, with a switch to choose. Wren can see you through the camera and interact with you while you do things, like a person in the room.
 - **Remember you.** Forever memory — Wren remembers facts, opinions, people you tell it about, and your conversations. Corrections supersede old facts instead of deleting them, so it learns from being corrected.
 - **Think on its own.** Wren has a heartbeat: every few minutes it looks at its lists and its memories and thinks about them — what it needs to do, whether it is actually doing it — and it can bring a thought up to you when it wants to.
 - **Do tasks in the background while talking to you.** Give Wren a job (write a paper, work through a list) and keep talking to it — it does the work and answers you at the same time, and finishes the job.
@@ -74,7 +74,7 @@ Wren is designed to run in real time on a very powerful PC — a strong CPU, ple
 
 **The easy way — the installer:**
 
-1. Download the latest release (`wren-v40.9-pc-linux.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
+1. Download the latest release (`wren-v40.10-pc-linux.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
 2. Unzip it and run the installer. It offers to fetch the starter brain and the small memory models for you.
 3. Start Wren, pick your brain in the Models tab, and talk to it.
 
@@ -185,7 +185,7 @@ That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.9 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.10 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 
