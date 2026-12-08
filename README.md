@@ -8,6 +8,8 @@ If you came here looking for an **AI pet**, a **local AI companion**, a **robot 
 
 > **Wren is free while it is still in testing and development.** Anybody who wants to can download it, test it, and help find bugs or suggest improvements. If you think you could help work out the bugs and perfect the design, I would love to hear from you and have you join the project.
 
+**Check back here often — new updates, fixes, and releases land frequently.** Wren is in active development, and every version brings improvements, bug fixes, and new abilities.
+
 ---
 
 ## What Wren looks like
