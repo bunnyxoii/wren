@@ -70,7 +70,7 @@ That is why Wren works better with uncensored models — but it is also why Wren
 
 **You need:** a Windows 10/11 PC or a Linux PC, Python 3.10+, and a brain (a GGUF model file — see below). A 4B model runs on an average PC; an 8B model wants 16 GB of RAM; bigger models want a real gaming PC or workstation. A graphics card helps but is not required.
 
-Wren is designed for real-time conversation on a powerful machine — a strong CPU, plenty of RAM, and ideally a good graphics card. On a more modest PC it still works, but it will not keep up in real time: replies take longer, and that is most noticeable with vision turned on, since watching the screen or camera adds a lot of work. If Wren feels slow, try a smaller model, or switch vision to picture-at-a-time instead of real-time.
+Wren is designed to run in real time on a very powerful PC — a strong CPU, plenty of RAM, and ideally a good graphics card — so it can watch the screen, think about what it sees, listen to you, and respond, all at the same time. On a super fast system that is basically instant. On a lower-spec PC it still works, it just takes time: replies come slower, and that is most noticeable with vision turned on, since watching the screen or camera adds a lot of work. If Wren feels slow, try a smaller model, or switch vision to picture-at-a-time instead of real-time.
 
 **The easy way — the installer:**
 
