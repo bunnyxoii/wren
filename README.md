@@ -66,14 +66,14 @@ That is why Wren works better with uncensored models — but it is also why Wren
 
 ## Getting started
 
-**You need:** a Windows 10/11 PC or a Linux PC, Python 3.10+, and a brain (a GGUF model file — see below). A 1B–3B model runs on an average PC; an 8B model wants 16 GB of RAM; bigger models want a real gaming PC or workstation. A graphics card helps but is not required.
+**You need:** a Windows 10/11 PC or a Linux PC, Python 3.10+, and a brain (a GGUF model file — see below). A 4B model runs on an average PC; an 8B model wants 16 GB of RAM; bigger models want a real gaming PC or workstation. A graphics card helps but is not required.
 
 Wren is designed for real-time conversation on a powerful machine — a strong CPU, plenty of RAM, and ideally a good graphics card. On a more modest PC it still works, but it will not keep up in real time: replies take longer, and that is most noticeable with vision turned on, since watching the screen or camera adds a lot of work. If Wren feels slow, try a smaller model, or switch vision to picture-at-a-time instead of real-time.
 
 **The easy way — the installer:**
 
 1. Download the latest release (`wren-v40.9-pc-linux.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
-2. Unzip it and run the installer. It offers to fetch the small starter brain (Dolphin 1B) and the small memory models for you.
+2. Unzip it and run the installer. It offers to fetch the starter brain and the small memory models for you.
 3. Start Wren, pick your brain in the Models tab, and talk to it.
 
 **From source (this repo):**
@@ -87,7 +87,7 @@ python3 wren_gui.py        # the full window — chat, voice, vision, switches
 
 See `INSTALL-README.md` for the full install steps and `WINDOWS_CHECKLIST.md` for Windows.
 
-**Your first brain:** if you have no model yet, start with Dolphin 1B (0.81 GB) — the installer fetches it. When you are ready for a smarter talker, get Dolphin 8B (4.92 GB). You pick the brain; Wren never picks for you.
+**Your first brain:** if you have no model yet, start with Qwen 4B abliterated (2.71 GB). When you are ready for a smarter talker, get Dolphin 8B (4.92 GB). You pick the brain; Wren never picks for you.
 
 ---
 
@@ -95,18 +95,16 @@ See `INSTALL-README.md` for the full install steps and `WINDOWS_CHECKLIST.md` fo
 
 Wren runs best with **abliterated, uncensored, no-refusal models**. Here are the ones I use. The brain is always a separate download from Hugging Face — Wren does not bundle any model.
 
-**You can use any model you like.** The ones listed below are just examples I use — you do not have to use them. Any GGUF model file works: point Wren at it in the Models tab and it will use it. Bigger models are smarter and better — an 8B will out-talk a 1B, and a 24B or 70B will out-talk an 8B — but they need more RAM and a stronger machine. Whatever size you pick, I recommend models with no refusal that are uncensored (Dolphin and abliterated models are the ones I use), because a model that refuses to answer cannot be a real companion or a real tool.
+**You can use any model you like.** The ones listed below are just examples I use — you do not have to use them. Any GGUF model file works: point Wren at it in the Models tab and it will use it. Bigger models are smarter and better — an 8B will out-talk a 4B, and a 24B or 70B will out-talk an 8B — but they need more RAM and a stronger machine. Whatever size you pick, I recommend models with no refusal that are uncensored (Dolphin and abliterated models are the ones I use), because a model that refuses to answer cannot be a real companion or a real tool.
 
-**The three main brains** (use the 1B and/or 3B for low-spec systems):
+**The main brains:**
 
 | Brain | Model | Size | File |
 |---|---|---|---|
 | Main brain | Dolphin 8B | 4.92 GB | `Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf` — https://huggingface.co/bartowski/Dolphin3.0-Llama3.1-8B-GGUF |
-| Second brain | Dolphin 3B | 2.02 GB | `Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf` — https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-3B-GGUF |
-| Starter / third brain | Dolphin 1B | 0.81 GB | `Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf` — https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-1B-GGUF |
-| Bigger test brain | Qwen 4B (abliterated) | 2.71 GB | `Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf` — https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF |
+| Starter brain | Qwen 4B (abliterated) | 2.71 GB | `Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf` — https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF |
 
-**Do you need three copies of the same model for the three brains?** No — one file can fill all three brain slots, and behind the scenes it is really one brain: only one server starts per file, so the three "brains" take turns on that one server and it only costs the RAM once. Three brains truly at the same time need three *different* files — the easy way is 8B + 3B + 1B (about 10 GB together), which is what auto-pick does. Or three copies of the 8B under different names (about 18–20 GB total with headroom — fine on a gaming PC with 32 GB+ RAM). You do not have to use all three slots. Brain 1 alone is how it runs by default.
+**Do you need three copies of the same model for the three brains?** No — one file can fill all three brain slots, and behind the scenes it is really one brain: only one server starts per file, so the three "brains" take turns on that one server and it only costs the RAM once. Three brains truly at the same time need three *different* files — for example 8B + 4B + 7B. Or three copies of the 8B under different names (about 18–20 GB total with headroom — fine on a gaming PC with 32 GB+ RAM). You do not have to use all three slots. Brain 1 alone is how it runs by default.
 
 **Specialist slots** (each brain slot can be a specialist — see `MODEL_GUIDE.md` for the full list):
 
@@ -130,8 +128,6 @@ These are the models Wren was tested with. They are examples, not requirements �
 
 **Chat brains** (the ones Wren was tested talking with):
 - Dolphin 8B — https://huggingface.co/bartowski/Dolphin3.0-Llama3.1-8B-GGUF
-- Dolphin 3B — https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-3B-GGUF
-- Dolphin 1B — https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-1B-GGUF
 - Qwen 4B abliterated — https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF
 - DeepSeek-R1-Distill-Qwen 7B Uncensored — https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF
 
