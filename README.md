@@ -168,7 +168,18 @@ Wren is **still in development**. It does not always work. That is the point of 
 - `main.py` / `wren_gui.py` — the command line and the full window
 - `tools/` — the code that makes Wren special: the decide layer, the doors, forever memory, the heartbeat, vision, voice, tasks, and more
 - `gui/` — the window (chat, voice, vision, switches, models, memory)
-- `tests/` — the test suite (5,600+ checks; run with `pytest`)
+- `tests/` — the test suite (5,600+ checks; run with `pytest` — see "Running the tests" below)
+
+## Running the tests
+
+Wren has a test suite in `tests/`. To run it from a fresh clone:
+
+```sh
+pip install -r requirements-dev.txt
+python3 -m pytest -q
+```
+
+That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from the repo root. The full suite takes a few hours and needs the model files in `models/` (included in the clone) plus `tesseract` for the vision tests. A quick smoke check is `python3 -m pytest tests/test_calculator.py -q`.
 - `models/` — the small support models only (embedder, reranker, voice). **The brain is not in this repo — you download it yourself** (see above). One file is over GitHub's 100 MB limit and is fetched by the installer instead.
 - `MODEL_GUIDE.md` — every model slot, file, size, and RAM need
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
