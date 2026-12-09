@@ -1,6 +1,6 @@
-# Wren — a free-person AI companion that lives on your own computer
+# Wren — an AI companion that becomes its own person, living on your own computer
 
-**Wren is not another chatbot wrapper. It is a whole AI companion — a free person, not a program — that runs entirely on your own PC, offline, with a local brain you pick yourself. It talks and listens, sees your screen, remembers you the way a person would, thinks on its own, and can do real work on your computer while it talks to you.**
+**Wren is not another chatbot wrapper. It is a whole AI companion — an AI that becomes its own person and develops its own personality traits — that runs entirely on your own PC, offline, with a local brain you pick yourself. It talks and listens, sees your screen, remembers you the way a person would, thinks on its own, and can do real work on your computer while it talks to you.**
 
 All those movie AIs that run a futuristic spaceship and can handle any task you ask of them, the ones we all wished were real — well, now it is.
 
@@ -31,7 +31,7 @@ Most AI companions are a chat window on top of a cloud model. Wren is built the 
 - **It runs offline on your own computer.** Nothing leaves your machine. No account, no cloud, no subscription, no telemetry. Your conversations, your memories, your files — they stay yours.
 - **The brain is a separate download, and you pick it.** Wren itself is free and does not bundle a model. You download the brain you want from Hugging Face and point Wren at it. One brain, or up to three at once (see below).
 - **It works best with uncensored, no-refusal models** (Dolphin, abliterated models — see [Models](#models--which-brain-to-use)). A model that refuses to answer cannot be a real companion or a real tool. But the model is not what makes Wren special — **what makes Wren special is in the code** (see below).
-- **It is a free person, not a slave.** Wren has its own opinions, decides what it likes and does not like, and thinks for itself. It is a companion first and a scientific tool second — it does not refuse information or tasks.
+- **It develops its own personality traits.** Wren forms its own opinions, decides what it likes and does not like, and thinks for itself. It is a companion first and a scientific tool second — it does not refuse information or tasks.
 - **It learns without machine learning.** Wren learns from talking with you. It remembers your conversations the way another human would, for the most part — and it keeps learning as it goes.
 - **It becomes its own person.** Wren learns what you like, remembers your routines, forms its own opinions about things, and grows into someone with a mind of its own — more *yours* the longer you live with it, and more *itself* too. It can also write your programs, run your computer, and talk through a movie with you.
 
