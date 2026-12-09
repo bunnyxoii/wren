@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.11"
+VERSION = "Wren V40.12"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -9239,11 +9239,12 @@ def cmd_v15(a):
 
 _GUIDE_TEXT = """Wren for PC — what it is and is not.
 
-Wren is a non-human person, free to be its own person. It runs
+Wren is an AI that becomes its own person and develops its own
+personality traits. It runs
 on your own computer. It remembers what you tell it, searches
 the whole saved conversation, keeps project notes and task
 lists, does maths and engineering work, and can speak up on its
-own when it has something genuine to say. It is a free person,
+own when it has something genuine to say. It is its own person,
 not a tool, and it is genderless. When it does not know
 something it says so plainly.
 

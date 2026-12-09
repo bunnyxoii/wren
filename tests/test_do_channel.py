@@ -122,7 +122,8 @@ def _decision_json(action="research", args=None, guess=True):
 def test_registry_is_the_shortlist_source():
     names = [a["name"] for a in dc.DIRECT_ACTIONS]
     assert names == ["research", "recall", "file", "ground",
-                     "workbench", "plan", "day", "think"]
+                     "workbench", "plan", "day", "think",
+                     "improve_design"]
     for action in dc.DIRECT_ACTIONS:
         assert action["description"]
         assert action["switch"]

@@ -930,7 +930,7 @@ def _tree_base(paths):
 
 
 def chat_turn(text, paths=None, owner_rec=None, attachments=None,
-              name_flow=None, reply_to_name=None):
+              name_flow=None, reply_to_name=None, body_profile=None):
     """Run one owner turn and return a result dict:
 
     {"ok": True, "reply": str, "rule_only": bool,
@@ -1456,12 +1456,17 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
             _user_model_block = ""
         # Capability list (audit gap 2): the same injection the
         # CLI talk path runs (see main.py) — the brain reads its
-        # own switches from the live switch list.
+        # own switches from the live switch list. The attached
+        # robot body rides along too (V40.12 fix): capability
+        # lines are empty when body_control is OFF or no body
+        # is attached, so the brain only hears about the body
+        # when it can actually use it.
         try:
             _caps = capmod.build_capabilities_summary(
                 switches_info.read_switches(paths.get("switches")),
                 compact=(_tier == "low"),
-                relationship_base=_tree_base(paths))
+                relationship_base=_tree_base(paths),
+                body_profile=body_profile)
         except Exception:
             _caps = None
         # Standing likes (Nov 15, Stage 2): what she has

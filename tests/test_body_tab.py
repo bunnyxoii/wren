@@ -466,6 +466,39 @@ def test_test_one_joint_needs_attach(body_app):
     assert "Not attached" in result
 
 
+def test_test_one_joint_picks_the_named_limb_not_the_first_match(body_app):
+    """V40.12 fix (s0 Tab reachability follow-up): two limbs share
+    a joint name, but their homes differ — testing the right
+    arm's shoulder_pan must command the RIGHT arm's target
+    (home 10 + 5 = 15°), not the left arm's (home 0 + 5 = 5°).
+    Before the fix, _body_test_joint took the first name match,
+    so every same-named button moved the same (first) joint."""
+    app = body_app["app"]
+    app._body_attach_now()
+    app._body_profile = {
+        "format": "wren-body-profile", "version": 1,
+        "name": "twins", "kind": "wheeled-dual-arm",
+        "limbs": [
+            {"name": "left_arm", "kind": "arm", "joints": [
+                {"name": "shoulder_pan", "servo_id": 1,
+                 "min_deg": -90, "max_deg": 90, "home_deg": 0}]},
+            {"name": "right_arm", "kind": "arm", "joints": [
+                {"name": "shoulder_pan", "servo_id": 6,
+                 "min_deg": -90, "max_deg": 90, "home_deg": 10}]},
+        ],
+        "safety": {"max_tool_speed_mm_s": 100,
+                   "max_grip_force_n": 5, "max_joint_step_deg": 15},
+    }
+    right = app._body_test_joint("shoulder_pan", limb="right_arm")
+    assert "commanded 15°" in right, right
+    left = app._body_test_joint("shoulder_pan", limb="left_arm")
+    assert "commanded 5°" in left, left
+    # Without a limb, the old first-match behaviour still holds
+    # (older callers, tests) — it picks the left arm's target.
+    plain = app._body_test_joint("shoulder_pan")
+    assert "commanded 5°" in plain, plain
+
+
 def test_go_home_returns_joints_home(body_app):
     app = body_app["app"]
     app._body_attach_now()

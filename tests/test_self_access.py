@@ -761,12 +761,13 @@ def test_capability_text_present():
     assert "what I changed about myself" in summary
 
 
-def test_features_heading_count_95():
+def test_features_heading_count_96():
     # 96 before the Private Mode removal (Nov 24) took its
-    # section out of SWITCHES_AND_FEATURES.md; 95 since.
+    # section out of SWITCHES_AND_FEATURES.md; 95 since; 96 again
+    # once V40.11 (Dec 8) adds the Robot Body section.
     tree = Path(__file__).resolve().parent.parent
     text = (tree / "SWITCHES_AND_FEATURES.md").read_text()
-    assert text.count("### ") == 95
+    assert text.count("### ") == 96
     assert "### Self-access — no new switch" in text
     assert "Automation OFF denies self-access" in text
     assert "### Self-summary — no new switch" in text

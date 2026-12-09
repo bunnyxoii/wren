@@ -324,12 +324,17 @@ def _split_states(entries, states):
 
 
 def build_capabilities_summary(switches=None, compact=False,
-                               relationship_base=None):
+                               relationship_base=None, body_profile=None):
     """The compact capability block for the talk prompt, built
     from the live switch list. Never raises; when the list
     cannot be read at all, the short honest fallback (the
     persona kernel's own capabilities line plus the two ways
     of thinking) is returned instead of an invented list.
+
+    ``body_profile`` (V40.12 fix) is the attached robot-body
+    profile, or None when no body is attached. When given, the
+    body's CAN lines ride in the summary too — capability_lines
+    returns [] when body_control is OFF, so OFF stays silent.
 
     The block is SHORT on purpose — the first version listed
     all 47 switches on and off, and the 1B and 3B both ignored
@@ -387,6 +392,17 @@ def build_capabilities_summary(switches=None, compact=False,
                 "never claim you can do it. And try the way that "
                 "works: name the switch and tell the owner to "
                 "turn it on, or make a way with the workbench.")
+            # Robot body (V40.12 fix): when a body is attached,
+            # the brain is told what it can sense and move
+            # through it — capability_lines() returns [] when
+            # body_control is OFF, so OFF stays silent.
+            if body_profile:
+                try:
+                    from tools import body_profile as _bpmod
+                    lines.extend(_bpmod.capability_lines(
+                        body_profile, states))
+                except Exception:
+                    pass
             # The relationship record (Stage 5 S1): one line, only
             # when there is a feeling to carry — 22 real tokens
             # marginal (21 alone; kernel 527 compact / 564 full

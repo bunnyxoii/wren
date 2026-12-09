@@ -835,6 +835,7 @@ class Thinker:
              notebook_path=None, research_fn=None,
              letters_waiting=None, proactive_path=None,
              health_fn=None, self_review_fn=None,
+             design_review_fn=None,
              forgot_to_tell=None, calendar=None,
              hold_picker=False):
         """One tick: returns a thought dict when one is due and
@@ -1039,6 +1040,17 @@ class Thinker:
             if self_review_fn is not None:
                 try:
                     self_review_fn()
+                except Exception:
+                    pass
+            # (5b) Design review (V40.12): the same quiet tick
+            # is the only time a past design is re-read — one
+            # bounded candidate, never the whole list, never
+            # above the user's current work. It never produces
+            # a thought and never speaks; it only records the
+            # brain's improvement note on the record.
+            if design_review_fn is not None:
+                try:
+                    design_review_fn()
                 except Exception:
                     pass
             return None

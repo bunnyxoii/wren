@@ -246,7 +246,7 @@ class IntegrationTestCase(unittest.TestCase):
     def test_status_and_rule_tools_still_work(self):
         rc, out = run_cli(self.root, "status")
         self.assertEqual(rc, 0, out)
-        self.assertIn("Helper", out)
+        self.assertIn("Wren", out)
         rc, out = run_cli(self.root, "tool", "physics", "projectile")
         self.assertEqual(rc, 0, out)
         self.assertIn("40.7886", out)

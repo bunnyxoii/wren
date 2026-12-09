@@ -22,6 +22,13 @@ connection type ``"remote-tls"``. Three hard rules:
   they travel in memory only (``credentials=``), resolved from
   the secure store by the caller.
 
+V40.12 long-range remote (Bunny Dec 9): two more remote
+transports, same three rules — ``"opc-ua"`` (the industrial
+standard, tools/body_opcua.py) and ``"ros2"`` (tools/body_ros2.py,
+real rclpy). ``_REMOTE_TRANSPORTS`` is the set they share: never
+an automatic fallback, confirmation wait on every command, and
+the equipment's own safety never overridden.
+
 Heartbeat: Wren sends "I am still here" 10 times a second; no
 status for 300 ms (the profile's ``watchdog_ms``) marks the
 link dead and the body is assumed stopped. On a remote link
@@ -48,6 +55,10 @@ from tools import body_safety as _safety
 # A broker / body that never answers is not a hang: short waits.
 _HELLO_WAIT_S = 2.0
 _TLS_CONNECT_TIMEOUT_S = 3.0
+
+# Remote transports (V40.11 remote-tls + V40.12 opc-ua + ros2):
+# never an automatic fallback, confirmation wait on every command.
+_REMOTE_TRANSPORTS = ("remote-tls", "opc-ua", "ros2")
 
 
 def _live_switches(switches=None):
@@ -85,6 +96,9 @@ class BodyLink:
         self._last_seen_mono = None
         self._link_dead = False
         self._last_latency_ms = None
+        self._opcua = None
+        self._ros2 = None
+        self._last_command = None
 
     # --- switches ----------------------------------------------------
     def _switches(self):
@@ -276,9 +290,10 @@ class BodyLink:
                     order.append(item)
             attempted = []
             remote_skipped = False
+            last_reason = None
             for transport in order:
-                if (transport == "remote-tls"
-                        and primary != "remote-tls"):
+                if (transport in _REMOTE_TRANSPORTS
+                        and primary not in _REMOTE_TRANSPORTS):
                     # Explicit only: falling back to a remote
                     # endpoint by accident could move the wrong
                     # body, far away, with nobody watching.
@@ -292,6 +307,22 @@ class BodyLink:
                                 "transport": None,
                                 "attempted": attempted,
                                 "remote_skipped": remote_skipped}
+                if transport == "opc-ua":
+                    ok, reason = _profiles.check_opcua_connection(
+                        connection)
+                    if not ok:
+                        return {"ok": False, "reason": reason,
+                                "transport": None,
+                                "attempted": attempted,
+                                "remote_skipped": remote_skipped}
+                if transport == "ros2":
+                    ok, reason = _profiles.check_ros2_connection(
+                        connection)
+                    if not ok:
+                        return {"ok": False, "reason": reason,
+                                "transport": None,
+                                "attempted": attempted,
+                                "remote_skipped": remote_skipped}
                 attempted.append(transport)
                 result = self._connect_transport(
                     profile, transport, credentials=credentials)
@@ -299,9 +330,16 @@ class BodyLink:
                     result["attempted"] = attempted
                     result["remote_skipped"] = remote_skipped
                     return result
+                # Keep the specific failure reason — a generic
+                # "could not reach" tells the owner nothing about
+                # why (ROS2 not loaded, wrong password, ...).
+                if result.get("reason"):
+                    last_reason = result.get("reason")
             reason = ("Could not reach the body over %s."
                       % (", ".join(attempted) if attempted
                          else "any transport"))
+            if last_reason:
+                reason += " " + last_reason
             if remote_skipped:
                 reason += (" (A remote link was listed as a "
                            "fallback and skipped — remote attaches "
@@ -326,9 +364,21 @@ class BodyLink:
                 self.send_stop()
             except Exception:
                 pass
+            try:
+                if self._opcua is not None:
+                    self._opcua.disconnect()
+            except Exception:
+                pass
+            try:
+                if self._ros2 is not None:
+                    self._ros2.disconnect()
+            except Exception:
+                pass
             self._attached = False
             self._profile = None
             self._transport = None
+            self._opcua = None
+            self._ros2 = None
             self._battery_percent = None
             self._last_seen_mono = None
             self._link_dead = False
@@ -387,7 +437,7 @@ class BodyLink:
                         "The body did not take the command.",
                         "command": None}
             self._last_seen_mono = time.monotonic()
-            if self._transport == "remote-tls":
+            if self._transport in _REMOTE_TRANSPORTS:
                 if wait_confirm is None:
                     wait_confirm = True
                 if wait_confirm:
@@ -475,6 +525,8 @@ class BodyLink:
                 "usb": self._try_usb,
                 "hotspot": self._try_hotspot,
                 "remote-tls": self._try_remote_tls,
+                "opc-ua": self._try_opcua,
+                "ros2": self._try_ros2,
             }.get(transport)
             if handler is None:
                 return {"ok": False,
@@ -490,14 +542,135 @@ class BodyLink:
     def _send_to_body(self, cmd):
         """Send a checked command over the live transport. The
         base link has no live transport — subclasses (the fake
-        link, and real transports) implement this."""
+        link, and real transports) implement this. OPC UA and
+        ROS2 keep a live client on the link and send through it;
+        the older real transports (MQTT / remote-tls) only did
+        the attach handshake, so they still report unavailable
+        here."""
+        try:
+            if self._transport == "opc-ua" and self._opcua is not None:
+                return self._send_opcua(cmd)
+            if self._transport == "ros2" and self._ros2 is not None:
+                return self._send_ros2(cmd)
+        except Exception:
+            pass
         return {"ok": False,
                 "reason": "No transport attached."}
 
     def _wait_confirmation(self, cmd_id, timeout_ms):
         """Wait for the body's confirmation of a command. The
-        base link never receives one — subclasses implement it."""
+        base link never receives one — subclasses implement it.
+        OPC UA and ROS2 read the command back from the body."""
+        try:
+            if self._transport == "opc-ua" and self._opcua is not None:
+                return self._opcua.confirm_last_write(timeout_ms)
+            if self._transport == "ros2" and self._ros2 is not None:
+                return self._ros2.confirm_last_write(timeout_ms)
+        except Exception:
+            pass
         return False
+
+    def _send_opcua(self, cmd):
+        """One checked command over the live OPC UA client.
+        Joint/home/grip/drive write the mapped nodes; a command
+        whose node is not mapped is refused plainly (the profile
+        is the source of truth — an unmapped joint is never used).
+        Returns {\"ok\", \"reason\"}."""
+        try:
+            link = self._opcua
+            if link is None or not link.is_connected():
+                return {"ok": False,
+                        "reason": "OPC UA link is not open."}
+            self._last_command = cmd
+            kind = (cmd or {}).get("kind")
+            if kind == "joint":
+                return link.write_joint(cmd.get("joint"),
+                                        cmd.get("target_deg"))
+            if kind == "home":
+                return self._opcua_home(link)
+            if kind == "stop":
+                return link.write_control("stop", True)
+            if kind == "grip":
+                return link.write_control(
+                    "grip", cmd.get("gripper") == "closed")
+            if kind == "drive":
+                first = link.write_control(
+                    "drive_linear", cmd.get("linear_m_s", 0.0))
+                if not first.get("ok"):
+                    return first
+                return link.write_control(
+                    "drive_angular", cmd.get("angular_deg_s", 0.0))
+            return {"ok": False,
+                    "reason": "OPC UA cannot send command kind %r."
+                              % (kind,)}
+        except Exception:
+            return {"ok": False,
+                    "reason": "OPC UA send failed."}
+
+    def _opcua_home(self, link):
+        """Home by writing every mapped joint to its profile home
+        position (the joint nodes ARE the home mechanism — no
+        special home node needed). The profile's ``home`` maps a
+        limb name to its joints' angles, parallel to the limb's
+        joint list; a joint with no home entry uses its own
+        ``home_deg``."""
+        try:
+            profile = self._profile or {}
+            home = profile.get("home") or {}
+            for limb in (profile.get("limbs") or []) \
+                    + (profile.get("legs") or []):
+                lname = limb.get("name")
+                angles = home.get("%s_deg" % lname) or []
+                for index, joint in enumerate(limb.get("joints") or []):
+                    name = joint.get("name")
+                    if not name:
+                        continue
+                    if index < len(angles):
+                        target = angles[index]
+                    else:
+                        target = joint.get("home_deg", 0)
+                    res = link.write_joint(name, target)
+                    if not res.get("ok"):
+                        return res
+            return {"ok": True, "reason": "Home reached."}
+        except Exception:
+            return {"ok": False,
+                    "reason": "OPC UA home failed."}
+
+    def _send_ros2(self, cmd):
+        """One checked command over the live ROS2 node. Home is
+        resolved here (the profile's home positions per joint) —
+        the link itself only moves the joints it is told to."""
+        try:
+            link = self._ros2
+            if link is None or not link.is_connected():
+                return {"ok": False,
+                        "reason": "ROS2 link is not open."}
+            self._last_command = cmd
+            if (cmd or {}).get("kind") == "home":
+                profile = self._profile or {}
+                home = profile.get("home") or {}
+                for limb in (profile.get("limbs") or []) \
+                        + (profile.get("legs") or []):
+                    lname = limb.get("name")
+                    angles = home.get("%s_deg" % lname) or []
+                    for index, joint in enumerate(
+                            limb.get("joints") or []):
+                        name = joint.get("name")
+                        if not name:
+                            continue
+                        if index < len(angles):
+                            target = angles[index]
+                        else:
+                            target = joint.get("home_deg", 0)
+                        res = link._send_joint(name, target)
+                        if not res.get("ok"):
+                            return res
+                return {"ok": True, "reason": "Home reached."}
+            return link.send_command(cmd)
+        except Exception:
+            return {"ok": False,
+                    "reason": "ROS2 send failed."}
 
     # --- real transports (only when asked AND installed) ------------
     def _try_mqtt(self, profile, credentials=None):
@@ -775,6 +948,103 @@ class BodyLink:
                     "reason": "Remote MQTT attach failed (%s)." % e,
                     "transport": None, "identity": None}
 
+    # --- V40.12 long-range remote (opc-ua + ros2) ---------------------
+    def _try_opcua(self, profile, credentials=None):
+        """OPC UA (V40.12): secure channel + session to the body's
+        OPC UA server, identity read from its mapped nodes. The
+        auth check already ran in connect_with_fallback; this
+        opens the link and keeps the client for commands. Needs
+        asyncua installed. Returns {\"ok\", \"reason\", \"transport\",
+        \"identity\"}. Never raises."""
+        try:
+            from tools import body_opcua as _opcua
+        except Exception:
+            return {"ok": False,
+                    "reason": ("OPC UA is unavailable — the OPC UA "
+                               "module could not be loaded."),
+                    "transport": None, "identity": None}
+        connection = (profile or {}).get("connection") or {}
+        auth = connection.get("auth") or {}
+        creds = credentials or {}
+        # Username/password travel in memory only (from the secure
+        # store); the profile holds references, never the secrets.
+        if auth.get("method") == "username":
+            username = creds.get("username")
+            password = creds.get("password")
+            if not (username and password):
+                return {"ok": False,
+                        "reason": ("OPC UA username auth needs the "
+                                   "username and password supplied in "
+                                   "memory (from the secure store) — "
+                                   "they are never in the profile."),
+                        "transport": None, "identity": None}
+            creds = {"username": username, "password": password}
+        link = _opcua.OpcUaLink(
+            host=connection.get("host"),
+            port=connection.get("port") or 4840,
+            nodes=connection.get("nodes") or {},
+            sensor_nodes=connection.get("sensor_nodes") or {},
+            tls=connection.get("tls"),
+            auth=auth,
+            credentials=creds,
+            timeout_s=5.0,
+            client_cert_path=connection.get("client_cert_path"),
+            client_key_path=connection.get("client_key_path"))
+        result = link.connect()
+        if not result.get("ok"):
+            return {"ok": False, "reason": result.get("reason"),
+                    "transport": None, "identity": None}
+        self._opcua = link
+        identity = result.get("identity") or {}
+        if identity.get("battery_percent") is not None:
+            try:
+                self._battery_percent = identity["battery_percent"]
+            except Exception:
+                pass
+        return {"ok": True, "reason": result.get("reason"),
+                "transport": "opc-ua", "identity": identity}
+
+    def _try_ros2(self, profile, credentials=None):
+        """ROS2 (V40.12): a real rclpy node talking to the body's
+        ROS2 topics. Needs a ROS2 environment (sourced
+        /opt/ros/<distro>/setup.bash) and rclpy importable.
+        Returns {\"ok\", \"reason\", \"transport\", \"identity\"}.
+        Never raises."""
+        try:
+            from tools import body_ros2 as _ros2
+        except Exception:
+            return {"ok": False,
+                    "reason": ("ROS2 is unavailable — the ROS2 "
+                               "module could not be loaded."),
+                    "transport": None, "identity": None}
+        if not _ros2.ros2_available():
+            return {"ok": False,
+                    "reason": ("ROS2 is unavailable — no ROS2 "
+                               "environment is loaded (source "
+                               "/opt/ros/jazzy/setup.bash) or rclpy "
+                               "is not installed."),
+                    "transport": None, "identity": None}
+        connection = (profile or {}).get("connection") or {}
+        link = _ros2.Ros2Link(
+            namespace=connection.get("namespace") or "/wren_body",
+            domain_id=connection.get("ros_domain_id"),
+            nodes=connection.get("nodes") or {},
+            sensor_nodes=connection.get("sensor_nodes") or {},
+            timeout_s=5.0)
+        result = link.connect()
+        if not result.get("ok"):
+            return {"ok": False, "reason": result.get("reason"),
+                    "transport": None, "identity": None}
+        self._ros2 = link
+        identity = result.get("identity") or {}
+        if identity.get("battery_percent") is not None:
+            try:
+                self._battery_percent = identity["battery_percent"]
+            except Exception:
+                pass
+        return {"ok": True, "reason": result.get("reason"),
+                "transport": "ros2", "identity": identity}
+
 
 class FakeBodyLink(BodyLink):
     """An in-memory simulated body for tests and demo. Answers
@@ -857,7 +1127,7 @@ class FakeBodyLink(BodyLink):
         }
         self._last_latency_ms = (
             self._remote_latency_ms
-            if transport == "remote-tls" else 0)
+            if transport in _REMOTE_TRANSPORTS else 0)
         return {"ok": True,
                 "reason": "Simulated %s link up." % transport,
                 "transport": transport, "identity": identity}

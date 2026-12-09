@@ -311,6 +311,7 @@ def test_no_new_switch():
     keys = [e["key"] for e in switches_info.SWITCHES]
     assert "write_and_test" not in keys
     # 58, not 57: the Machine learning switch (Nov 15, Stage 2)
-    # added one since this count was written.
-    assert len(switches_info.SWITCHES) == 62
+    # added one since this count was written. V40.11 adds two
+    # more (body_control, body_learning): 62 -> 64.
+    assert len(switches_info.SWITCHES) == 64
     assert "write_and_test" in eng.KNOWN_TOOLS

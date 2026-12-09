@@ -1410,6 +1410,17 @@ def test_run_in_thread_worker_is_tracked_and_waited_for():
 
 def test_wait_for_background_threads_never_raises():
     """The waiter is safe to call with nothing running."""
+    # The waiter returns how many workers were alive when the
+    # wait started, so a worker an earlier test left finishing
+    # makes a bare call return 1 even though the worker joins
+    # cleanly — order noise, not a hang. The worker in
+    # question is the V40.7 resume announcement: constructing
+    # a GUI with a half-finished job fires a background brain
+    # phrase, which starts an 8B server and takes 60–120 s to
+    # finish on this box (measured Dec 9). Drain with a timeout
+    # that covers it, then assert the waiter is quiet: a worker
+    # genuinely stuck past 180 s still fails the assert.
+    wait_for_background_threads(timeout=180)
     assert wait_for_background_threads(timeout=1) == 0
 
 
@@ -1591,7 +1602,16 @@ def test_s8_daemon_starts_with_the_program_only_when_allowed():
         daemon_items = [i for i in items
                         if i.get("name") == "Daemon (Tier C)"]
         assert len(daemon_items) == 1
-        assert daemon_items[0]["ok"] is False
+        # The item is green unless the daemon is revoked or the
+        # record cannot be read (see tools/diagnostics.py: it
+        # cannot see whether another process has a daemon
+        # thread running, so it never claims "Stopped"). What
+        # it must say, with both gates OFF, is WHY it would not
+        # start — the detail names the gates.
+        detail = daemon_items[0].get("detail", "")
+        assert "would not start it now" in detail, detail
+        assert "background-jobs is OFF" in detail, detail
+        assert "unattended is OFF" in detail, detail
     finally:
         try:
             root.destroy()

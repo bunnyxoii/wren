@@ -144,6 +144,22 @@ def test_dynamics_not_updated_when_learning_off(tmp_path, monkeypatch):
     assert pred["episodes_used"] == 0
 
 
+def test_dynamics_not_updated_when_control_off(tmp_path, monkeypatch):
+    """V40.12 fix (B-3): learning never runs without control —
+    body_learning ON but body_control OFF refuses the model
+    update, even with a human present. The episode is still
+    logged (the record of what happened); the model does not
+    learn from it."""
+    _setup(tmp_path, monkeypatch)
+    learn.record_episode("testbot", _episode(), base=tmp_path,
+                         switches={"body_control": False,
+                                   "body_learning": True})
+    assert len(learn.episodes("testbot", base=tmp_path)) == 1
+    pred = learn.dynamics_predict(
+        "testbot", {"joints": {"elbow": 90}}, base=tmp_path)
+    assert pred["episodes_used"] == 0
+
+
 def test_scorecard_math(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     # 12 tries: 9 successes in the last 10, misses 4..13 mm.

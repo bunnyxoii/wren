@@ -91,10 +91,12 @@ def test_no_new_switch():
     # money_actions) and one mode (stream_replies, a stored
     # string like vision_mode — no Switches-tab entry): the
     # counts move to SWITCHES 62 / _DEFAULTS 68 / main
-    # _DEFAULT_SWITCHES 67.
-    assert len(switches_info.SWITCHES) == 62
-    assert len(switches_info._DEFAULTS) == 68
-    assert len(mainmod._DEFAULT_SWITCHES) == 67
+    # _DEFAULT_SWITCHES 67. V40.11 adds two switches
+    # (body_control, body_learning): the counts move to
+    # SWITCHES 64 / _DEFAULTS 70 / main _DEFAULT_SWITCHES 69.
+    assert len(switches_info.SWITCHES) == 64
+    assert len(switches_info._DEFAULTS) == 70
+    assert len(mainmod._DEFAULT_SWITCHES) == 69
 
 
 def test_flip_to_realtime_bundles_what_it_needs(tmp_path):

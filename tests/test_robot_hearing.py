@@ -659,7 +659,7 @@ class TestDescriptionText(unittest.TestCase):
                 "No new switch"):
             self.assertIn(phrase, text)
 
-    def test_features_file_heading_count_still_95(self):
+    def test_features_file_heading_count_still_96(self):
         # 89 before the audit-gap fixes removed the People session
         # tracker and Robot camera sections (both duplicates), 87
         # after them, 88 once teach-me mode adds its section, 89
@@ -677,11 +677,12 @@ class TestDescriptionText(unittest.TestCase):
         # their sections, 96 once the Hearing sounds section
         # and the day-runner section (Nov 18, V36) add theirs,
         # 95 once the Private Mode removal (Nov 24) takes its
-        # section out.
+        # section out; 96 once V40.11 (Dec 8) adds the Robot Body
+        # section.
         text = self.FEATURES.read_text(encoding="utf-8")
         count = sum(1 for line in text.splitlines()
                     if line.startswith("### "))
-        self.assertEqual(count, 95)
+        self.assertEqual(count, 96)
 
     def test_features_coming_bullet_now_names_the_built_hearing(self):
         text = " ".join(self.FEATURES.read_text(encoding="utf-8").split())

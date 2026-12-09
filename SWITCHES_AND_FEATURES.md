@@ -3330,6 +3330,30 @@ short style, the same way the summary's lines do.
 Accesses: its own voice file (self/selfvoice.json) —
 nothing else.
 
+### Robot Body — default OFF
+
+Lets Wren control a robot body of any shape and any size —
+a toy robot, a wheeled cart with arms, a spider with five
+legs, an industrial arm — from the same room or from anywhere.
+The body is described by a profile (self/body/<name>/profile.json):
+its joints, sensors, connection, safety limits, and home
+position. Wren learns how to move that body and stores what it
+learns with the profile. Two switches, both owner-only, both
+OFF by default: body_control gates attaching and moving at
+all — OFF means the body cannot be attached or moved;
+body_learning gates Wren practising on its own, with a human
+present, at half speed and half force. The body has a big red
+STOP in the Robot Body tab (and a physical e-stop on the body
+itself); STOP latches until a human presses Clear stop. When
+a body is attached, Wren sees through its cameras, hears
+through its microphones, speaks through its speakers, and
+uses all of its sensors — whatever the profile lists, Wren
+can use; whatever is not in the profile, Wren does not know
+it has. Remote control is over a secure encrypted link;
+the body enforces its own limits and stops itself if the
+link drops, and Wren never overrides the equipment's own
+safety. Master OFF kills it.
+
 ## No switch on purpose
 
 - **Watch & learn** has no switch. The companion recognises when

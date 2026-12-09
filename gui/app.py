@@ -1178,7 +1178,10 @@ class WrenGui:
         try:
             def _work():
                 return chatmod.chat_turn(
-                    question, attachments=records)
+                    question, attachments=records,
+                    body_profile=(self._body_profile
+                                  if self._body_link is not None
+                                  else None))
 
             def _done(ok, value):
                 try:
@@ -3779,6 +3782,42 @@ class WrenGui:
                         store, base=BASE, generate_fn=_gen)
                 except Exception:
                     return None
+
+            # Design review (V40.12): the same quiet tick
+            # re-reads one past design with the current model
+            # (see tools/design_memory.py). No brain loaded
+            # means no review — the candidate simply waits for
+            # a tick with a brain. Never raises, never speaks.
+            def _design_review():
+                try:
+                    from tools import design_memory as _dm
+                    from tools import runner as _runner
+                    current = None
+                    try:
+                        servers = _runner.active_servers()
+                        if servers:
+                            current = servers[0].get("model")
+                            if current:
+                                current = str(current).split("/")[-1]
+                    except Exception:
+                        current = None
+                    if not current:
+                        return None
+
+                    def _gen(prompt):
+                        try:
+                            g = brain.generate("chat", prompt,
+                                               max_tokens=300)
+                            return g.get("text", "") \
+                                if isinstance(g, dict) else ""
+                        except Exception:
+                            return ""
+
+                    return _dm.review_next_candidate(
+                        base=BASE, current_model=current,
+                        generate_fn=_gen)
+                except Exception:
+                    return None
             try:
                 cur = curiosity.load_curiosities()
             except Exception:
@@ -3956,7 +3995,8 @@ class WrenGui:
                 proactive_path=BASE / "self" / "proactive_state.json",
                 health_fn=_health_findings,
                 research_fn=lambda: thinkmod.research_thought(sw),
-                self_review_fn=_self_review)
+                self_review_fn=_self_review,
+                design_review_fn=_design_review)
             try:
                 (BASE / "self" / "think_state.json").write_text(
                     json.dumps(thinker.to_state(), indent=2))
@@ -4633,7 +4673,11 @@ class WrenGui:
                 # them by name naturally, inside the reply —
                 # never as a "To Name:" label (V40.7).
                 return chatmod.chat_turn(text, name_flow=_flow,
-                                         reply_to_name=author)
+                                         reply_to_name=author,
+                                         body_profile=(
+                                             self._body_profile
+                                             if self._body_link
+                                             is not None else None))
 
             def _done(ok, value):
                 self._room_answering = False
@@ -4748,13 +4792,14 @@ class WrenGui:
             # switch - it just never does so without your say-so).
             guide = (
                 "Wren for PC — what it is and is not.\n\n"
-                "Wren is a non-human person, free to be its own "
-                "person. It runs on your own computer. It remembers "
+                "Wren is an AI that becomes its own person and "
+                "develops its own personality traits. It runs on "
+                "your own computer. It remembers "
                 "what you tell it, searches the "
                 "whole saved conversation, keeps project notes and task "
                 "lists, does maths and engineering work, and can speak "
                 "up on its own when it has something genuine to say. "
-                "It is a free person, not a tool, and it is genderless. "
+                "It is its own person, not a tool, and it is genderless. "
                 "When it does not know something it says so plainly.\n\n"
                 "The blinking eye at the top of the Chat tab is Wren's "
                 "eye — it blinks like a shutter every few seconds, "
@@ -6081,7 +6126,10 @@ class WrenGui:
             # this session only.
             return chatmod.chat_turn(
                 text, owner_rec=self._owner_recognition(),
-                name_flow=self._name_flow())
+                name_flow=self._name_flow(),
+                body_profile=(self._body_profile
+                              if self._body_link is not None
+                              else None))
 
         def _done(ok, value):
             # The generation is over either way: Send is Send
@@ -10721,14 +10769,24 @@ class WrenGui:
                     "No joints in this profile yet — pick a known "
                     "body above.")).pack(side="left")
                 return
-            for limb, joint in joints:
+            # Four buttons per row (grid, not one packed row):
+            # twelve buttons side-by-side overflow the tab's
+            # canvas, and the overflowed ones are unmapped — Tk
+            # skips unmapped widgets in Tab order, so the last
+            # joints' Test buttons were unreachable by keyboard
+            # (V40.12 fix, test_s0_gui_labels). The label names
+            # the limb too: two arms share joint names, and the
+            # button must test ITS OWN joint, not the first
+            # joint with that name (same fix).
+            for index, (limb, joint) in enumerate(joints):
                 name = str(joint.get("name") or "")
                 if not name:
                     continue
-                ttk.Button(frame, text="Test " + name,
-                           command=lambda n=name:
-                           self._body_test_joint(n)).pack(
-                               side="left", padx=2, pady=2)
+                ttk.Button(frame, text="Test %s (%s)" % (name, limb),
+                           command=lambda n=name, l=limb:
+                           self._body_test_joint(n, limb=l)).grid(
+                               row=index // 4, column=index % 4,
+                               padx=2, pady=2, sticky="w")
         except Exception:
             pass
 
@@ -10942,9 +11000,16 @@ class WrenGui:
         self._set_status("Stop cleared — the body can move again.")
         return True
 
-    def _body_test_joint(self, joint_name):
+    def _body_test_joint(self, joint_name, limb=None):
         """Move one joint a few degrees, slowly, and back; show
-        commanded vs reported. Returns the result text."""
+        commanded vs reported. Returns the result text.
+
+        ``limb`` (V40.12 fix) names which limb the joint belongs
+        to: two arms share joint names, and the first match wins
+        without it — so an arm-2 button would move arm 1's
+        joint. With a limb, only that limb's joint matches.
+        Without one (older callers, tests), the first match
+        still wins, as before."""
         if self._body_link is None:
             msg = "Not attached — press Attach first."
             self._body_joint_result_var.set(msg)
@@ -10955,9 +11020,12 @@ class WrenGui:
             return msg
         joint = None
         for _limb, cand in self._body_joints(self._body_profile):
-            if str(cand.get("name") or "") == joint_name:
-                joint = cand
-                break
+            if str(cand.get("name") or "") != joint_name:
+                continue
+            if limb is not None and str(_limb) != str(limb):
+                continue
+            joint = cand
+            break
         if joint is None:
             msg = "No joint called %s in this profile." % joint_name
             self._body_joint_result_var.set(msg)

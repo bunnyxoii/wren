@@ -913,28 +913,112 @@ def _read_switches(switches_path=None):
 # carries its family; a browsed file whose family the variant
 # gets wrong falls back to the other class once, so it still
 # loads instead of failing on a wrong guess.
+# V40.12: the slot is open — ANY image model architecture the
+# user points at must work, not just the SD family (Bunny Dec 9:
+# the listed variants are examples only, never a limit). Flux
+# and SD3 load with their own pipeline classes (FluxPipeline,
+# StableDiffusion3Pipeline); the family is DETECTED from the
+# model itself (below), never guessed from the filename.
 _PIPELINE_CLASS_FOR_FAMILY = {
     "sdxl": "StableDiffusionXLPipeline",
     "sd15": "StableDiffusionPipeline",
+    "flux": "FluxPipeline",
+    "sd3": "StableDiffusion3Pipeline",
+}
+
+# model_index.json _class_name -> family (folder loads).
+_CLASS_NAME_TO_FAMILY = {
+    "StableDiffusionPipeline": "sd15",
+    "StableDiffusionXLPipeline": "sdxl",
+    "FluxPipeline": "flux",
+    "StableDiffusion3Pipeline": "sd3",
+    "StableDiffusion3Img2ImgPipeline": "sd3",
+    "FluxImg2ImgPipeline": "flux",
 }
 
 
-def _pipeline_classes_for_variant(variant_key):
-    """(primary, fallback) diffusers pipeline class names for a
-    variant: its own family's class first, the other family's
-    class second. Unknown variant -> SD 1.5 first (the
-    default). Never raises."""
+def _detect_family_from_index(model_dir):
+    """The family from a diffusers folder's model_index.json
+    (_class_name), or None when it cannot be read. Never raises."""
     try:
-        family = (VARIANTS.get(variant_key) or {}).get("family")
+        idx = Path(model_dir) / "model_index.json"
+        if not idx.is_file():
+            return None
+        data = json.loads(idx.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        return _CLASS_NAME_TO_FAMILY.get(data.get("_class_name"))
     except Exception:
-        family = None
-    primary = _PIPELINE_CLASS_FOR_FAMILY.get(family)
-    if primary is None:
-        primary = "StableDiffusionPipeline"
-    fallback = ("StableDiffusionPipeline"
-                if primary == "StableDiffusionXLPipeline"
-                else "StableDiffusionXLPipeline")
-    return primary, fallback
+        return None
+
+
+def _detect_family_from_checkpoint(path):
+    """The family from a single-file checkpoint's weight keys —
+    read from the safetensors header only, never loading the
+    weights. Flux has transformer blocks, SD3 has joint blocks,
+    SDXL has a second text encoder, SD 1.5 has none of those.
+    Returns None when the keys cannot be read. Never raises."""
+    try:
+        from safetensors import safe_open
+        with safe_open(str(path), framework="pt") as f:
+            keys = list(f.keys())
+    except Exception:
+        return None
+    try:
+        joined = "\n".join(keys)
+        if ("transformer_blocks" in joined
+                or "single_transformer_blocks" in joined):
+            return "flux"
+        if "joint_blocks" in joined:
+            return "sd3"
+        if "text_encoder_2" in joined:
+            return "sdxl"
+        if keys:
+            return "sd15"
+        return None
+    except Exception:
+        return None
+
+
+def _detect_family(path):
+    """The family for a model path (folder or single file), or
+    None when it cannot be detected. Never raises."""
+    try:
+        p = Path(path)
+        if p.is_dir():
+            return _detect_family_from_index(p)
+        if p.is_file() and p.suffix.lower() in SINGLE_FILE_SUFFIXES:
+            return _detect_family_from_checkpoint(p)
+        return None
+    except Exception:
+        return None
+
+
+def _pipeline_classes_for_variant(variant_key, model_path=None):
+    """Ordered diffusers pipeline class names to try for a
+    model: the DETECTED family first (from the model itself —
+    its model_index.json or its checkpoint keys), then the
+    variant's own family, then the rest. Unknown variant and
+    undetectable model -> SD 1.5 first (the default). The slot
+    is open: any architecture the user points at is tried with
+    its own class, never refused for not being on the list.
+    Never raises."""
+    try:
+        order = []
+        detected = _detect_family(model_path) if model_path else None
+        if detected:
+            order.append(detected)
+        family = (VARIANTS.get(variant_key) or {}).get("family")
+        if family and family not in order:
+            order.append(family)
+        for fam in ("sd15", "sdxl", "flux", "sd3"):
+            if fam not in order:
+                order.append(fam)
+        return [_PIPELINE_CLASS_FOR_FAMILY[f] for f in order]
+    except Exception:
+        return ["StableDiffusionPipeline",
+                "StableDiffusionXLPipeline",
+                "FluxPipeline", "StableDiffusion3Pipeline"]
 
 
 # Single-file loads need the pipeline's own config files
@@ -988,7 +1072,9 @@ def _real_pipeline_factory(model_dir, variant_key=None):
     only passes the variant to the production factory."""
     import torch
     from diffusers import (StableDiffusionPipeline,
-                           StableDiffusionXLPipeline)
+                           StableDiffusionXLPipeline,
+                           FluxPipeline,
+                           StableDiffusion3Pipeline)
     # The diffusers import creates transformers' log handlers —
     # the torchvision-warning filter must be re-attached to them
     # now (see silence_torchvision_warnings: the module-top call
@@ -996,10 +1082,11 @@ def _real_pipeline_factory(model_dir, variant_key=None):
     from tools.gen_slots import silence_torchvision_warnings
     silence_torchvision_warnings()
     classes = {"StableDiffusionPipeline": StableDiffusionPipeline,
-               "StableDiffusionXLPipeline": StableDiffusionXLPipeline}
-    primary_name, fallback_name = _pipeline_classes_for_variant(
-        variant_key)
+               "StableDiffusionXLPipeline": StableDiffusionXLPipeline,
+               "FluxPipeline": FluxPipeline,
+               "StableDiffusion3Pipeline": StableDiffusion3Pipeline}
     path = Path(model_dir)
+    class_names = _pipeline_classes_for_variant(variant_key, path)
     single = path.is_file() and path.suffix.lower() in SINGLE_FILE_SUFFIXES
     last_error = None
     # Deep-test (V37): the dtype follows the DEVICE, not the
@@ -1015,7 +1102,7 @@ def _real_pipeline_factory(model_dir, variant_key=None):
     # _picture_device never raises.
     _device, _low_vram = _picture_device()
     _dtype = torch.float32 if _device == "cpu" else torch.float16
-    for name in (primary_name, fallback_name):
+    for name in class_names:
         cls = classes[name]
         try:
             if single:

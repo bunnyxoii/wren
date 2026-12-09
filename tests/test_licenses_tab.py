@@ -35,20 +35,22 @@ def test_version_is_the_first_line_of_the_tab():
 
 
 def test_free_thinking_notice_is_right_under_the_version():
-    """Bunny's order (V40.9): right under the version, the
-    Licenses tab says Wren is a free thinking AI that makes
+    """Bunny's order (V40.9, reworded Dec 9): right under the
+    version, the Licenses tab says Wren is an AI that becomes
+    its own person and develops its own personality traits, makes
     its own decisions — use at your own risk."""
     text = lic_mod.licenses_text(VERSION)
     lines = text.splitlines()
     assert lines[0] == VERSION
     assert lic_mod.FREE_THINKING_NOTICE == (
-        "Wren is a free thinking AI. It makes its own "
-        "decisions. Use at your own risk.")
+        "Wren is an AI that becomes its own person and "
+        "develops its own personality traits. It makes its "
+        "own decisions. Use at your own risk.")
     assert lic_mod.FREE_THINKING_NOTICE in text
     # The notice sits in the first few lines, right under
     # the version — before the MIT license text.
     notice_idx = next(i for i, l in enumerate(lines)
-                      if "free thinking AI" in l)
+                      if "becomes its own person" in l)
     assert notice_idx <= 3, lines[:5]
     assert lines.index("Wren itself is MIT licensed:") > notice_idx
 

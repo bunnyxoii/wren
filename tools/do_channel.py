@@ -243,6 +243,26 @@ DIRECT_ACTIONS = (
             "think through",
         ),
     },
+    {
+        # "improve_design" (V40.12, design memory): look back
+        # at something Wren built or designed and say how it
+        # could be better — from the design record and its
+        # improvement notes, in the brain's own words. Read-only:
+        # it proposes, it never applies a change (applying is a
+        # build step, ledgered + announced when the user asks).
+        "name": "improve_design",
+        "description": "Look back at something Wren built or designed and say how it could be better, from its design record and notes.",
+        "args": '"design": string',
+        "arg_fields": ("design",),
+        "switch": "automation",
+        "side_effect": False,
+        "keywords": (
+            "improve the design", "improve that design",
+            "improve this design", "how could it be better",
+            "how could this be better", "make the design better",
+            "better version of", "improve what you built",
+        ),
+    },
 )
 
 _ACTION_BY_NAME = {a["name"]: a for a in DIRECT_ACTIONS}
@@ -1282,6 +1302,55 @@ def _run_research(args, base=None):
             "error": None}
 
 
+def _run_improve_design(args, base):
+    """Look back at a design Wren built and say how it could be
+    better — the record plus its improvement notes, as the
+    observation the brain answers from in its own words. Read
+    only: it proposes, it never applies a change. Never raises."""
+    from tools import design_memory as _dm
+    name = (args.get("design") or "").strip()
+    if not name:
+        return {"ok": False, "observation": "",
+                "error": "No design was named."}
+    records = _dm.list_active(base)
+    if not records:
+        return {"ok": True,
+                "observation": ("I have no design records yet — "
+                                "nothing built or designed to "
+                                "improve."),
+                "error": None}
+    needle = name.lower()
+    match = None
+    for row in records:
+        if needle in (row.get("name") or "").lower():
+            match = row
+            break
+    if match is None:
+        names = ", ".join(r.get("name") or "?" for r in records)
+        return {"ok": True,
+                "observation": ("I do not have a design called %r. "
+                                "The designs I have are: %s."
+                                % (name, names)),
+                "error": None}
+    lines = ["Design: %s" % (match.get("name") or "?"),
+             "What it is for: %s" % (match.get("purpose") or "?")]
+    for d in (match.get("decisions") or []):
+        lines.append("Decision: %s — why: %s"
+                     % (d.get("decision", ""), d.get("why", "")))
+    for x in (match.get("did_not_know") or []):
+        lines.append("What I did not know then: %s" % x)
+    for x in (match.get("could_be_better") or []):
+        lines.append("What could already be better: %s" % x)
+    for n in (match.get("notes") or []):
+        src = (" (from %s)" % n.get("source")) if n.get("source") \
+            else ""
+        lines.append("Note (%s%s): %s"
+                     % (n.get("kind", "note"), src,
+                        n.get("text", "")))
+    return {"ok": True, "observation": _truncate("\n".join(lines)),
+            "error": None}
+
+
 def _run_recall(args, store):
     from tools import forever_memory as fm
     query = (args.get("query") or "").strip()
@@ -1448,6 +1517,8 @@ _RUNNERS = {
     "workbench": lambda args, ctx: _run_workbench(
         args, ctx.get("switches"), ctx.get("base")),
     "think": lambda args, ctx: _run_think(args, ctx),
+    "improve_design": lambda args, ctx: _run_improve_design(
+        args, ctx.get("base")),
 }
 
 

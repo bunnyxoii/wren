@@ -67,6 +67,7 @@ DEFAULT_WATCHDOG_MS = 300
 # is a new string here AND a ``_try_*`` in tools/body_link.py.
 TRANSPORT_TYPES = frozenset({
     "wifi-mqtt", "bluetooth", "usb", "hotspot", "remote-tls",
+    "opc-ua", "ros2",
 })
 # Local transports, in the order fallback tries them when the
 # profile lists no fallback of its own. Remote is NEVER in this
@@ -209,9 +210,10 @@ def _validate_connection(connection, errors):
     if ctype not in TRANSPORT_TYPES:
         errors.append("connection.type %r is not a transport Wren "
                       "knows (wifi-mqtt, bluetooth, usb, hotspot, "
-                      "remote-tls)" % (ctype,))
+                      "remote-tls, opc-ua, ros2)" % (ctype,))
         return
-    if ctype in ("wifi-mqtt", "remote-tls") and not connection.get("host"):
+    if ctype in ("wifi-mqtt", "remote-tls", "opc-ua") \
+            and not connection.get("host"):
         errors.append("connection.host is required for %s" % ctype)
     port = connection.get("port")
     if port is not None and (not isinstance(port, int)
@@ -236,6 +238,29 @@ def _validate_connection(connection, errors):
                                   "transport %r" % (item,))
     if ctype == "remote-tls":
         ok, reason = check_remote_connection(connection)
+        if not ok:
+            errors.append(reason)
+    if ctype == "opc-ua":
+        ok, reason = check_opcua_connection(connection)
+        if not ok:
+            errors.append(reason)
+        for key in ("nodes", "sensor_nodes"):
+            mapping = connection.get(key)
+            if mapping is not None:
+                if not isinstance(mapping, dict):
+                    errors.append("connection.%s must be an object "
+                                  "mapping names to node IDs" % key)
+                else:
+                    for name, node_id in mapping.items():
+                        if not isinstance(name, str) \
+                                or not isinstance(node_id, str) \
+                                or not node_id:
+                            errors.append(
+                                "connection.%s must map names to "
+                                "node ID strings" % key)
+                            break
+    if ctype == "ros2":
+        ok, reason = check_ros2_connection(connection)
         if not ok:
             errors.append(reason)
     # Latency fields, when present, must be sane numbers.
@@ -290,6 +315,99 @@ def check_remote_connection(connection):
         return True, ""
     except Exception:
         return False, ("Remote connection could not be checked — "
+                       "refusing to attach.")
+
+
+def check_opcua_connection(connection):
+    """Is this OPC UA connection encrypted AND authenticated?
+    Returns (True, "") or (False, plain reason). Same rules as
+    remote-tls: TLS with client auth by username (reference) or
+    certificate — never plaintext, never anonymous. The auth
+    block holds REFERENCES (``username_ref`` / ``password_ref``)
+    or certificate PATHS, never the secrets themselves."""
+    try:
+        connection = connection or {}
+        if connection.get("type") != "opc-ua":
+            return True, ""
+        if connection.get("tls") is not True:
+            return False, ("OPC UA link must be encrypted (TLS) — "
+                           "connection.tls must be true; Wren never "
+                           "attaches to a remote body over an "
+                           "unencrypted link.")
+        auth = connection.get("auth")
+        if not isinstance(auth, dict):
+            return False, ("OPC UA link must be authenticated — "
+                           "connection.auth is required (username or "
+                           "certificate); Wren never attaches to a "
+                           "remote body without auth.")
+        for key in auth:
+            if key.lower() in _SECRET_KEYS:
+                return False, ("Credentials are never stored "
+                               "plaintext in the profile — %r holds "
+                               "a secret; use username_ref / "
+                               "password_ref or cert_path instead."
+                               % (key,))
+        method = auth.get("method")
+        if method == "username":
+            if not auth.get("username_ref"):
+                return False, ("OPC UA username auth needs "
+                               "auth.username_ref — a reference to "
+                               "the secure store, not the username "
+                               "itself.")
+            if not auth.get("password_ref"):
+                return False, ("OPC UA username auth needs "
+                               "auth.password_ref — a reference to "
+                               "the secure store, not the password "
+                               "itself.")
+        elif method == "certificate":
+            if not auth.get("cert_path"):
+                return False, ("OPC UA certificate auth needs "
+                               "auth.cert_path — the path to the "
+                               "client certificate.")
+            if not auth.get("key_path"):
+                return False, ("OPC UA certificate auth needs "
+                               "auth.key_path — the path to the "
+                               "client key.")
+        else:
+            return False, ("OPC UA auth.method must be \"username\" "
+                           "or \"certificate\", not %r." % (method,))
+        return True, ""
+    except Exception:
+        return False, ("OPC UA connection could not be checked — "
+                       "refusing to attach.")
+
+
+def check_ros2_connection(connection):
+    """Is this ROS2 connection sane? Returns (True, "") or
+    (False, plain reason). ROS2 uses DDS discovery (no host or
+    port, no TLS in the profile) — the checks are the domain ID
+    and the topic namespace, plus the no-secrets rule. Security
+    (SROS2 / DDS-Security) is a deployment choice: the ROS2
+    environment enforces it, and the transport refuses to run
+    when its environment cannot be loaded."""
+    try:
+        connection = connection or {}
+        if connection.get("type") != "ros2":
+            return True, ""
+        domain = connection.get("ros_domain_id")
+        if domain is not None and (not isinstance(domain, int)
+                                   or isinstance(domain, bool)
+                                   or domain < 0 or domain > 232):
+            return False, ("ROS2 ros_domain_id must be an integer "
+                           "from 0 to 232.")
+        namespace = connection.get("namespace")
+        if namespace is not None and (not isinstance(namespace, str)
+                                      or not namespace.startswith("/")):
+            return False, ("ROS2 namespace must be an absolute path "
+                           "(starting with '/').")
+        for key in ("nodes", "topics"):
+            mapping = connection.get(key)
+            if mapping is not None and not isinstance(mapping, dict):
+                return False, ("ROS2 connection.%s must be an object "
+                               "mapping names to topics." % key)
+        return True, ""
+    except Exception:
+        return False, ("ROS2 connection could not be checked — "
                        "refusing to attach.")
 
 

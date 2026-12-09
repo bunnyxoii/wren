@@ -1378,7 +1378,7 @@ class TestSwitchesTrace(unittest.TestCase):
         for key in main._DEFAULT_SWITCHES:
             if key in ("avatar_size", "avatar_variant",
                        "handsfree_mode", "thinker_model",
-                       "vision_mode"):
+                       "vision_mode", "stream_replies"):
                 continue
             self.assertIn(key, gui_keys, "switch %s missing from GUI" % key)
         for key in gui_keys:

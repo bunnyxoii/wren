@@ -777,3 +777,25 @@ def test_match_off_switch_missing_key_is_unknown_not_off(monkeypatch):
     assert [e["key"] for e in cap.match_off_switches(
         "can you watch my screen and tell me what you see?",
         {"master": True, "screen": False})] == ["screen"]
+
+
+def test_body_capability_lines_reach_the_brain_only_when_attached_and_on():
+    """V40.12 fix (post-ship pass FINDING 1): the brain's prompt
+    must list what the attached body can sense and move — but
+    only when a body is attached AND body_control is ON. Before
+    the fix, capability_lines() had no production caller and the
+    brain was never told about the body at all."""
+    from tools import body_profile as bp
+    profile = bp.KNOWN_BODIES["xlerobot"]
+    on = {"master": True, "body_control": True}
+    off = {"master": True, "body_control": False}
+    summary_on = cap.build_capabilities_summary(on, body_profile=profile)
+    assert "I can sense through XLeRobot" in summary_on
+    assert "I can move XLeRobot" in summary_on
+    summary_off = cap.build_capabilities_summary(
+        off, body_profile=profile)
+    assert "I can sense through" not in summary_off
+    assert "I can move" not in summary_off
+    summary_none = cap.build_capabilities_summary(on, body_profile=None)
+    assert "I can sense through" not in summary_none
+    assert "I can move" not in summary_none

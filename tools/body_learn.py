@@ -208,11 +208,16 @@ def learning_caps(profile):
 
 
 def _learning_allowed(body, base=None, switches=None):
-    """Both gates for learning: ``body_learning`` ON and a human
-    present and watching. Returns ``(allowed, reason)``."""
+    """The gates for learning: ``body_learning`` ON, ``body_control``
+    ON (the body must be attachable at all — learning never runs
+    without control, V40.12 fix), and a human present and watching.
+    Returns ``(allowed, reason)``."""
     sw = _switches(base, switches)
     if not sw.get("body_learning"):
         return False, "body_learning is OFF — learning is not allowed"
+    if not sw.get("body_control"):
+        return False, ("body_control is OFF — learning needs control; "
+                       "the body cannot be attached or moved")
     if not human_present_gate():
         return False, ("no human present and watching — learning "
                        "never runs while Bunny is asleep, away, or "

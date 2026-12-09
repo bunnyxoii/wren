@@ -388,12 +388,13 @@ def test_thought_door_through_cli_talk_path(tmp_path, monkeypatch):
     assert runner.prompts == ["the garden"]
 
 
-def test_features_file_still_95_headings_and_names_showing():
+def test_features_file_still_96_headings_and_names_showing():
     # 96 before the Private Mode removal (Nov 24) took its
-    # section out of SWITCHES_AND_FEATURES.md; 95 since.
+    # section out of SWITCHES_AND_FEATURES.md; 95 since; 96 again
+    # once V40.11 (Dec 8) adds the Robot Body section.
     text = (Path(__file__).resolve().parent.parent
             / "SWITCHES_AND_FEATURES.md").read_text(encoding="utf-8")
-    assert text.count("### ") == 95
+    assert text.count("### ") == 96
     flat = " ".join(text.split())
     assert "show me what you're thinking" in flat
     assert "an impression of that thought" in flat

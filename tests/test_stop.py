@@ -416,7 +416,8 @@ class GuiStopButtonTestCase(unittest.TestCase):
             started = threading.Event()
             release = threading.Event()
 
-            def fake_turn(text, owner_rec=None, name_flow=None):
+            def fake_turn(text, owner_rec=None, name_flow=None,
+                          body_profile=None):
                 # Mirror the real generation contract: hold the
                 # slot, clear the flag at the start, honour a
                 # stop by returning the stopped reply. Stage 5

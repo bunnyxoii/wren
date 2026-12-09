@@ -302,7 +302,7 @@ def test_always_listening_refuses_when_hearing_cannot_start(monkeypatch):
 
 # --- docs ----------------------------------------------------------
 
-def test_features_heading_count_stays_95():
+def test_features_heading_count_stays_96():
     """The Learned voice section (Nov 16, V28, item 8) adds one
     ### heading, the Self-summary section (Nov 16, V28, item 9)
     adds one, and the Watch-and-listen section (Nov 16, V28,
@@ -310,7 +310,8 @@ def test_features_heading_count_stays_95():
     more: Hearing sounds (the audio stack, Nov 17) and
     Handling the day's work (the day-runner note, Nov 18) —
     the count moves 94 -> 96. Nov 24 removes the Private Mode
-    section, so the count moves 96 -> 95. Before that, 91 once the
+    section, so the count moves 96 -> 95. V40.11 (Dec 8) adds the
+    Robot Body section, so the count moves 95 -> 96. Before that, 91 once the
     Pictures and files in chat section (Nov 15, V26) added its
     heading on top of the Trust section (Nov 15) and the
     Machine learning section (Nov 15, Stage 2)."""
@@ -318,8 +319,8 @@ def test_features_heading_count_stays_95():
         encoding="utf-8")
     headings = [line for line in text.splitlines()
                 if line.startswith("### ")]
-    assert len(headings) == 95, (
-        "features file has %d ### headings, expected 95"
+    assert len(headings) == 96, (
+        "features file has %d ### headings, expected 96"
         % len(headings))
     assert "Always-listening voice mode" in text
     assert "best with headphones" in text.lower()

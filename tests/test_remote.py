@@ -742,9 +742,13 @@ def test_switch_trace_and_features_file():
     # The vision_mode setting (Nov 28, V40.2) adds one entry —
     # the counts move 61 -> 62, 62 -> 63, 58 stays 58 — and
     # no heading (documented in the existing Vision section).
-    assert len(mainmod._DEFAULT_SWITCHES) == 67
-    assert len(switches_info._DEFAULTS) == 68
-    assert len(switches_info.SWITCHES) == 62
+    # V40.11 (Dec 8) adds two switches (body_control,
+    # body_learning) and one ### heading (Robot Body section):
+    # main 67 -> 69, _DEFAULTS 68 -> 70, SWITCHES 62 -> 64,
+    # headings 95 -> 96.
+    assert len(mainmod._DEFAULT_SWITCHES) == 69
+    assert len(switches_info._DEFAULTS) == 70
+    assert len(switches_info.SWITCHES) == 64
     text = (BASE / "SWITCHES_AND_FEATURES.md").read_text(
         encoding="utf-8")
     assert "### Remote access — default OFF (Stage 5 S5)" in text
@@ -806,4 +810,4 @@ def test_switch_trace_and_features_file():
     assert "### Machine learning — default ON where the " \
         "machine can train, OFF where it cannot" in text
     assert "### Trust — who is safe and who is not" in text
-    assert text.count("### ") == 95
+    assert text.count("### ") == 96
