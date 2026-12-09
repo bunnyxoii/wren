@@ -142,7 +142,7 @@ These are the models Wren was tested with. They are examples, not requirements �
 **Programming** — for writing and running code:
 - Qwen2.5-Coder 7B abliterated (4.68 GB) — tested Dec 8, wrote and ran code — https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF
 
-**Picture (image generation)** — for making pictures. Wren can use any image model you point it at — SD 1.5, SD Turbo, SDXL, or a single model file. Big models running on a server are being added next:
+**Picture (image generation)** — for making pictures. Wren can use any image model you point it at — SD 1.5, SD Turbo, SDXL, or a single model file. If Wren is running on a powerful machine or a server, it can use a large model right there on that machine, no connection to anywhere else needed:
 - SD Turbo — one picture model you can use (weights are a separate download, not in the repo and not run in the live tests yet) — https://huggingface.co/stabilityai/sd-turbo
 
 **Security (pen testing)** — for security work on authorised targets:
