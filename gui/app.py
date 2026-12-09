@@ -1384,12 +1384,17 @@ class WrenGui:
     def _build(self):
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True)
+        # Tab-bar fit (V40.11): 14 tabs now — shrink the tab text
+        # a little so every title stays readable at the default
+        # window size instead of the last tabs being clipped off.
+        self._fit_tab_bar()
         self._build_chat()
         self._build_letters()
         self._build_memory()
         self._build_tools()
         self._build_switches()
         self._build_models()
+        self._build_body()
         self._build_projects()
         self._build_diagnostics()
         self._build_guide()
@@ -9753,6 +9758,1493 @@ class WrenGui:
             self._picker_refresh()
 
         self._run_in_thread("Checking models", _work, _done)
+
+    # -- Robot Body (V40.11) ------------------------------------------
+
+    def _fit_tab_bar(self):
+        """Shrink the tab bar just enough that all 14 tabs fit.
+
+        ttk.Notebook has no scrolling tab bar: tabs that do not fit
+        are clipped off and unreachable. The 13 old titles already
+        take ~968 px at the default font; adding "Robot Body" would
+        push the bar past the 980 px default window. A 9 pt tab
+        font with 3 px side padding needs ~928 px for all 14 titles
+        (measured under Xvfb), so every tab stays readable at the
+        default size. Only the tab font changes — every other
+        widget keeps the default font. Guarded: if the style will
+        not take it, the tabs keep the old look instead of crashing.
+        """
+        try:
+            from tkinter import font as _tkfont
+            base = _tkfont.nametofont("TkDefaultFont")
+            tab_font = _tkfont.Font(family=base.cget("family"),
+                                    size=9, weight="normal")
+            self._tab_font = tab_font  # kept alive: the style holds it
+            ttk.Style().configure("TNotebook.Tab", font=tab_font,
+                                  padding=(3, 2))
+        except Exception:
+            pass
+
+    def _build_body(self):
+        """The Robot Body tab (V40.11, report §8.2).
+
+        Top to bottom: big red STOP (always visible, above the
+        scroll area), status line, the remote-control line, attach
+        row, live body diagram drawn from the profile's joints,
+        what Wren is doing now, what this body can sense and do,
+        people in this session, editable profile, test-one-joint,
+        Teach me, what Wren has learned, movement log. The body
+        control switch itself stays in the Switches tab — this tab
+        is the control surface, permission lives there. When the
+        switch is OFF the tab says so and Attach does nothing.
+
+        The body modules (tools/body_profile, body_link,
+        body_safety) are imported lazily inside the methods that
+        need them, so the tab still builds while another wave is
+        writing them; a missing module shows as plain text, never
+        a crash and never a dead button pretending to work.
+        """
+        f = self._tab("Robot Body")
+        self._body_tab = f
+        # -- state (all plain attributes, no module needed) ---------
+        self._body_link = None
+        self._body_profile = None
+        self._body_profile_key = ""
+        self._body_estop_latched = False
+        self._body_teaching = False
+        self._body_teach_start = None
+        self._body_teach_frames = []
+        self._body_current = {"skill": "idle", "joints_moving": [],
+                              "next": "nothing right now"}
+        self._body_joint_results = {}
+        self._body_people = None  # lazy SessionPeople (Wave B)
+        self._body_use_fake = False  # tests set this: FakeBodyLink only
+        # -- STOP row: OUTSIDE the scroll area so it is always
+        # visible at the very top, even when the tab is scrolled. --
+        stop_row = ttk.Frame(f)
+        stop_row.pack(fill="x", pady=(0, 6))
+        self._body_stop_btn = tk.Button(
+            stop_row, text="STOP", bg="#cc0000", fg="white",
+            activebackground="#ff0000", activeforeground="white",
+            font=("TkDefaultFont", 14, "bold"), width=10,
+            command=self._body_stop)
+        self._body_stop_btn._theme_keep_bg = True
+        self._body_stop_btn.pack(side="left")
+        ttk.Label(stop_row, text=("Stops the body now. The physical "
+                                  "button on the body is the real stop; "
+                                  "this is the backup."),
+                  wraplength=700, justify="left").pack(
+                      side="left", padx=(8, 0))
+        self._body_clear_stop_btn = ttk.Button(
+            stop_row, text="Clear stop",
+            command=self._body_clear_stop, state="disabled")
+        self._body_clear_stop_btn.pack(side="right")
+        # -- scrollable content (same Canvas pattern as Models) ----
+        canvas = tk.Canvas(f, highlightthickness=0)
+        scroll = ttk.Scrollbar(f, orient="vertical",
+                               command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        inner = ttk.Frame(canvas)
+        self._body_canvas = canvas
+        self._body_inner = inner
+        self._body_window = canvas.create_window(
+            (0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda _e: canvas.configure(
+            scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(
+            self._body_window, width=e.width))
+        # -- status line + remote-control line ----------------------
+        self._body_status_var = tk.StringVar(value="Not attached")
+        ttk.Label(inner, textvariable=self._body_status_var,
+                  wraplength=900, justify="left").pack(
+                      anchor="w", pady=(0, 2))
+        ttk.Label(inner, text=("Wren can control any robot body "
+                               "from toy to industrial."),
+                  wraplength=900, justify="left").pack(anchor="w")
+        # -- attach row ---------------------------------------------
+        attach_row = ttk.Frame(inner)
+        attach_row.pack(fill="x", pady=(6, 0))
+        ttk.Label(attach_row, text="Pick a body:").pack(side="left")
+        self._body_pick_var = tk.StringVar(value="XLeRobot")
+        self._body_pick_box = ttk.Combobox(
+            attach_row, textvariable=self._body_pick_var, width=16,
+            state="readonly", values=("SO-101 arm", "LeKiwi base",
+                                      "XLeRobot", "New body"))
+        self._body_pick_box.pack(side="left", padx=4)
+        self._body_pick_box.bind("<<ComboboxSelected>>",
+                                 lambda _e: self._body_load_template())
+        self._body_attach_btn = ttk.Button(
+            attach_row, text="Attach",
+            command=self._body_attach)
+        self._body_attach_btn.pack(side="left", padx=2)
+        self._body_detach_btn = ttk.Button(
+            attach_row, text="Detach",
+            command=self._body_detach)
+        self._body_detach_btn.pack(side="left", padx=2)
+        self._body_home_btn = ttk.Button(
+            attach_row, text="Go home",
+            command=self._body_go_home)
+        self._body_home_btn.pack(side="left", padx=2)
+        # -- live body diagram --------------------------------------
+        ttk.Label(inner, text="Body — live drawing from the profile:",
+                  ).pack(anchor="w", pady=(8, 0))
+        self._body_diagram = tk.Canvas(inner, height=260, bg="white",
+                                       highlightthickness=1,
+                                       highlightbackground="gray")
+        self._body_diagram._theme_keep_bg = True
+        self._body_diagram.pack(fill="x", pady=2)
+        # -- what Wren is doing now ---------------------------------
+        self._body_doing_var = tk.StringVar(
+            value="Doing now: idle — no joints moving. "
+                  "Next: nothing right now.")
+        ttk.Label(inner, textvariable=self._body_doing_var,
+                  wraplength=900, justify="left").pack(
+                      anchor="w", pady=(4, 0))
+        # -- what this body can sense and do ------------------------
+        self._body_caps_var = tk.StringVar(
+            value="Senses and actions: pick a body above.")
+        ttk.Label(inner, textvariable=self._body_caps_var,
+                  wraplength=900, justify="left").pack(
+                      anchor="w", pady=(2, 0))
+        # -- people in this session (Wave B, session-only) ----------
+        people_box = ttk.LabelFrame(inner, text="People in this session")
+        people_box.pack(fill="x", pady=(8, 0))
+        ttk.Label(people_box, text=(
+            "Wren remembers who is who for this session only — the "
+            "owner first. When the session ends the labels are "
+            "forgotten; names are remembered, faces and voices are "
+            "not."), wraplength=880, justify="left").pack(
+                anchor="w", padx=4, pady=2)
+        people_row = ttk.Frame(people_box)
+        people_row.pack(fill="x", padx=4, pady=2)
+        ttk.Label(people_row, text="Name:").pack(side="left")
+        self._body_person_var = tk.StringVar(value="")
+        ttk.Entry(people_row, textvariable=self._body_person_var,
+                  width=24).pack(side="left", padx=4)
+        self._body_person_owner_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(people_row, text="Owner",
+                        variable=self._body_person_owner_var).pack(
+                            side="left")
+        ttk.Button(people_row, text="Introduce",
+                   command=self._body_introduce_person).pack(
+                       side="left", padx=4)
+        ttk.Button(people_row, text="Forget everyone",
+                   command=self._body_forget_people).pack(side="left")
+        self._body_people_var = tk.StringVar(
+            value="No one introduced yet this session.")
+        ttk.Label(people_box, textvariable=self._body_people_var,
+                  wraplength=880, justify="left").pack(
+                      anchor="w", padx=4, pady=2)
+        # -- editable profile ---------------------------------------
+        prof_box = ttk.LabelFrame(inner, text="Body profile — editable")
+        prof_box.pack(fill="x", pady=(8, 0))
+        self._body_name_var = tk.StringVar(value="")
+        self._body_conn_var = tk.StringVar(value="wifi-mqtt")
+        self._body_host_var = tk.StringVar(value="")
+        self._body_port_var = tk.StringVar(value="")
+        self._body_speed_var = tk.StringVar(value="100")
+        self._body_grip_var = tk.StringVar(value="5")
+        self._body_step_var = tk.StringVar(value="15")
+        _fields = [
+            ("Name:", self._body_name_var, 24,
+             "What this body is called."),
+            ("Connection:", self._body_conn_var, 16,
+             "wifi-mqtt, bluetooth, usb, hotspot, or fake."),
+            ("Host / address:", self._body_host_var, 24,
+             "Where to reach the body on the network."),
+            ("Port:", self._body_port_var, 8, "Network port."),
+            ("Top hand speed (mm/s):", self._body_speed_var, 8,
+             "Safety limit — how fast the hand may move."),
+            ("Hardest grip (N):", self._body_grip_var, 8,
+             "Safety limit — how hard the gripper may squeeze."),
+            ("Biggest joint step (deg):", self._body_step_var, 8,
+             "Safety limit — biggest single joint move."),
+        ]
+        for label, var, width, hint in _fields:
+            row = ttk.Frame(prof_box)
+            row.pack(fill="x", padx=4, pady=1)
+            ttk.Label(row, text=label, width=24, anchor="w").pack(
+                side="left")
+            ttk.Entry(row, textvariable=var, width=width).pack(
+                side="left")
+            ttk.Label(row, text=hint, wraplength=520,
+                      justify="left").pack(side="left", padx=(8, 0))
+        prof_btns = ttk.Frame(prof_box)
+        prof_btns.pack(fill="x", padx=4, pady=4)
+        ttk.Button(prof_btns, text="Save profile",
+                   command=self._body_save_profile).pack(side="left")
+        ttk.Button(prof_btns, text="New body",
+                   command=self._body_new_profile).pack(
+                       side="left", padx=4)
+        self._body_change_var = tk.StringVar(value="")
+        ttk.Label(prof_box, textvariable=self._body_change_var,
+                  wraplength=880, justify="left").pack(
+                      anchor="w", padx=4, pady=2)
+        # -- test one joint -----------------------------------------
+        joint_box = ttk.LabelFrame(inner, text="Test one joint")
+        joint_box.pack(fill="x", pady=(8, 0))
+        ttk.Label(joint_box, text=(
+            "Moves one joint a few degrees, slowly, and back — and "
+            "shows what was commanded against what the joint "
+            "reported."), wraplength=880, justify="left").pack(
+                anchor="w", padx=4, pady=2)
+        self._body_joint_frame = ttk.Frame(joint_box)
+        self._body_joint_frame.pack(fill="x", padx=4, pady=2)
+        self._body_joint_result_var = tk.StringVar(
+            value="No joint tested yet.")
+        ttk.Label(joint_box, textvariable=self._body_joint_result_var,
+                  wraplength=880, justify="left").pack(
+                      anchor="w", padx=4, pady=2)
+        # -- teach me -----------------------------------------------
+        teach_box = ttk.LabelFrame(inner, text="Teach me")
+        teach_box.pack(fill="x", pady=(8, 0))
+        ttk.Label(teach_box, text=(
+            "Show Wren a movement by moving the body yourself — "
+            "Wren records it as a demonstration to learn from."),
+            wraplength=880, justify="left").pack(
+                anchor="w", padx=4, pady=2)
+        teach_row = ttk.Frame(teach_box)
+        teach_row.pack(fill="x", padx=4, pady=2)
+        self._body_teach_btn = ttk.Button(
+            teach_row, text="Teach me",
+            command=self._body_teach_toggle)
+        self._body_teach_btn.pack(side="left")
+        self._body_teach_var = tk.StringVar(value="")
+        ttk.Label(teach_row, textvariable=self._body_teach_var,
+                  wraplength=700, justify="left").pack(
+                      side="left", padx=(8, 0))
+        # -- what Wren has learned ----------------------------------
+        learn_box = ttk.LabelFrame(inner, text="What Wren has learned")
+        learn_box.pack(fill="x", pady=(8, 0))
+        self._body_learned_text = tk.Text(learn_box, wrap="word",
+                                          height=6, state="disabled")
+        self._body_learned_text.pack(fill="x", padx=4, pady=2)
+        ttk.Button(learn_box, text="Refresh what Wren learned",
+                   command=self._body_refresh_learned).pack(
+                       anchor="w", padx=4, pady=2)
+        # -- movement log -------------------------------------------
+        log_box = ttk.LabelFrame(inner, text="Movement log")
+        log_box.pack(fill="x", pady=(8, 0))
+        self._body_log_text = tk.Text(log_box, wrap="word", height=8,
+                                     state="disabled")
+        self._body_log_text.pack(fill="x", padx=4, pady=2)
+        ttk.Button(log_box, text="Refresh movement log",
+                   command=self._body_refresh_log).pack(
+                       anchor="w", padx=4, pady=2)
+        # -- first paint, then the live refresh tick ----------------
+        self._body_load_template()
+        self._body_refresh_status()
+        self._body_refresh_learned()
+        self._body_refresh_log()
+        self._body_refresh_tick()
+        self._body_heartbeat_pump()
+
+    def _body_heartbeat_pump(self):
+        """The 10 Hz heartbeat (report §3.3): while a body is
+        attached, Wren says 'I am still here' ten times a second.
+        Without it the link's 300 ms watchdog marks the body dead
+        and the body stops itself — the status line would say
+        'Connection lost' on a healthy body. A dropped link
+        answers no heartbeat, so the pump can never mask a real
+        drop. Guarded and self-stopping when the window is gone.
+        """
+        try:
+            if not self.root.winfo_exists():
+                return
+        except Exception:
+            return
+        try:
+            link = self._body_link
+            if link is not None and not self._body_estop_latched:
+                try:
+                    link.heartbeat()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            self.root.after(100, self._body_heartbeat_pump)
+        except Exception:
+            pass
+
+    # -- Robot Body helpers -----------------------------------------
+
+    def _body_control_on(self):
+        """The body_control switch (Switches tab, Wave A): OFF
+        means cannot use. Missing switch (Wave A not landed yet)
+        reads as OFF — safe, never on by accident."""
+        try:
+            return bool(switches_info.read_switches().get(
+                "body_control", False))
+        except Exception:
+            return False
+
+    def _body_learning_on(self):
+        try:
+            return bool(switches_info.read_switches().get(
+                "body_learning", False))
+        except Exception:
+            return False
+
+    def _body_log(self, action, did, outcome="ok"):
+        """One body action in the action ledger — the same record
+        the movement log reads back. Never raises."""
+        try:
+            from tools import action_ledger as _ledger
+            _ledger.record(action="body " + action, did=did,
+                           outcome=outcome)
+        except Exception:
+            pass
+
+    def _body_confirm(self, prompt):
+        """Ask 'are you sure?' — a method so tests can answer
+        without opening a dialog."""
+        try:
+            return bool(messagebox.askyesno(
+                "Change a safety limit", prompt))
+        except Exception:
+            return False
+
+    def _body_joints(self, profile):
+        """Every joint in the profile, whatever shape the body is:
+        (limb name, joint dict). Reads the contract's ``limbs``
+        and the report's ``arms``/``legs`` spellings, plus the
+        head/neck pan and tilt. Never hardcoded to one body."""
+        joints = []
+        try:
+            for section in ("limbs", "arms", "legs"):
+                for limb in (profile or {}).get(section) or []:
+                    lname = limb.get("name") or limb.get("side") or section
+                    for joint in limb.get("joints") or []:
+                        joints.append((str(lname), dict(joint)))
+            head = (profile or {}).get("head") or {}
+            neck = head.get("neck") or {}
+            for key in ("pan", "tilt"):
+                joint = neck.get(key)
+                if isinstance(joint, dict):
+                    entry = dict(joint)
+                    entry.setdefault("name", "neck_" + key)
+                    entry.setdefault("home_deg", 0)
+                    joints.append(("head", entry))
+        except Exception:
+            pass
+        return joints
+
+    def _body_joint_angles(self):
+        """Current joint angles in degrees: the attached link's
+        report when there is one, else each joint's home position
+        from the profile."""
+        angles = {}
+        try:
+            link = self._body_link
+            if link is not None:
+                # Wave A: the fake (and real) link reports live
+                # positions through positions(); status() carries
+                # no joint angles.
+                positions = None
+                try:
+                    positions = link.positions()
+                except Exception:
+                    positions = None
+                if isinstance(positions, dict):
+                    reported = positions
+                else:
+                    reported = (link.status() or {}).get("joints") or {}
+                if isinstance(reported, dict):
+                    for name, deg in reported.items():
+                        try:
+                            angles[str(name)] = float(deg)
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+        for _limb, joint in self._body_joints(self._body_profile):
+            name = str(joint.get("name") or "")
+            if name and name not in angles:
+                try:
+                    angles[name] = float(joint.get("home_deg", 0))
+                except Exception:
+                    angles[name] = 0.0
+        return angles
+
+    def _body_status_text(self):
+        """The status line, in plain words."""
+        if not self._body_control_on():
+            return ("Body control is OFF — Wren cannot move the body. "
+                    "Turn it on in the Switches tab.")
+        if self._body_estop_latched:
+            return ("STOPPED — the body stopped. Press Clear stop "
+                    "when it is safe to move again.")
+        link = self._body_link
+        if link is None:
+            return "Not attached"
+        try:
+            status = link.status() or {}
+        except Exception:
+            status = {}
+        if not status.get("heartbeat_alive", True):
+            return ("Connection lost — the body stopped itself. "
+                    "Attach again to start over.")
+        name = (self._body_profile or {}).get("name") or "body"
+        battery = status.get("battery_percent")
+        battery_txt = ("battery %s%%" % battery
+                       if battery is not None else "battery unknown")
+        transport = status.get("transport") or "simulated"
+        return ("Attached to %s — %s — body control ON — "
+                "heartbeat alive (%s)" % (name, battery_txt, transport))
+
+    def _body_refresh_status(self):
+        try:
+            link = self._body_link
+            if link is not None:
+                # Asking the link for its status IS Wren checking
+                # in: send one heartbeat first, so the 300 ms
+                # watchdog never calls a healthy body dead just
+                # because the last tick was a moment ago. A
+                # dropped link answers no heartbeat, so this can
+                # never mask a real drop.
+                try:
+                    link.heartbeat()
+                except Exception:
+                    pass
+            self._body_status_var.set(self._body_status_text())
+        except Exception:
+            pass
+
+    def _body_set_doing(self, skill, joints_moving, next_text):
+        self._body_current = {"skill": skill,
+                              "joints_moving": list(joints_moving),
+                              "next": next_text}
+        try:
+            moving = (", ".join(joints_moving)
+                      if joints_moving else "no joints moving")
+            self._body_doing_var.set(
+                "Doing now: %s — %s. Next: %s."
+                % (skill, moving, next_text))
+        except Exception:
+            pass
+
+    def _body_refresh_tick(self):
+        """Live tick, once a second: status line, diagram, teach
+        timer, people list. Guarded and self-stopping when the
+        window is gone, so it can never crash a test teardown."""
+        try:
+            if not self.root.winfo_exists():
+                return
+        except Exception:
+            return
+        try:
+            self._body_refresh_status()
+            self._body_draw_diagram()
+            if self._body_teaching and self._body_teach_start:
+                elapsed = time.time() - self._body_teach_start
+                self._body_teach_var.set(
+                    "Recording %d:%02d — Move the arm now — press "
+                    "Done when finished."
+                    % (int(elapsed // 60), int(elapsed % 60)))
+                try:
+                    angles = self._body_joint_angles()
+                    self._body_teach_frames.append(
+                        {"t": round(elapsed, 2), "joints": angles})
+                except Exception:
+                    pass
+            self._body_refresh_people_label()
+        except Exception:
+            pass
+        try:
+            self.root.after(1000, self._body_refresh_tick)
+        except Exception:
+            pass
+
+    def _body_draw_diagram(self):
+        """Stick-figure drawing of THIS body, from the profile's
+        joints at their current angles. Any shape: arms chain up
+        from the torso, legs chain down, wheels draw as circles."""
+        try:
+            canvas = self._body_diagram
+            canvas.delete("all")
+        except Exception:
+            return
+        profile = self._body_profile or {}
+        if not profile:
+            canvas.create_text(10, 20, anchor="nw",
+                               text="Pick a body above to see its drawing.")
+            return
+        try:
+            width = max(int(canvas.winfo_width()), 200)
+        except Exception:
+            width = 400
+        angles = self._body_joint_angles()
+        joints = self._body_joints(profile)
+        # Torso in the middle, base at the bottom.
+        cx, top = width // 2, 30
+        canvas.create_rectangle(cx - 25, top + 30, cx + 25, top + 90,
+                                outline="black")
+        canvas.create_text(cx, top + 60, text="body")
+        # Head: circle above the torso. The neck joints have no
+        # chain of their own — their angles are listed in the
+        # caption below, so nothing is drawn over the arm labels.
+        canvas.create_oval(cx - 15, top, cx + 15, top + 30,
+                           outline="black")
+        neck = [j for _l, j in joints if _l == "head"]
+        # Base: wheels as circles, legs as chains, else a plate.
+        locomotion = profile.get("locomotion") or {}
+        base_y = top + 90
+        if (locomotion.get("type") or "") == "wheels":
+            for dx in (-40, 40):
+                canvas.create_oval(cx + dx - 14, base_y, cx + dx + 14,
+                                   base_y + 28, outline="black")
+            canvas.create_text(cx, base_y + 42, text="wheels")
+        elif profile.get("legs"):
+            canvas.create_text(cx, base_y + 14, text="legs — see joints")
+        else:
+            canvas.create_rectangle(cx - 40, base_y, cx + 40, base_y + 8,
+                                    outline="black")
+        # Limbs: one chain per limb, spread around the torso so a
+        # wide chain cannot run off the canvas edge. Each joint
+        # carries only its angle on the drawing (short, so labels
+        # cannot pile up); the joint names, in order, are listed
+        # underneath, one line per limb.
+        limbs = []
+        seen = []
+        for limb, joint in joints:
+            if limb == "head":
+                continue
+            if limb not in seen:
+                seen.append(limb)
+                limbs.append(limb)
+        anchors = {}
+        n_limbs = max(len(limbs), 1)
+        for i, limb in enumerate(limbs):
+            anchors[limb] = (cx + (i - (n_limbs - 1) / 2.0) * 130,
+                             top + 45 if "arm" in limb or i % 2 == 0
+                             else top + 90)
+        import math as _math
+        for limb in limbs:
+            x, y = anchors[limb]
+            heading = 0.0  # degrees from straight up, clockwise
+            going_up = y <= top + 60
+            joint_no = 0
+            for _l, joint in [(a, b) for a, b in joints if a == limb]:
+                name = str(joint.get("name") or "")
+                try:
+                    heading += float(angles.get(name, joint.get(
+                        "home_deg", 0)))
+                except Exception:
+                    pass
+                rad = _math.radians(heading)
+                length = 34
+                dx = _math.sin(rad) * length
+                dy = -_math.cos(rad) * length
+                if not going_up:
+                    dy = -dy
+                x2, y2 = x + dx, y + dy
+                canvas.create_line(x, y, x2, y2, width=2)
+                canvas.create_oval(x - 4, y - 4, x + 4, y + 4,
+                                   outline="black", fill="white")
+                # Angle only, beside the segment, alternating
+                # sides: short enough that neighbouring labels
+                # cannot overlap, even on a bent chain.
+                seg_len = _math.hypot(dx, dy) or 1.0
+                nx, ny = -dy / seg_len, dx / seg_len
+                side = 1 if joint_no % 2 == 0 else -1
+                mx, my = (x + x2) / 2 + nx * 14 * side, \
+                    (y + y2) / 2 + ny * 14 * side
+                canvas.create_text(mx, my, text="%d°" % (
+                    angles.get(name, 0)))
+                x, y = x2, y2
+                joint_no += 1
+        caption_y = base_y + 58
+        if neck:
+            canvas.create_text(
+                10, caption_y, anchor="nw",
+                text="head: " + ", ".join(
+                    "%s %d°" % (j.get("name"), angles.get(
+                        str(j.get("name")), 0)) for j in neck))
+            caption_y += 16
+        for limb in limbs:
+            names = [str(j.get("name") or "") for _l, j in joints
+                     if _l == limb and j.get("name")]
+            canvas.create_text(10, caption_y, anchor="nw",
+                               text="%s: %s" % (
+                                   limb, ", ".join(names)))
+            caption_y += 16
+        if not limbs and not profile.get("legs"):
+            canvas.create_text(10, base_y + 30, anchor="nw",
+                               text="No joints in this profile yet.")
+
+    def _body_known_templates(self):
+        """Known-body templates: Wave A's KNOWN_BODIES when it has
+        landed; until then a small fallback built from the Dec 7
+        report (§2.2/§8) so the picker still works. The fallback is
+        marked as such and goes away when Wave A lands."""
+        try:
+            from tools import body_profile as _bp
+            known = getattr(_bp, "KNOWN_BODIES", None)
+            if isinstance(known, dict) and known:
+                return known
+        except Exception:
+            pass
+        # --- FALLBACK templates (report §2.2 shapes) ---
+        def _arm_joints(prefix, base_id):
+            names = ["shoulder_pan", "shoulder_lift", "elbow",
+                     "wrist_flex", "wrist_roll"]
+            ranges = [(-90, 90), (-90, 90), (0, 120), (-90, 90),
+                      (-180, 180)]
+            homes = [0, 0, 90, 0, 0]
+            return [{"name": n, "servo_id": base_id + i,
+                     "min_deg": lo, "max_deg": hi,
+                     "max_speed_deg_s": 30, "home_deg": h}
+                    for i, (n, (lo, hi), h) in
+                    enumerate(zip(names, ranges, homes))]
+        return {
+            "so-101": {
+                "format": "wren-body-profile", "version": 1,
+                "name": "SO-101", "kind": "single-arm",
+                "notes": "Fallback template — Wave A KNOWN_BODIES "
+                         "not landed yet.",
+                "connection": {"type": "usb", "host": "", "port": 0,
+                               "heartbeat_hz": 10, "watchdog_ms": 300,
+                               "fallback": ["bluetooth"]},
+                "limbs": [{"name": "arm", "kind": "arm",
+                           "joints": _arm_joints("arm", 1),
+                           "gripper": {"servo_id": 6, "type": "1-dof",
+                                     "open_deg": 0, "closed_deg": 90,
+                                     "max_force_n": 5}}],
+                "safety": {"max_tool_speed_mm_s": 100,
+                           "max_grip_force_n": 5,
+                           "max_joint_step_deg": 15,
+                           "forbidden_zones": [],
+                           "human_must_be_present": True,
+                           "estop": "hardware-button"},
+                "home": {"arm_deg": [0, 0, 90, 0, 0],
+                         "gripper": "open", "base": "stopped"},
+            },
+            "lekiwi": {
+                "format": "wren-body-profile", "version": 1,
+                "name": "LeKiwi", "kind": "wheeled-single-arm",
+                "notes": "Fallback template — Wave A KNOWN_BODIES "
+                         "not landed yet.",
+                "connection": {"type": "wifi-mqtt",
+                               "host": "192.168.1.50", "port": 1883,
+                               "heartbeat_hz": 10, "watchdog_ms": 300,
+                               "fallback": ["bluetooth", "usb"]},
+                "locomotion": {"type": "wheels", "max_speed_m_s": 0.2,
+                               "max_turn_deg_s": 30, "can_move": True},
+                "limbs": [{"name": "arm", "kind": "arm",
+                           "joints": _arm_joints("arm", 1),
+                           "gripper": {"servo_id": 6, "type": "1-dof",
+                                     "open_deg": 0, "closed_deg": 90,
+                                     "max_force_n": 5}}],
+                "safety": {"max_tool_speed_mm_s": 100,
+                           "max_grip_force_n": 5,
+                           "max_joint_step_deg": 15,
+                           "forbidden_zones": [],
+                           "human_must_be_present": True,
+                           "estop": "hardware-button"},
+                "home": {"arm_deg": [0, 0, 90, 0, 0],
+                         "gripper": "open", "base": "stopped"},
+            },
+            "xlerobot": {
+                "format": "wren-body-profile", "version": 1,
+                "name": "XLeRobot", "kind": "wheeled-dual-arm",
+                "notes": "Fallback template — Wave A KNOWN_BODIES "
+                         "not landed yet.",
+                "connection": {"type": "wifi-mqtt",
+                               "host": "192.168.1.50", "port": 1883,
+                               "command_topic": "wren/body/xlerobot/command",
+                               "status_topic": "wren/body/xlerobot/status",
+                               "heartbeat_hz": 10, "watchdog_ms": 300,
+                               "fallback": ["bluetooth", "usb"]},
+                "locomotion": {"type": "wheels", "max_speed_m_s": 0.2,
+                               "max_turn_deg_s": 30, "can_move": True},
+                "limbs": [{"name": "left_arm", "kind": "arm",
+                           "joints": _arm_joints("left", 1),
+                           "gripper": {"servo_id": 6, "type": "1-dof",
+                                     "open_deg": 0, "closed_deg": 90,
+                                     "max_force_n": 5}},
+                          {"name": "right_arm", "kind": "arm",
+                           "joints": _arm_joints("right", 11),
+                           "gripper": {"servo_id": 16, "type": "1-dof",
+                                     "open_deg": 0, "closed_deg": 90,
+                                     "max_force_n": 5}}],
+                "head": {"cameras": [{"type": "rgb", "where": "head",
+                                      "resolution": "640x480"}],
+                         "neck": {"pan": {"servo_id": 20,
+                                          "min_deg": -90, "max_deg": 90,
+                                          "home_deg": 0},
+                                  "tilt": {"servo_id": 21,
+                                           "min_deg": -30, "max_deg": 30,
+                                           "home_deg": 0}},
+                         "microphones": [{"type": "array",
+                                          "where": "head"}],
+                         "speakers": [{"type": "speaker",
+                                       "where": "torso"}]},
+                "sensors": [{"type": "imu", "where": "torso",
+                             "reports": "tilt"},
+                            {"type": "touch", "where": "left_palm",
+                             "reports": "contact"},
+                            {"type": "battery",
+                             "reports": "voltage_percent"}],
+                "safety": {"max_tool_speed_mm_s": 100,
+                           "max_grip_force_n": 5,
+                           "max_joint_step_deg": 15,
+                           "forbidden_zones": [],
+                           "human_must_be_present": True,
+                           "estop": "hardware-button"},
+                "home": {"left_arm_deg": [0, 0, 90, 0, 0],
+                         "right_arm_deg": [0, 0, 90, 0, 0],
+                         "gripper": "open", "base": "stopped"},
+            },
+        }
+
+    def _body_template_for_pick(self, pick):
+        key = {"SO-101 arm": "so-101", "LeKiwi base": "lekiwi",
+               "XLeRobot": "xlerobot"}.get(pick or "")
+        if not key:
+            return None, ""
+        return self._body_known_templates().get(key), key
+
+    def _body_load_template(self):
+        """Fill the editor from the picked known body (or clear it
+        for 'New body')."""
+        pick = self._body_pick_var.get()
+        template, key = self._body_template_for_pick(pick)
+        if template is None:
+            self._body_new_profile()
+            return
+        self._body_profile = json.loads(json.dumps(template))
+        self._body_profile_key = key
+        self._body_fill_editor(self._body_profile)
+        self._body_after_profile_change()
+
+    def _body_new_profile(self):
+        """The six-field minimum (report §2.3): name, connection,
+        joints (none yet), top hand speed, hardest grip, home."""
+        self._body_profile = {
+            "format": "wren-body-profile", "version": 1,
+            "name": "New body", "kind": "unknown",
+            "connection": {"type": "fake", "host": "", "port": 0,
+                           "heartbeat_hz": 10, "watchdog_ms": 300,
+                           "fallback": []},
+            "limbs": [],
+            "safety": {"max_tool_speed_mm_s": 100,
+                       "max_grip_force_n": 5,
+                       "max_joint_step_deg": 15,
+                       "forbidden_zones": [],
+                       "human_must_be_present": True,
+                       "estop": "hardware-button"},
+            "home": {"gripper": "open", "base": "stopped"},
+        }
+        self._body_profile_key = "new-body"
+        self._body_fill_editor(self._body_profile)
+        self._body_after_profile_change()
+
+    def _body_fill_editor(self, profile):
+        try:
+            conn = profile.get("connection") or {}
+            safety = profile.get("safety") or {}
+            self._body_name_var.set(str(profile.get("name") or ""))
+            self._body_conn_var.set(str(conn.get("type") or ""))
+            self._body_host_var.set(str(conn.get("host") or ""))
+            self._body_port_var.set(str(conn.get("port") or ""))
+            self._body_speed_var.set(str(safety.get(
+                "max_tool_speed_mm_s", 100)))
+            self._body_grip_var.set(str(safety.get(
+                "max_grip_force_n", 5)))
+            self._body_step_var.set(str(safety.get(
+                "max_joint_step_deg", 15)))
+            changes = profile.get("changes") or []
+            if changes:
+                last = changes[-1]
+                self._body_change_var.set(
+                    "Last change: %s %s → %s by %s, %s"
+                    % (last.get("field"), last.get("old"),
+                       last.get("new"), last.get("by"),
+                       last.get("when")))
+            else:
+                self._body_change_var.set("")
+        except Exception:
+            pass
+
+    def _body_profile_from_editor(self):
+        """The profile as the editor shows it now, merged over the
+        loaded one (joints and the rest stay as loaded)."""
+        profile = json.loads(json.dumps(self._body_profile or {}))
+        profile.setdefault("format", "wren-body-profile")
+        profile.setdefault("version", 1)
+        profile["name"] = self._body_name_var.get().strip() or "New body"
+        conn = profile.setdefault("connection", {})
+        conn["type"] = self._body_conn_var.get().strip() or "fake"
+        conn["host"] = self._body_host_var.get().strip()
+        try:
+            conn["port"] = int(self._body_port_var.get() or 0)
+        except Exception:
+            conn["port"] = 0
+        safety = profile.setdefault("safety", {})
+        for var, key, default in (
+                (self._body_speed_var, "max_tool_speed_mm_s", 100),
+                (self._body_grip_var, "max_grip_force_n", 5),
+                (self._body_step_var, "max_joint_step_deg", 15)):
+            try:
+                safety[key] = float(var.get())
+            except Exception:
+                safety[key] = default
+        return profile
+
+    def _body_after_profile_change(self):
+        """Refresh everything that depends on the profile."""
+        try:
+            self._body_rebuild_joint_buttons()
+            self._body_refresh_caps()
+            self._body_draw_diagram()
+            self._body_refresh_learned()
+            self._body_refresh_status()
+        except Exception:
+            pass
+
+    def _body_refresh_caps(self):
+        """What THIS body can sense and do — the live CAN list for
+        the body. Wave B's capability_list when it is there, else
+        read straight from the profile (never claims a sense the
+        profile does not list)."""
+        profile = self._body_profile or {}
+        if not profile:
+            self._body_caps_var.set("Senses and actions: pick a body above.")
+            return
+        senses, actions = [], []
+        try:
+            from tools import body_profile as _bp
+            caps = _bp.profile_capabilities(profile) or {}
+            senses = caps.get("senses") or []
+            actions = caps.get("actions") or []
+        except Exception:
+            try:
+                from tools import body_senses as _senses
+                senses = _senses.capability_list(profile) or []
+            except Exception:
+                for entry in profile.get("sensors") or []:
+                    senses.append(str(entry.get("type") or ""))
+                head = profile.get("head") or {}
+                for cam in head.get("cameras") or []:
+                    senses.append("camera (%s)" % cam.get("type"))
+                for mic in head.get("microphones") or []:
+                    senses.append("microphone (%s)" % mic.get("type"))
+                for limb, _j in self._body_joints(profile):
+                    if limb not in actions:
+                        actions.append("move " + limb)
+                if (profile.get("locomotion") or {}).get("can_move"):
+                    actions.append("drive")
+                for act in profile.get("actuators") or []:
+                    actions.append(str(act.get("type") or ""))
+        senses = [s for s in senses if s]
+        actions = [a for a in actions if a]
+        learning = "Learning: ON" if self._body_learning_on() else \
+            "Learning: OFF (Switches tab)"
+        self._body_caps_var.set(
+            "Senses: %s. Actions: %s. %s."
+            % (", ".join(senses) if senses else "none listed",
+               ", ".join(actions) if actions else "none listed",
+               learning))
+
+    def _body_save_profile(self):
+        """Save the edited profile. Changing a safety limit asks
+        'are you sure?' first and records who changed it and when.
+        Wave A's save_profile when it is there, else the profile
+        file is written directly (the format is the contract)."""
+        new = self._body_profile_from_editor()
+        old = self._body_profile or {}
+        old_safety = old.get("safety") or {}
+        new_safety = new.get("safety") or {}
+        changed = []
+        for key in ("max_tool_speed_mm_s", "max_grip_force_n",
+                    "max_joint_step_deg"):
+            if old_safety.get(key) != new_safety.get(key):
+                changed.append((key, old_safety.get(key),
+                                new_safety.get(key)))
+        if changed:
+            detail = "; ".join("%s %s → %s" % c for c in changed)
+            if not self._body_confirm(
+                    "Change a safety limit?\n%s\n\nOnly the owner "
+                    "can change a safety limit. The change is "
+                    "written down with who made it and when."
+                    % detail):
+                self._body_fill_editor(old)
+                return False
+            when = time.strftime("%Y-%m-%d %H:%M")
+            entries = new.setdefault("changes", [])
+            for key, before, after in changed:
+                entries.append({"field": key, "old": before,
+                                "new": after, "by": "owner",
+                                "when": when})
+        saved_where = ""
+        try:
+            from tools import body_profile as _bp
+            path = _bp.save_profile(
+                self._body_profile_key or new.get("name") or "body",
+                new)
+            saved_where = str(path)
+        except Exception:
+            try:
+                base = Path(__file__).resolve().parent.parent
+                name = (self._body_profile_key
+                        or (new.get("name") or "body")).lower()
+                name = "".join(c if c.isalnum() or c in "-_"
+                               else "-" for c in name) or "body"
+                folder = base / "self" / "body" / name
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / "profile.json"
+                path.write_text(json.dumps(new, indent=2),
+                                encoding="utf-8")
+                saved_where = str(path)
+            except Exception as e:
+                self._set_status("Could not save the profile (%s)."
+                                 % e.__class__.__name__)
+                return False
+        self._body_profile = new
+        self._body_fill_editor(new)
+        self._body_after_profile_change()
+        self._set_status("Profile saved (%s)." % saved_where)
+        return True
+
+    def _body_rebuild_joint_buttons(self):
+        """One Test button per joint in the current profile."""
+        try:
+            frame = self._body_joint_frame
+            for child in list(frame.winfo_children()):
+                child.destroy()
+            joints = self._body_joints(self._body_profile)
+            if not joints:
+                ttk.Label(frame, text=(
+                    "No joints in this profile yet — pick a known "
+                    "body above.")).pack(side="left")
+                return
+            for limb, joint in joints:
+                name = str(joint.get("name") or "")
+                if not name:
+                    continue
+                ttk.Button(frame, text="Test " + name,
+                           command=lambda n=name:
+                           self._body_test_joint(n)).pack(
+                               side="left", padx=2, pady=2)
+        except Exception:
+            pass
+
+    def _body_make_link(self, profile):
+        """The link for this attach: the real BodyLink when the
+        profile names a real transport, else the simulated
+        FakeBodyLink. attach() itself runs the handshake — this
+        only picks which link class to use. A real attach that
+        answers nothing falls back to the fake one in
+        _body_attach_now, said plainly — the tab is fully usable
+        with no hardware."""
+        try:
+            from tools import body_link as _linkmod
+        except Exception:
+            return None, "Body link module is not ready yet."
+        if self._body_use_fake:
+            try:
+                return _linkmod.FakeBodyLink(), "simulated"
+            except Exception as e:
+                return None, "Fake body link failed (%s)." % e
+        conn_type = ((profile.get("connection") or {}).get("type")
+                     or "")
+        if conn_type in ("wifi-mqtt", "bluetooth", "usb", "hotspot",
+                         "remote-tls"):
+            try:
+                return _linkmod.BodyLink(), "real"
+            except Exception:
+                pass
+        try:
+            return _linkmod.FakeBodyLink(), "simulated"
+        except Exception as e:
+            return None, "Fake body link failed (%s)." % e
+
+    def _body_attach_work(self, profile):
+        """Attach, with no Tk calls at all — this runs in a worker
+        thread (the codebase's _run_in_thread pattern: fn() does
+        pure work, done() updates the UI on the main thread).
+        Returns (result dict, link or None)."""
+        if not self._body_control_on():
+            return {"ok": False, "reason": "body_control off"}, None
+        if self._body_estop_latched:
+            return {"ok": False, "reason": "stop latched"}, None
+        if not (profile or {}).get("name"):
+            return {"ok": False, "reason": "no body picked"}, None
+        link, note = self._body_make_link(profile)
+        if link is None:
+            return {"ok": False, "reason": note}, None
+        try:
+            res = link.attach(profile) or {}
+        except Exception as e:
+            res = {"ok": False, "reason": str(e)}
+        if not res.get("ok") and note == "real":
+            # No real body answered — use the simulated body and
+            # say so, instead of leaving a dead Attach button.
+            try:
+                from tools import body_link as _linkmod
+                fake = _linkmod.FakeBodyLink()
+                fake_res = fake.attach(profile) or {}
+            except Exception as e:
+                fake_res = {"ok": False, "reason": str(e)}
+            if fake_res.get("ok"):
+                link, note, res = fake, "simulated", fake_res
+                res = dict(res, reason=(
+                    "No real body answered — using the simulated "
+                    "body. " + str(res.get("reason") or "")))
+        if res.get("ok"):
+            self._body_log("attach",
+                           "attached to %s (%s)"
+                           % (profile.get("name"), note))
+            return dict(res, transport=note), link
+        return res, None
+
+    def _body_attach_apply(self, profile, res, link):
+        """Main-thread half of attach: keep the link and refresh
+        everything that shows. Returns the attach dict."""
+        if res.get("ok") and link is not None:
+            self._body_link = link
+            self._body_profile = profile
+            self._body_set_doing("attached", [], "go home")
+            self._body_refresh_status()
+            self._body_draw_diagram()
+            return res
+        self._body_refresh_status()
+        return res
+
+    def _body_attach_now(self):
+        """Attach, synchronously, on the main thread (tests and
+        anything that already runs there). Returns the attach
+        dict."""
+        profile = self._body_profile_from_editor()
+        res, link = self._body_attach_work(profile)
+        return self._body_attach_apply(profile, res, link)
+
+    def _body_attach(self):
+        # The profile comes from the editor on the main thread;
+        # the worker thread never touches a Tk variable.
+        profile = self._body_profile_from_editor()
+
+        def _done(ok, value):
+            if not ok:
+                self._set_status("Attach failed (%s)." % value)
+                return
+            res, link = value
+            if not res.get("ok"):
+                self._set_status("Could not attach: %s."
+                                 % res.get("reason", "unknown"))
+                self._body_refresh_status()
+                return
+            self._body_attach_apply(profile, res, link)
+            self._set_status("Attached.")
+
+        self._run_in_thread(
+            "Attaching body",
+            lambda: self._body_attach_work(profile), _done)
+
+    def _body_detach(self):
+        link = self._body_link
+        self._body_link = None
+        if link is not None:
+            try:
+                link.detach()
+            except Exception:
+                pass
+            self._body_log("detach", "detached from the body")
+        self._body_set_doing("idle", [], "nothing right now")
+        self._body_refresh_status()
+        self._body_draw_diagram()
+        self._set_status("Not attached.")
+
+    def _body_go_home(self):
+        """Send the body to its home position, slowly."""
+        if self._body_link is None:
+            self._set_status("Not attached — press Attach first.")
+            return False
+        if self._body_estop_latched:
+            self._set_status("STOP is latched — clear it first.")
+            return False
+        self._body_set_doing("going home",
+                             [n for _l, j in
+                              self._body_joints(self._body_profile)
+                              for n in [str(j.get("name") or "")]
+                              if n],
+                             "rest at home")
+        try:
+            res = self._body_link.send_command(
+                {"kind": "home"}) or {}
+        except Exception as e:
+            res = {"ok": False, "reason": str(e)}
+        if res.get("ok", True):
+            self._body_log("go home", "body went to its home position")
+            self._body_set_doing("idle", [], "nothing right now")
+            self._body_draw_diagram()
+            return True
+        self._body_set_doing("idle", [], "nothing right now")
+        self._set_status("Go home refused: %s."
+                         % res.get("reason", "unknown"))
+        return False
+
+    def _body_stop(self):
+        """The big red STOP: stop now, latch stopped until a human
+        clears it. Works even with no link and no safety module —
+        the latch alone stops every later move."""
+        self._body_estop_latched = True
+        link = self._body_link
+        # Always latch the safety module too — even with no link
+        # attached — so the tab latch and the safety latch can
+        # never disagree about whether the body may move.
+        try:
+            from tools import body_safety as _safe
+            _safe.estop(link)
+        except Exception:
+            pass
+        self._body_set_doing("stopped", [], "waiting for Clear stop")
+        self._body_log("stop", "STOP pressed — body stopped",
+                       outcome="stopped")
+        try:
+            self._body_clear_stop_btn.configure(state="normal")
+        except Exception:
+            pass
+        self._body_refresh_status()
+
+    def _body_clear_stop(self):
+        """Clear a latched stop. Only a HUMAN clears it — pressing
+        this button at the PC, watching the body, is the session
+        confirming a human is present (Wave A: the session sets
+        presence, it is never assumed). The safety latch itself
+        decides: if it still refuses, the tab stays stopped."""
+        try:
+            from tools import body_safety as _safe
+            _safe.set_human_present(True)
+        except Exception:
+            pass
+        cleared = True
+        try:
+            from tools import body_safety as _safe
+            res = _safe.clear_estop() or {}
+            cleared = bool(res.get("ok", True))
+            if not cleared:
+                self._set_status("Stop NOT cleared: %s."
+                                 % res.get("reason", "unknown"))
+                return False
+        except Exception:
+            pass
+        self._body_estop_latched = False
+        try:
+            self._body_clear_stop_btn.configure(state="disabled")
+        except Exception:
+            pass
+        self._body_set_doing("idle", [], "nothing right now")
+        self._body_refresh_status()
+        self._set_status("Stop cleared — the body can move again.")
+        return True
+
+    def _body_test_joint(self, joint_name):
+        """Move one joint a few degrees, slowly, and back; show
+        commanded vs reported. Returns the result text."""
+        if self._body_link is None:
+            msg = "Not attached — press Attach first."
+            self._body_joint_result_var.set(msg)
+            return msg
+        if self._body_estop_latched:
+            msg = "STOP is latched — clear it first."
+            self._body_joint_result_var.set(msg)
+            return msg
+        joint = None
+        for _limb, cand in self._body_joints(self._body_profile):
+            if str(cand.get("name") or "") == joint_name:
+                joint = cand
+                break
+        if joint is None:
+            msg = "No joint called %s in this profile." % joint_name
+            self._body_joint_result_var.set(msg)
+            return msg
+        try:
+            home = float(joint.get("home_deg", 0))
+            lo = float(joint.get("min_deg", -180))
+            hi = float(joint.get("max_deg", 180))
+        except Exception:
+            home, lo, hi = 0.0, -180.0, 180.0
+        safety = (self._body_profile or {}).get("safety") or {}
+        try:
+            max_step = float(safety.get("max_joint_step_deg", 15))
+        except Exception:
+            max_step = 15.0
+        step = min(5.0, max_step)
+        target = min(max(home + step, lo), hi)
+        # Wave A command shape: {"kind": "joint", "joint": ...,
+        # "target_deg": ...}. The link itself enforces the limits
+        # again on send; the pre-check here is the plain refusal
+        # before anything moves.
+        command = {"kind": "joint", "joint": joint_name,
+                   "target_deg": target, "speed_deg_s": 5}
+        try:
+            from tools import body_safety as _safe
+            command, refused = _safe.enforce_limits(
+                self._body_profile, command)
+            if command is None:
+                msg = ("%s refused: %s" % (joint_name, refused))
+                self._body_joint_result_var.set(msg)
+                return msg
+        except Exception:
+            pass
+        self._body_set_doing("testing " + joint_name, [joint_name],
+                             "back to home")
+        try:
+            sent = self._body_link.send_command(command) or {}
+        except Exception as e:
+            sent = {"ok": False, "reason": str(e)}
+        if not sent.get("ok"):
+            self._body_set_doing("idle", [], "nothing right now")
+            msg = "%s: refused — %s." % (
+                joint_name, sent.get("reason", "unknown"))
+            self._body_joint_result_var.set(msg)
+            return msg
+        # Read what the joint reported AT the target, before
+        # moving it back home — reading after would just show home.
+        reported = self._body_joint_angles().get(joint_name)
+        try:
+            self._body_link.send_command(
+                {"kind": "joint", "joint": joint_name,
+                 "target_deg": home, "speed_deg_s": 5})
+        except Exception:
+            pass
+        if reported is None:
+            result = ("%s: commanded %.0f° then back home — the body "
+                      "did not report a position." % (joint_name, target))
+        else:
+            result = ("%s: commanded %.0f° → reported %.0f° (then "
+                      "back home)" % (joint_name, target, reported))
+        self._body_joint_results[joint_name] = result
+        self._body_joint_result_var.set(result)
+        self._body_set_doing("idle", [], "nothing right now")
+        self._body_draw_diagram()
+        self._body_log("test joint", result)
+        return result
+
+    def _body_teach_toggle(self):
+        if self._body_teaching:
+            self._body_teaching = False
+            try:
+                self._body_teach_btn.configure(text="Teach me")
+            except Exception:
+                pass
+            frames = list(self._body_teach_frames)
+            self._body_teach_frames = []
+            name = time.strftime("demo-%H%M%S")
+            saved = ""
+            try:
+                from tools import body_learn as _learn
+                res = _learn.record_demonstration(
+                    self._body_profile_key
+                    or (self._body_profile or {}).get("name") or "body",
+                    name, frames) or {}
+                if res.get("ok"):
+                    saved = ("Saved demonstration '%s' — %d frames."
+                             % (name, len(frames)))
+                else:
+                    # The learning gate said no (switch off, or no
+                    # human present): say so plainly, keep the
+                    # frames for this session instead of pretending.
+                    saved = ("Could not save the demonstration: %s. "
+                             "%d frames kept for this session."
+                             % (res.get("reason", "unknown"),
+                                len(frames)))
+                    self._body_teach_frames = frames
+            except Exception:
+                saved = ("Recorded %d frames — the learning module "
+                         "is not ready yet, so they are kept for "
+                         "this session only." % len(frames))
+                self._body_teach_frames = frames
+            self._body_teach_var.set(saved)
+            self._body_log("teach me", saved)
+            self._body_refresh_learned()
+            return saved
+        if self._body_link is None:
+            self._body_teach_var.set(
+                "Not attached — press Attach first, then Teach me.")
+            return ""
+        # The owner pressing Teach me at the PC, about to move the
+        # arm by hand, is the session confirming a human is
+        # present and watching — learning never runs without that.
+        try:
+            from tools import body_safety as _safe
+            _safe.set_human_present(True)
+        except Exception:
+            pass
+        self._body_teaching = True
+        self._body_teach_start = time.time()
+        self._body_teach_frames = []
+        try:
+            self._body_teach_btn.configure(text="Done")
+        except Exception:
+            pass
+        self._body_teach_var.set(
+            "Recording — Move the arm now — press Done when finished.")
+        return "recording"
+
+    def _body_refresh_learned(self):
+        """Scorecard per skill + plain-words notes (Wave D)."""
+        text = ""
+        try:
+            from tools import body_learn as _learn
+            body = (self._body_profile_key
+                    or (self._body_profile or {}).get("name") or "body")
+            try:
+                skill_names = [s.get("name") for s in
+                               _learn.skills(body) or []]
+            except Exception:
+                skill_names = []
+            if not skill_names:
+                try:
+                    eps = _learn.episodes(body) or []
+                    skill_names = sorted({e.get("skill") for e in eps
+                                          if e.get("skill")})
+                except Exception:
+                    skill_names = []
+            lines = []
+            for skill in skill_names:
+                try:
+                    card = _learn.scorecard(body, skill) or {}
+                except Exception:
+                    card = {}
+                tries = card.get("tries", 0)
+                if not tries:
+                    lines.append("%s — not tried yet." % skill)
+                    continue
+                rate = card.get("success_rate")
+                miss = card.get("avg_miss_mm")
+                lines.append(
+                    "%s — %d tries, %s out of the last 10 worked, "
+                    "average miss %s mm."
+                    % (skill, tries,
+                       ("%d" % (rate * 10)) if rate is not None else "?",
+                       ("%.0f" % miss) if miss is not None else "?"))
+            try:
+                notes = _learn.plain_words_notes(body) or ""
+            except Exception:
+                notes = ""
+            text = "\n".join(lines)
+            if notes.strip():
+                text += ("\n\n" + notes.strip()) if text else notes.strip()
+            if not text.strip():
+                text = ("Nothing learned yet — teach Wren a movement "
+                        "with Teach me, or let it practise while "
+                        "Learning is ON.")
+        except Exception:
+            text = ("Learning module is not ready yet — nothing "
+                    "learned to show.")
+        try:
+            widget = self._body_learned_text
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+            widget.insert("end", text)
+            widget.configure(state="disabled")
+        except Exception:
+            pass
+        return text
+
+    def _body_refresh_log(self):
+        """Last movements, newest first, from the action ledger."""
+        lines = []
+        try:
+            from tools import action_ledger as _ledger
+            rows = _ledger.load() or []
+            body_rows = [r for r in rows
+                         if "body" in str(r.get("action") or "").lower()
+                         or "joint" in str(r.get("did") or "").lower()]
+            for row in reversed(body_rows[-10:]):
+                try:
+                    when = time.strftime(
+                        "%H:%M", time.localtime(float(row.get("at") or 0)))
+                except Exception:
+                    when = "?"
+                lines.append("%s — %s — %s (%s)"
+                             % (when, row.get("action"),
+                                row.get("did"), row.get("outcome")))
+        except Exception:
+            lines = []
+        text = ("\n".join(lines) if lines
+                else "No body movements yet.")
+        try:
+            widget = self._body_log_text
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+            widget.insert("end", text)
+            widget.configure(state="disabled")
+        except Exception:
+            pass
+        return text
+
+    def _body_people_get(self):
+        """The session-only people list (Wave B). None when the
+        module is not ready yet — the tab says so plainly."""
+        if self._body_people is not None:
+            return self._body_people
+        try:
+            from tools import session_people as _sp
+            self._body_people = _sp.SessionPeople()
+            return self._body_people
+        except Exception:
+            return None
+
+    def _body_refresh_people_label(self):
+        people = self._body_people_get()
+        if people is None:
+            text = ("Session people are not ready yet — the module "
+                    "is still being written.")
+        else:
+            try:
+                names = people.people() or []
+                owner = people.owner()
+            except Exception:
+                names, owner = [], None
+            if not names:
+                text = "No one introduced yet this session."
+            else:
+                shown = [n + (" (owner)" if n == owner else "")
+                         for n in names]
+                text = "In this session: " + ", ".join(shown) + "."
+        try:
+            self._body_people_var.set(text)
+        except Exception:
+            pass
+        return text
+
+    def _body_introduce_person(self):
+        name = self._body_person_var.get().strip()
+        if not name:
+            self._body_people_var.set(
+                "Type a name first, then press Introduce.")
+            return False
+        people = self._body_people_get()
+        if people is None:
+            self._body_people_var.set(
+                "Session people are not ready yet.")
+            return False
+        try:
+            people.introduce(
+                name, is_owner=bool(
+                    self._body_person_owner_var.get()))
+        except Exception as e:
+            self._body_people_var.set("Could not introduce (%s)."
+                                      % e.__class__.__name__)
+            return False
+        self._body_person_var.set("")
+        self._body_refresh_people_label()
+        return True
+
+    def _body_forget_people(self):
+        people = self._body_people_get()
+        if people is not None:
+            try:
+                people.forget_all()
+            except Exception:
+                pass
+        self._body_refresh_people_label()
 
     # -- Projects ---------------------------------------------------------
 

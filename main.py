@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.10"
+VERSION = "Wren V40.11"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -126,6 +126,13 @@ _DEFAULT_SWITCHES = {
     # Dec 7 ~23:22 CST): Wren can control money and financial
     # stuff when Bunny asks. Default OFF.
     "money_actions": False,
+    # --- robot body (V40.11, Bunny Dec 8): control a robot
+    # body, any shape, local or remote over a secure link.
+    # Both owner-only, default OFF. body_control gates
+    # attaching/moving at all; body_learning gates Wren
+    # practising on its own (human present, learning caps).
+    "body_control": False,
+    "body_learning": False,
     # --- avatar (V5 base, avatar worker) ---
     "avatar": True, "avatar_motion": True, "avatar_size": "half",
     # --- avatar variant (V37): "new" (default) or "signal" —

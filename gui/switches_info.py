@@ -70,6 +70,14 @@ _DEFAULTS = {
     # Default OFF. The switch is the gate; Bunny's asking is
     # the authorization. Initiative never moves money on its own.
     "money_actions": False,
+    # --- robot body (V40.11, Bunny Dec 8): Wren can control a
+    # robot body — any shape, local (Bluetooth/Wi-Fi/USB/
+    # hotspot) or remote over a secure link. Both owner-only,
+    # default OFF. body_control gates attaching and moving at
+    # all; body_learning gates Wren practising on its own
+    # (human present, half speed/force). OFF means cannot use.
+    "body_control": False,
+    "body_learning": False,
     # --- tracker + backups (V6): local-only, on by default ---
     "reminders": True, "auto_backup": True,
     # --- project-note extraction (V12, parity G1): the second
@@ -381,6 +389,12 @@ SWITCHES = (
     {"key": "money_actions",
      "label": "Money actions (when you ask)",
      "explanation": "Lets Wren control money and financial stuff when you ask — paying, buying, moving money, or anything financial. It only ever does this when you ask it to, never on its own. Before it acts it checks the amount, the destination, and the account, and it tells you plainly what it did. If it is not sure about an amount it asks you instead of guessing. Off means no money is ever touched. The Master switch still stops it."},
+    {"key": "body_control",
+     "label": "Robot body control",
+     "explanation": "Lets Wren attach to a robot body and move it when you ask — any shape, in the room over Bluetooth, Wi-Fi, USB or a hotspot, or remote over a secure encrypted link. Wren only moves the body inside the profile's safety limits, with a human present, and it never overrides the body's own e-stop, interlocks or guards. Off means Wren cannot attach or move any body at all. The Master switch still stops it."},
+    {"key": "body_learning",
+     "label": "Robot body learning (practise on its own)",
+     "explanation": "Lets Wren practise and learn with the body on its own while you watch — small movements at half speed and half force, learning how the body moves so it gets smoother over time. Learning never changes the safety limits, and it never runs while you are asleep, away, or not watching. Off means Wren only moves when you ask, and only learns from demonstrations you give it. The Master switch still stops it."},
     {"key": "look_and_talk",
      "label": "Look-and-talk (random camera looks)",
      "explanation": "Wren looks around on its own every 3-15 minutes and says something when there is something worth saying. Per-session consent, never while you type or speak, 'Looking now' shown while it looks, The Master switch still stops it. A look feeds the senses stream — the thinker decides when it is spoken. The same view is not repeated because its content matches what was already said, never because a day has not passed."},

@@ -334,7 +334,10 @@ def test_switches_every_entry_has_plain_explanation():
                          "save_pictures",
                          # Initiative, reach out, money actions
                          # (V40.10, 2026-12-08).
-                         "initiative", "reach_out", "money_actions"}
+                         "initiative", "reach_out", "money_actions",
+                         # Robot body control + learning (V40.11,
+                         # 2026-12-08).
+                         "body_control", "body_learning"}
     for s in switches_info.SWITCHES:
         assert s["label"] and len(s["explanation"]) > 40
 
@@ -1109,9 +1112,9 @@ def test_gui_builds_and_shows_pictures_in_chat():
                 for i in range(app.notebook.index("end"))]
         assert tabs == ["Chat", "Wren's Open Questions", "Memory",
                         "Tools", "Switches",
-                        "Models", "Projects",
+                        "Models", "Robot Body", "Projects",
                         "Diagnostics", "Guide", "Live",
-                        "Review & Permissions", "Donate"]
+                        "Review & Permissions", "Licenses", "Donate"]
         assert "Images" not in tabs
         assert len(app._switch_vars) == len(switches_info.SWITCHES)
         # A raster picture shows inline in chat (Pillow path).
