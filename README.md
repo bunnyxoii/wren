@@ -133,6 +133,19 @@ These are the models Wren was tested with. They are examples, not requirements �
 - Qwen 4B abliterated — https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF
 - DeepSeek-R1-Distill-Qwen 7B Uncensored — https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF
 
+**Voice (real-time)** — for hearing you and talking back:
+- Listening — Vosk small-en-us-0.15, included in the repo (`models/vosk-model-small-en-us-0.15/`) — tested Dec 7, heard 25 of 27 words
+- Speaking — Piper lessac-medium voice, included in the repo (`voices/en_US-lessac-medium.onnx`)
+
+**Programming** — for writing and running code:
+- Qwen2.5-Coder 7B abliterated (4.68 GB) — tested Dec 8, wrote and ran code — https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF
+
+**Picture (image generation)** — for making pictures:
+- SD Turbo — the picture model Wren is set up for (weights are a separate download, not in the repo and not run in the live tests yet) — https://huggingface.co/stabilityai/sd-turbo
+
+**Security (pen testing)** — for security work on authorised targets:
+- The uncensored chat brains above (Dolphin 8B, Qwen 4B, R1 7B) are what Wren uses for security work — they never refuse, so they can read tool output and explain lab findings. The dedicated Security slot is Dolphin3-Cyber 8B — https://huggingface.co/RavichandranJ/Dolphin3-Cyber-8B-GGUF
+
 **Memory** (the small models that power remembering):
 - Embedder — all-MiniLM-L6-v2 — https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF
 - Reranker — ms-marco MiniLM — https://huggingface.co/toolittlecakes/ms-marco-MiniLM-L6-v2-Q8_0-GGUF
