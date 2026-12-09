@@ -117,7 +117,7 @@ Wren runs best with **abliterated, uncensored, no-refusal models**. Here are the
 - **Vision** — Qwen2.5-VL 7B abliterated (6.3 GB, two files, both needed)
 - **Reasoner** — DeepSeek-R1-Distill-Qwen 14B abliterated (8.99 GB, slow careful work — maths, checking, not chat)
 - **Music** — MusicGen-small (about 2.4 GB, instrumental tunes up to 30 seconds)
-- **Picture** — SD Turbo (about 4.1 GB, one quick pass per picture)
+- **Picture** — any image model you pick: SD 1.5, SD Turbo, SDXL, or a single model file (SD Turbo is about 4.1 GB, one quick pass per picture)
 
 **Bigger brains, higher-spec systems only:** Dolphin 24B (14.33 GB) and Dolphin 70B (42.52 GB) — see `MODEL_GUIDE.md` for what they need.
 
@@ -142,8 +142,8 @@ These are the models Wren was tested with. They are examples, not requirements �
 **Programming** — for writing and running code:
 - Qwen2.5-Coder 7B abliterated (4.68 GB) — tested Dec 8, wrote and ran code — https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF
 
-**Picture (image generation)** — for making pictures:
-- SD Turbo — the picture model Wren is set up for (weights are a separate download, not in the repo and not run in the live tests yet) — https://huggingface.co/stabilityai/sd-turbo
+**Picture (image generation)** — for making pictures. Wren can use any image model you point it at — SD 1.5, SD Turbo, SDXL, or a single model file. Big models running on a server are being added next:
+- SD Turbo — one picture model you can use (weights are a separate download, not in the repo and not run in the live tests yet) — https://huggingface.co/stabilityai/sd-turbo
 
 **Security (pen testing)** — for security work on authorised targets:
 - The uncensored chat brains above (Dolphin 8B, Qwen 4B, R1 7B) are what Wren uses for security work — they never refuse, so they can read tool output and explain lab findings. The dedicated Security slot is Dolphin3-Cyber 8B — https://huggingface.co/RavichandranJ/Dolphin3-Cyber-8B-GGUF
