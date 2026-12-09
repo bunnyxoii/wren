@@ -2,6 +2,8 @@
 
 **Wren is not another chatbot wrapper. It is a whole AI companion — an AI that becomes its own person and develops its own personality traits — that runs entirely on your own PC, Windows and Linux, offline, with a local brain you pick yourself. It talks and listens, sees your screen, remembers you the way a person would, thinks on its own, and can do real work on your computer while it talks to you.**
 
+Look inside the code and you will find things no one else has or does — things that make Wren truly more amazing than it might look.
+
 All those movie AIs that run a futuristic spaceship and can handle any task you ask of them, the ones we all wished were real — well, now it is.
 
 If you have ever wanted an AI that could talk to you while you play video games, or play games with you, or watch a movie on your computer and talk to you about the movie at the same time — that is what Wren is for.
