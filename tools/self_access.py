@@ -81,7 +81,13 @@ PARTS = ("brain", "backup", "repair", "letter", "lesson", "trust",
 SAFE_KINDS = ("backup", "repair_temp", "repair_refetch",
               "repair_restart", "letter", "lesson_ask",
               "trust_propose", "code_read", "open_loop",
-              "second_brain", "switch_ask")
+              "second_brain", "switch_ask",
+              # V40.14 standing tasks: starting one only writes
+              # a row in Wren's own self/ store — small,
+              # reversible (the owner stops it any time), and
+              # Wren-only. Money is refused before this list is
+              # ever consulted (see tools/standing_tasks.py).
+              "standing_task")
 
 # A change is announced in plain words, right after it happens.
 # The announcement is one short line — the detail lives in the

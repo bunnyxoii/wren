@@ -3818,6 +3818,49 @@ class WrenGui:
                         generate_fn=_gen)
                 except Exception:
                     return None
+
+            # Standing tasks (V40.14): a quiet tick runs due
+            # check/watch tasks and reviews end conditions
+            # through the brain (see tools/standing_tasks.py).
+            # Announcements collect here and are parked as a
+            # tray thought below, so the owner hears them at
+            # next contact. Never raises.
+            _standing_notes = []
+
+            def _standing_tick():
+                try:
+                    from tools import standing_tasks as _stmod
+
+                    def _gen(prompt):
+                        try:
+                            g = brain.generate("chat", prompt,
+                                               max_tokens=200)
+                            return g.get("text", "") \
+                                if isinstance(g, dict) else ""
+                        except Exception:
+                            return ""
+
+                    def _check(task):
+                        try:
+                            g = brain.generate(
+                                "chat",
+                                "Check this for me, from what you "
+                                "know for certain right now: %s. If "
+                                "you cannot check it, say so plainly "
+                                "— never guess."
+                                % (task.get("instruction") or ""),
+                                max_tokens=200)
+                            return g.get("text", "") \
+                                if isinstance(g, dict) else ""
+                        except Exception:
+                            return ""
+
+                    return _stmod.thinker_tick(
+                        base=BASE, generate_fn=_gen,
+                        check_fn=_check, switches=sw,
+                        announce_fn=_standing_notes.append)
+                except Exception:
+                    return None
             try:
                 cur = curiosity.load_curiosities()
             except Exception:
@@ -3996,11 +4039,29 @@ class WrenGui:
                 health_fn=_health_findings,
                 research_fn=lambda: thinkmod.research_thought(sw),
                 self_review_fn=_self_review,
-                design_review_fn=_design_review)
+                design_review_fn=_design_review,
+                standing_tick_fn=_standing_tick)
             try:
                 (BASE / "self" / "think_state.json").write_text(
                     json.dumps(thinker.to_state(), indent=2))
             except OSError:
+                pass
+            # Standing tasks (V40.14): a finished task or a
+            # self-started task is announced at next contact —
+            # parked as a tray thought when the tick produced
+            # no thought of its own and the tray is empty.
+            # Never raises.
+            try:
+                if _standing_notes and thought is None and \
+                        not traymod.has_thought():
+                    _note = _standing_notes[0]
+                    traymod.park({"text": _note,
+                                  "topic": _note[:40],
+                                  "is_question": False,
+                                  "source": "standing tasks",
+                                  "kind": "standing-task"})
+                    _standing_notes.pop(0)
+            except Exception:
                 pass
             # Self-access (V27): at most one self-change per
             # tick — repair, letter, backup, or a trust proposal

@@ -835,7 +835,7 @@ class Thinker:
              notebook_path=None, research_fn=None,
              letters_waiting=None, proactive_path=None,
              health_fn=None, self_review_fn=None,
-             design_review_fn=None,
+             design_review_fn=None, standing_tick_fn=None,
              forgot_to_tell=None, calendar=None,
              hold_picker=False):
         """One tick: returns a thought dict when one is due and
@@ -1051,6 +1051,19 @@ class Thinker:
             if design_review_fn is not None:
                 try:
                     design_review_fn()
+                except Exception:
+                    pass
+            # (5c) Standing tasks (V40.14): the same quiet
+            # tick is the only time due check/watch tasks run
+            # and end conditions are reviewed — one bounded
+            # pass, never above the user's current work. It
+            # never produces a thought and never speaks; it
+            # only notes outcomes in history, marks finished
+            # tasks done, and returns announcements the caller
+            # speaks at next contact.
+            if standing_tick_fn is not None:
+                try:
+                    standing_tick_fn()
                 except Exception:
                     pass
             return None

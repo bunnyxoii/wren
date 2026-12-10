@@ -284,6 +284,13 @@ def _fake_diffusers(monkeypatch):
         "StableDiffusionPipeline")
     fake_diff.StableDiffusionXLPipeline = _make_fake_class(
         "StableDiffusionXLPipeline")
+    # V40.12 any-architecture support: the factory also imports
+    # FluxPipeline and StableDiffusion3Pipeline — the fake must
+    # provide them too, or the import raises and no picture
+    # route can be tested at all.
+    fake_diff.FluxPipeline = _make_fake_class("FluxPipeline")
+    fake_diff.StableDiffusion3Pipeline = _make_fake_class(
+        "StableDiffusion3Pipeline")
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
     monkeypatch.setitem(sys.modules, "diffusers", fake_diff)
     return calls

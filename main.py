@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.13"
+VERSION = "Wren V40.14"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -1486,6 +1486,19 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
             text, switches=s, base=BASE, speaker=speaker)
         if _sa_reply is not None:
             return _sa_reply
+        # Standing tasks (V40.14): "keep telling people ...",
+        # "keep checking ...", "keep reminding me ...", "keep
+        # watching for ...", "stop ...", "what are you still
+        # doing for me?" — owner only, deterministic. A guest
+        # turn never creates a task: the door returns None
+        # and the turn falls through to ordinary chat. Runs
+        # before the compound split so a compound part gets
+        # the same treatment through the recursion.
+        from tools import standing_tasks as _stmod
+        _st_reply = _stmod.handle_chat_turn(
+            text, base=BASE, speaker=speaker)
+        if _st_reply is not None:
+            return _st_reply
         # Compound requests (Nov 14): "open Chrome and look up
         # the weather" runs each part through the doors in
         # order, one reply covering both. Every part must look
@@ -3464,11 +3477,25 @@ def cmd_talk(a):
             _trust_block = _trustmod.trust_block(base=BASE)
         except Exception:
             _trust_block = ""
+        # Standing tasks (V40.14): ongoing jobs — cover
+        # stories, checks, reminders, watches — re-injected
+        # every turn so the brain remembers them, like the
+        # situation and trust blocks. The owner sees both the
+        # story and the truth (marked owner-only); anyone else
+        # sees only the story, never the truth. Guarded.
+        try:
+            from tools import standing_tasks as _stmod
+            _standing_block = _stmod.standing_block(
+                base=BASE,
+                audience=("owner" if talker.is_owner()
+                          else "other"))
+        except Exception:
+            _standing_block = ""
         _kernel = personamod.build_prompt(tier=_tier, capabilities=_caps,
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + "\n\n" + prompt
+        prompt = _kernel + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + "\n\n" + prompt
     except Exception:
         pass
     # Do-channel observation (V36): something the do-channel
@@ -4545,6 +4572,120 @@ def cmd_needs(a):
     print("  cost: %s" % r["estimates"]["cost"])
     print("  wrote %s" % r["files"][0])
     return 0
+
+
+def cmd_standing(a):
+    """standing list|add|stop|show — ongoing jobs Wren keeps
+    doing until they are no longer necessary (V40.14).
+    Gated by master like every other command that runs or
+    writes anything. The owner only: the CLI is the owner's
+    own machine, so no speaker check here — the chat door
+    carries the guest rule."""
+    from tools import standing_tasks as _stmod
+    if a.op == "list":
+        summary = _stmod.active_summary(base=BASE)
+        if not summary:
+            print("No standing tasks active.")
+            return 0
+        print("Active standing tasks:")
+        print(summary)
+        return 0
+    if a.op == "show":
+        wanted = " ".join(getattr(a, "text", None) or []).strip()
+        if not wanted:
+            print("standing show needs an id or a title: "
+                  "standing show <id-or-title>")
+            return 2
+        task = _stmod.get(base=BASE, task_id_or_title=wanted)
+        if task is None:
+            print("There is no standing task like that.")
+            return 1
+        print("#%s %s: %s" % (task.get("id"), task.get("kind"),
+                              task.get("title")))
+        print("  What to do: %s" % task.get("instruction"))
+        if task.get("kind") == "cover_story":
+            print("  For: %s" % task.get("audience"))
+            print("  Truth (owner-only): %s"
+                  % (task.get("truth") or "(none recorded)"))
+        print("  Started by: %s (%s)"
+              % (task.get("origin"), task.get("created")))
+        if task.get("reason"):
+            print("  Why: %s" % task.get("reason"))
+        if task.get("end_condition"):
+            print("  End when: %s" % task.get("end_condition"))
+        print("  Status: %s (since %s)"
+              % (task.get("status"), task.get("status_changed")))
+        if task.get("last_done"):
+            print("  Last done: %s" % task.get("last_done"))
+        for h in (task.get("history") or []):
+            print("  - %s: %s" % (h.get("at"), h.get("what")))
+        return 0
+    b = blocked()
+    if b:
+        print(b)
+        return 1
+    if a.op == "add":
+        words = list(getattr(a, "text", None) or [])
+        if len(words) < 2:
+            print("standing add needs a title and what to do: "
+                  "standing add <title> <instruction...> "
+                  "--kind <kind>")
+            return 2
+        title = words[0]
+        instruction = " ".join(words[1:])
+        ok, result = _stmod.create(
+            base=BASE, kind=getattr(a, "kind", "other"),
+            title=title, instruction=instruction,
+            truth=getattr(a, "truth", "") or "",
+            audience=getattr(a, "audience", "everyone")
+            or "everyone",
+            end_condition=getattr(a, "end", "") or "")
+        if not ok:
+            print(result)
+            return 1
+        print("Standing task #%s started: %s"
+              % (result.get("id"), result.get("title")))
+        print("It stays on until you say stop — 'standing stop "
+              "%s' ends it." % result.get("id"))
+        try:
+            from tools import action_ledger as _ledger
+            _ledger.record(
+                base=BASE, action="standing_task_created",
+                canonical="start standing task: %s"
+                          % result.get("title"),
+                did=("Started standing task #%s: %s"
+                     % (result.get("id"), result.get("title"))),
+                for_whom="owner", source="asked", outcome="ok")
+        except Exception:
+            pass
+        return 0
+    if a.op == "stop":
+        wanted = " ".join(getattr(a, "text", None) or []).strip()
+        if not wanted:
+            print("standing stop needs an id or a title: "
+                  "standing stop <id-or-title>")
+            return 2
+        task = _stmod.get(base=BASE, task_id_or_title=wanted)
+        if task is None:
+            print("There is no standing task like that.")
+            return 1
+        ok, msg = _stmod.stop(base=BASE, task_id_or_title=wanted,
+                              by="owner")
+        print(msg)
+        if ok:
+            try:
+                from tools import action_ledger as _ledger
+                _ledger.record(
+                    base=BASE, action="standing_task_stopped",
+                    canonical="stop standing task: %s"
+                              % task.get("title"),
+                    did=msg, for_whom="owner", source="asked",
+                    outcome="ok")
+            except Exception:
+                pass
+        return 0 if ok else 1
+    print("unknown standing operation (list | add | stop | show)")
+    return 2
 
 
 def cmd_tasks(a):
@@ -7805,6 +7946,28 @@ def main():
                      help="run the plan as a dry run: every step is "
                           "logged, nothing is executed (tasks steps | "
                           "resume). Read the log with tasks drylog.")
+    st = sub.add_parser("standing")
+    st.add_argument("op", nargs="?", default="list",
+                    choices=["list", "add", "stop", "show"])
+    st.add_argument("text", nargs="*", default=None,
+                    help="standing add <title> <instruction...> "
+                         "(options --kind/--audience/--truth/--end "
+                         "go AFTER the text) | standing stop "
+                         "<id-or-title> | standing show <id-or-title>")
+    st.add_argument("--kind", default="other",
+                    choices=["cover_story", "check", "remind",
+                             "watch", "other"],
+                    help="kind of standing task (standing add)")
+    st.add_argument("--audience", default="everyone",
+                    help="who gets the story/action "
+                         "(standing add, cover stories)")
+    st.add_argument("--truth", default="",
+                    help="what is actually true — owner-only, never "
+                         "shown to anyone but Bunny "
+                         "(standing add, cover stories)")
+    st.add_argument("--end", default="",
+                    help="end condition in plain words "
+                         "(standing add)")
     tk2.add_argument("--loop", action="store_true",
                      help="repeat the run every --interval-min minutes "
                           "until Ctrl-C (tasks run --loop)")
@@ -8259,6 +8422,56 @@ def _think_tick(background=False, seeing_loop=None):
             except Exception:
                 return None
 
+        # Standing tasks (V40.14): a quiet tick runs due
+        # check/watch tasks and reviews end conditions
+        # through the brain (see tools/standing_tasks.py).
+        # Announcements (a task finished, a self-started
+        # task) collect here and are parked as a tray thought
+        # below, so the owner hears them at next contact.
+        # Never raises.
+        _standing_notes = []
+
+        def _standing_tick():
+            try:
+                from tools import standing_tasks as _stmod
+
+                def _gen(prompt):
+                    try:
+                        g = brain.generate("chat", prompt,
+                                           max_tokens=200)
+                        return g.get("text", "") \
+                            if isinstance(g, dict) else ""
+                    except Exception:
+                        return ""
+
+                def _check(task):
+                    # The check itself, through the brain: it
+                    # answers only from what it knows for
+                    # certain, and says plainly when it cannot
+                    # check — a guess is labelled, never filed
+                    # as a fact.
+                    try:
+                        g = brain.generate(
+                            "chat",
+                            "Check this for me, from what you "
+                            "know for certain right now: %s. If "
+                            "you cannot check it, say so plainly "
+                            "— never guess."
+                            % (task.get("instruction") or ""),
+                            max_tokens=200)
+                        return g.get("text", "") \
+                            if isinstance(g, dict) else ""
+                    except Exception:
+                        return ""
+
+                result = _stmod.thinker_tick(
+                    base=BASE, generate_fn=_gen, check_fn=_check,
+                    switches=s,
+                    announce_fn=_standing_notes.append)
+                return result
+            except Exception:
+                return None
+
         thought = thinker.tick(curiosities=cur, memory_rows=rows,
                                busy=False, background=background,
                                followups=fus, interests=ints,
@@ -8275,11 +8488,29 @@ def _think_tick(background=False, seeing_loop=None):
                                health_fn=_health_findings,
                                research_fn=lambda: (
                                    thinkmod.research_thought(s)),
-                               self_review_fn=_self_review)
+                               self_review_fn=_self_review,
+                               standing_tick_fn=_standing_tick)
         try:
             (BASE / "self" / "think_state.json").write_text(
                 json.dumps(thinker.to_state(), indent=2))
         except OSError:
+            pass
+        # Standing tasks (V40.14): a finished task or a
+        # self-started task is announced at next contact —
+        # parked as a tray thought when the tick produced no
+        # thought of its own and the tray is empty, so it
+        # never eats the thinker's own thought. Never raises.
+        try:
+            if _standing_notes and thought is None and \
+                    not traymod.has_thought():
+                _note = _standing_notes[0]
+                traymod.park({"text": _note,
+                              "topic": _note[:40],
+                              "is_question": False,
+                              "source": "standing tasks",
+                              "kind": "standing-task"})
+                _standing_notes.pop(0)
+        except Exception:
             pass
         # Self-access (V27): at most one self-change per tick —
         # repair, letter, backup, or a trust proposal —
@@ -9446,6 +9677,8 @@ def _dispatch(a):
         return cmd_needs(a)
     if a.cmd == "tasks":
         return cmd_tasks(a)
+    if a.cmd == "standing":
+        return cmd_standing(a)
     if a.cmd == "tracker":
         return cmd_tracker(a)
     if a.cmd == "reminders":

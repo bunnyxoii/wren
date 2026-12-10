@@ -2348,6 +2348,28 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
                         fitted = _with
         except Exception:
             pass
+        # Standing tasks (V40.14): active ongoing jobs ride
+        # in the brain's prompt on a chat turn, so non-chat
+        # generate calls that carry a chat task also see them.
+        # cmd_talk already injected the block into its own
+        # prompt — the marker check keeps it from doubling.
+        # Guarded and budget-checked like the self-guide
+        # block above; a missing or corrupt store changes
+        # nothing.
+        try:
+            from tools import standing_tasks as _stmod
+            if task == "chat" and \
+                    "Standing tasks — ongoing jobs" not in fitted:
+                _sblock = _stmod.standing_block(audience="owner")
+                if _sblock and "\n\n" in fitted:
+                    _head, _rest = fitted.split("\n\n", 1)
+                    _with = _head + "\n\n" + _sblock + "\n\n" + _rest
+                    _budget_tokens = (int(r["context"] - reserve)
+                                      - runner.prompt_overhead_tokens())
+                    if len(_with) // 4 <= _budget_tokens:
+                        fitted = _with
+        except Exception:
+            pass
         if effective == "gpt4all":
             from tools import gpt4all_backend
             out = gpt4all_backend.generate(

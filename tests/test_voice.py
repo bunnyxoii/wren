@@ -1163,6 +1163,17 @@ class VoiceCliTestCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "helper"
         shutil.copytree(SOURCE, self.root, ignore=IGNORE)
+        # Seed the switches in the temp copy: the CLI reads the
+        # copy's own self/switches.json, so the tests never
+        # depend on (or touch) the live switches — a live
+        # voice=True from another run must not flip these
+        # results, and the all-in-one never ships self/.
+        sw_path = self.root / "self" / "switches.json"
+        sw_path.parent.mkdir(parents=True, exist_ok=True)
+        sw_path.write_text(json.dumps({
+            "master": True, "network": False, "security": True,
+            "soak_digest": False, "tools": True, "voice": False,
+            "duplex_listening": False}, indent=2))
 
     def tearDown(self):
         self.tmp.cleanup()

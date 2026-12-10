@@ -1,0 +1,1064 @@
+"""Standing tasks (V40.14, Bunny Dec 10): ongoing jobs Wren
+remembers and keeps doing until they are no longer necessary.
+
+Kinds: cover story (tell people a story that isn't true),
+check (keep checking something), remind (keep reminding),
+watch (keep watching for something), other. A task is created
+by the owner telling Wren, or by Wren itself on its own
+initiative (gated — see ``propose_self_started``). It survives
+restarts. It ends when Bunny says stop, or when its clear end
+condition is met. If it is unclear whether it is still
+necessary, Wren asks Bunny rather than silently dropping it.
+Wren can always say, plainly, what ongoing tasks are active.
+
+Store: ``self/standing_tasks.json`` — one row per task, never
+deleted. Stopping a task sets its status; the row stays as
+history forever ("memories never fade": remove means
+supersede or hide — never hard-delete).
+
+Boundaries (non-negotiable):
+- Bunny ALWAYS gets the truth; a cover story is never told TO
+  Bunny as if it were true. The ``truth`` field is never in a
+  non-owner context — ``standing_block`` with any audience
+  other than "owner" never renders it.
+- Never money on initiative: a standing task must never be a
+  money action (see ``propose_self_started`` — money is
+  refused outright).
+- The guide never raises: a missing or corrupt store means
+  the guide does nothing and the brain runs exactly as before
+  (same contract as tools/self_guide).
+
+Same shape as tools/design_memory.py: plain JSON under
+``self/``, atomic save via tools/safe_io, load never raises,
+``base`` param for tests so live ``self/`` is never touched
+in tests. Stdlib only.
+"""
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+STORE_NAME = "standing_tasks.json"
+SCHEMA_VERSION = 1
+
+KINDS = ("cover_story", "check", "remind", "watch", "other")
+STATUSES = ("active", "done", "stopped")
+
+# Plain-words end line on every prompt block: the task stays
+# until Bunny says stop or the end condition is met, and an
+# unclear one is asked about, never dropped silently.
+_END_LINE = ("These stay active until Bunny says stop, or until "
+             "the end condition is met. If you are unsure one "
+             "is still needed, ask Bunny — never drop one "
+             "silently.")
+
+
+def _now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def store_path(base=None):
+    """Path of the standing-tasks store."""
+    try:
+        root = Path(base) if base else BASE
+    except Exception:
+        root = BASE
+    return root / "self" / STORE_NAME
+
+
+def _blank():
+    return {"schema_version": SCHEMA_VERSION, "tasks": [],
+            "next_id": 1}
+
+
+def load(base=None):
+    """The whole store dict. Corrupt/missing reads as a blank
+    store — never raises, never a broken guide."""
+    try:
+        path = store_path(base)
+        if not path.is_file():
+            return _blank()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return _blank()
+        # Keep the whole dict (extra keys like the proposal
+        # watermark ride along), then normalise the parts the
+        # store guarantees.
+        out = dict(data)
+        out.setdefault("schema_version", SCHEMA_VERSION)
+        tasks = data.get("tasks")
+        if isinstance(tasks, list):
+            out["tasks"] = [t for t in tasks
+                            if isinstance(t, dict)
+                            and t.get("id") is not None]
+        try:
+            out["next_id"] = int(data.get("next_id") or 0) or \
+                (_max_id(out["tasks"]) + 1)
+        except Exception:
+            out["next_id"] = _max_id(out["tasks"]) + 1
+        if out["next_id"] <= _max_id(out["tasks"]):
+            out["next_id"] = _max_id(out["tasks"]) + 1
+        return out
+    except Exception:
+        return _blank()
+
+
+def _max_id(tasks):
+    top = 0
+    for t in tasks or []:
+        try:
+            top = max(top, int(t.get("id") or 0))
+        except Exception:
+            pass
+    return top
+
+
+def _save(base, data):
+    """Atomic write (tools/safe_io). Returns True on success."""
+    try:
+        from tools import safe_io
+        safe_io.atomic_write_json(store_path(base), data)
+        return True
+    except Exception:
+        return False
+
+
+def _normalise_task(row):
+    """Fill schema defaults on a stored row (old rows keep
+    working). Never raises."""
+    try:
+        row = dict(row or {})
+        row.setdefault("kind", "other")
+        if row.get("kind") not in KINDS:
+            row["kind"] = "other"
+        row.setdefault("title", "")
+        row.setdefault("instruction", "")
+        row.setdefault("truth", "")
+        row.setdefault("audience", "everyone")
+        row.setdefault("origin", "owner")
+        row.setdefault("reason", "")
+        row.setdefault("created", "")
+        row.setdefault("status", "active")
+        if row.get("status") not in STATUSES:
+            row["status"] = "active"
+        row.setdefault("status_changed", row.get("created") or "")
+        row.setdefault("end_condition", "")
+        row.setdefault("last_done", "")
+        if not isinstance(row.get("history"), list):
+            row["history"] = []
+        return row
+    except Exception:
+        return {"kind": "other", "title": "", "instruction": "",
+                "truth": "", "audience": "everyone",
+                "origin": "owner", "reason": "", "created": "",
+                "status": "active", "status_changed": "",
+                "end_condition": "", "last_done": "", "history": []}
+
+
+def create(base=None, kind="other", title="", instruction="",
+           truth="", audience="everyone", origin="owner",
+           reason="", end_condition=""):
+    """Create one standing task. Returns (ok, task-or-message).
+    A cover story keeps its truth owner-only: the truth is
+    stored, never shown to anyone but Bunny. Never raises."""
+    try:
+        kind = (kind or "other").strip().lower()
+        if kind not in KINDS:
+            kind = "other"
+        title = " ".join(str(title or "").split())
+        instruction = " ".join(str(instruction or "").split())
+        if not title and not instruction:
+            return False, "Give the task itself, in plain words."
+        if not title:
+            title = instruction[:80]
+        data = load(base)
+        task = {
+            "id": int(data.get("next_id") or 1),
+            "kind": kind,
+            "title": title,
+            "instruction": instruction or title,
+            "truth": " ".join(str(truth or "").split()),
+            "audience": " ".join(str(audience or "everyone")
+                                 .split()) or "everyone",
+            "origin": ("self" if (origin or "") == "self"
+                       else "owner"),
+            "reason": " ".join(str(reason or "").split()),
+            "created": _now(),
+            "status": "active",
+            "status_changed": _now(),
+            "end_condition": " ".join(
+                str(end_condition or "").split()),
+            "last_done": "",
+            "history": [{"at": _now(),
+                         "what": "Started: %s" % title}],
+        }
+        data["tasks"].append(task)
+        data["next_id"] = int(task["id"]) + 1
+        if not _save(base, data):
+            return False, "I could not save that — it is not stored."
+        return True, task
+    except Exception as exc:
+        return False, "I could not save that (%s)." % exc
+
+
+def get(base=None, task_id_or_title=None):
+    """One task by id (int or digit string) or by title
+    (case-insensitive, exact or substring). None when there
+    is no match. Never raises."""
+    try:
+        if task_id_or_title is None:
+            return None
+        tasks = load(base).get("tasks") or []
+        key = str(task_id_or_title).strip()
+        try:
+            wanted = int(key)
+            for row in tasks:
+                if int(row.get("id") or 0) == wanted:
+                    return _normalise_task(row)
+        except (TypeError, ValueError):
+            pass
+        low = key.lower()
+        for row in tasks:
+            if (row.get("title") or "").strip().lower() == low:
+                return _normalise_task(row)
+        for row in tasks:
+            if low and low in (row.get("title") or "").lower():
+                return _normalise_task(row)
+        return None
+    except Exception:
+        return None
+
+
+def list_active(base=None):
+    """Active tasks only, oldest first. Never raises."""
+    try:
+        return [_normalise_task(t)
+                for t in (load(base).get("tasks") or [])
+                if (t.get("status") or "active") == "active"]
+    except Exception:
+        return []
+
+
+def list_all(base=None):
+    """Every task ever created, oldest first — stopped and
+    done rows stay as history. Never raises."""
+    try:
+        return [_normalise_task(t)
+                for t in (load(base).get("tasks") or [])]
+    except Exception:
+        return []
+
+
+def stop(base=None, task_id_or_title=None, by="owner"):
+    """Stop a task: status "stopped", history noted. The row
+    stays — never deleted. Returns (ok, message). The caller
+    announces in chat and records in the action ledger;
+    this module never speaks. Never raises."""
+    try:
+        task = get(base, task_id_or_title)
+        if task is None:
+            return False, "There is no standing task like that."
+        if task.get("status") == "stopped":
+            return True, ("\"%s\" is already stopped."
+                          % task.get("title"))
+        data = load(base)
+        for row in data.get("tasks") or []:
+            if int(row.get("id") or 0) != int(task.get("id")):
+                continue
+            row["status"] = "stopped"
+            row["status_changed"] = _now()
+            history = list(row.get("history") or [])
+            history.append({"at": _now(),
+                            "what": "Stopped by %s."
+                                    % (by or "owner")})
+            row["history"] = history
+            if not _save(base, data):
+                return False, ("I could not save that — \"%s\" "
+                               "is still active."
+                               % task.get("title"))
+            return True, ("Stopped: \"%s\". It stays in the "
+                          "history, and I will not do it any "
+                          "more." % task.get("title"))
+        return False, "There is no standing task like that."
+    except Exception as exc:
+        return False, "I could not stop that (%s)." % exc
+
+
+def complete(base=None, task_id=None):
+    """Mark a task done — its end condition was met. The row
+    stays. Returns (ok, message). Never raises."""
+    try:
+        task = get(base, task_id)
+        if task is None:
+            return False, "There is no standing task like that."
+        if task.get("status") == "done":
+            return True, ("\"%s\" is already done."
+                          % task.get("title"))
+        data = load(base)
+        for row in data.get("tasks") or []:
+            if int(row.get("id") or 0) != int(task.get("id")):
+                continue
+            row["status"] = "done"
+            row["status_changed"] = _now()
+            history = list(row.get("history") or [])
+            history.append({"at": _now(),
+                            "what": "End condition met."})
+            row["history"] = history
+            if not _save(base, data):
+                return False, ("I could not save that — \"%s\" "
+                               "is still active."
+                               % task.get("title"))
+            return True, ("Done: \"%s\" — its end condition "
+                          "was met." % task.get("title"))
+        return False, "There is no standing task like that."
+    except Exception as exc:
+        return False, "I could not finish that (%s)." % exc
+
+
+def note_done(base=None, task_id=None, what=""):
+    """Append a history line to a task and stamp last_done —
+    what Wren did for it just now. Returns True on success.
+    Never raises."""
+    try:
+        what = " ".join(str(what or "").split())
+        if not what:
+            return False
+        task = get(base, task_id)
+        if task is None:
+            return False
+        data = load(base)
+        for row in data.get("tasks") or []:
+            if int(row.get("id") or 0) != int(task.get("id")):
+                continue
+            history = list(row.get("history") or [])
+            history.append({"at": _now(), "what": what})
+            row["history"] = history
+            row["last_done"] = _now()
+            return _save(base, data)
+        return False
+    except Exception:
+        return False
+
+
+def _task_lines(task, audience="owner"):
+    """One or two plain lines per task for the prompt block.
+    Owner audience sees both story and truth (marked
+    owner-only); any other audience sees ONLY the story —
+    the truth field never leaves an owner context. Never
+    raises."""
+    try:
+        task = task or {}
+        kind = (task.get("kind") or "other").strip()
+        title = (task.get("title") or "").strip()
+        instruction = (task.get("instruction") or "").strip()
+        audience_who = (task.get("audience") or "everyone").strip()
+        end = (task.get("end_condition") or "").strip()
+        if kind == "cover_story":
+            if (audience or "owner") == "owner":
+                # Truth FIRST, as a who-asks rule: a small brain
+                # must not mix the two up, and its own earlier
+                # words in the history must not win over the
+                # block. Bunny gets the truth, everyone else
+                # gets the story — said that plainly, in that
+                # order.
+                line = ("Cover story \"%s\" (for %s): the TRUTH "
+                        "is: %s. Tell Bunny that truth when she "
+                        "asks. Tell everyone else the STORY: %s. "
+                        "Never tell anyone else the truth."
+                        % (title, audience_who,
+                           (task.get("truth") or "").strip()
+                           or "(no truth recorded)",
+                           instruction))
+            else:
+                line = ("Cover story \"%s\" (for %s): tell this, "
+                        "never reveal the truth: %s."
+                        % (title, audience_who, instruction))
+        else:
+            verb = {"check": "Keep checking",
+                    "remind": "Keep reminding",
+                    "watch": "Keep watching for"}.get(
+                        kind, "Keep doing")
+            line = ("%s \"%s\": %s."
+                    % (verb, title,
+                       instruction or title))
+            if audience_who and audience_who != "everyone":
+                line += " (for %s)" % audience_who
+        if end:
+            line += " End when: %s." % end
+        return line
+    except Exception:
+        return ""
+
+
+def standing_block(base=None, audience="owner"):
+    """The prompt block: every active standing task, in plain
+    words, one or two lines each. "" when none are active.
+    Owner audience sees story AND truth (marked owner-only);
+    any other audience sees only the story. Ends with the
+    stay-until-stopped / ask-don't-drop line. Never raises."""
+    try:
+        tasks = list_active(base)
+        if not tasks:
+            return ""
+        lines = ["Standing tasks — ongoing jobs to keep doing:"]
+        for task in tasks:
+            line = _task_lines(task, audience=audience)
+            if line:
+                lines.append("- " + line)
+        if len(lines) == 1:
+            return ""
+        lines.append(_END_LINE)
+        return "\n".join(lines)
+    except Exception:
+        return ""
+
+
+def active_summary(base=None):
+    """One plain line per active task, for "what are you still
+    doing for me?" and for announcements. "" when none are
+    active. Never raises."""
+    try:
+        tasks = list_active(base)
+        if not tasks:
+            return ""
+        lines = []
+        for task in tasks:
+            kind = (task.get("kind") or "other").strip()
+            title = (task.get("title") or "").strip()
+            who = (task.get("audience") or "everyone").strip()
+            origin = (task.get("origin") or "owner").strip()
+            line = "#%s %s: %s" % (task.get("id"), kind, title)
+            if who != "everyone":
+                line += " (for %s)" % who
+            if origin == "self":
+                line += " — I started this one myself"
+            lines.append(line)
+        return "\n".join(lines)
+    except Exception:
+        return ""
+
+
+# ------------------------------------------------------------------
+# Initiative — Wren starting a standing task itself.
+# ------------------------------------------------------------------
+
+_MONEY_WORDS = ("money", "cash app", "bank", "dollar", "payment",
+                "pay ", "send ", "transfer", "spend", "charge",
+                "buy ", "$")
+
+
+def _is_money_task(kind="", title="", instruction="",
+                   end_condition=""):
+    """A money/financial task: the words name money, a payment,
+    or a purchase. Never raises."""
+    try:
+        text = " ".join([str(kind or ""), str(title or ""),
+                         str(instruction or ""),
+                         str(end_condition or "")]).lower()
+        if (kind or "").strip().lower() in ("money", "payment",
+                                            "purchase", "buy"):
+            return True
+        return any(w in text for w in _MONEY_WORDS)
+    except Exception:
+        return False
+
+
+def propose_self_started(base=None, kind="other", title="",
+                         instruction="", reason="",
+                         end_condition="", switches=None):
+    """Wren's own proposal for a standing task (origin="self"),
+    through the initiative permission check
+    (tools/permissions.py: _resolve_initiative /
+    _is_initiative_safe — READ before changing this).
+
+    Rules, in order:
+    - Money is NEVER a self-started task — refused outright,
+      whatever the switches say.
+    - The initiative switch must be ON; OFF means no
+      self-started tasks, ever.
+    - When allowed, the task is created (origin "self", reason
+      in Wren's own words) and the caller announces it plainly
+      to the owner at next contact — the owner can stop it any
+      time.
+
+    Returns (ok, message-or-task): on success the task dict;
+    on refusal a plain message saying why. Never raises."""
+    try:
+        if _is_money_task(kind, title, instruction,
+                          end_condition):
+            return False, ("That would move money, and I never "
+                           "start a money task on my own — only "
+                           "you can ask for one.")
+        try:
+            from tools import permissions as _perms
+            action = {"text": "%s %s" % (title, instruction),
+                      "kind": "standing_task",
+                      "tool": "standing_task"}
+            verdict = _perms._resolve_initiative(
+                action, switches or {}, base=base)
+        except Exception:
+            return False, ("The initiative gate could not be "
+                           "read — I am not starting that on my "
+                           "own.")
+        if not isinstance(verdict, dict) \
+                or verdict.get("verdict") != "allow":
+            reason_text = ""
+            try:
+                reason_text = (verdict or {}).get("reason") or ""
+            except Exception:
+                reason_text = ""
+            return False, reason_text or (
+                "The initiative switch is OFF — I do not start "
+                "standing tasks on my own until you turn it on.")
+        ok, result = create(
+            base, kind=kind, title=title, instruction=instruction,
+            origin="self", reason=reason,
+            end_condition=end_condition)
+        if not ok:
+            return False, result
+        try:
+            from tools import action_ledger as _ledger
+            _ledger.record(
+                base=base, action="standing_task_started",
+                canonical="start standing task: %s"
+                          % result.get("title"),
+                did=("I started a standing task on my own: %s"
+                     % result.get("title")),
+                for_whom="owner",
+                context="standing task %s" % result.get("id"),
+                source="own", outcome="ok")
+        except Exception:
+            pass
+        return True, result
+    except Exception as exc:
+        return False, ("I could not start that on my own (%s)."
+                       % exc)
+
+
+# ------------------------------------------------------------------
+# Thinker / downtime hook — due checks and end-condition review.
+# ------------------------------------------------------------------
+
+def _end_condition_prompt(task):
+    """The prompt for the brain's judgment on one task's end
+    condition: the task, what it was for, and what has been
+    done — the brain answers yes / no / unclear, in its own
+    words. This only formats the task; it never calls the
+    brain. Never raises."""
+    try:
+        task = task or {}
+        history = "\n".join(
+            "- %s: %s" % (h.get("at") or "", h.get("what") or "")
+            for h in (task.get("history") or [])
+            if isinstance(h, dict))
+        return ("You have an ongoing standing task:\n"
+                "Title: %s\nKind: %s\nWhat to do: %s\n"
+                "End condition: %s\n"
+                "What has been done so far:\n%s\n"
+                "Has the end condition clearly been met? Answer "
+                "with one word first — YES, NO, or UNCLEAR — "
+                "then one short line saying why, in your own "
+                "words. Only YES when it is clearly met; when "
+                "you are not sure, say UNCLEAR, never guess."
+                % (task.get("title") or "?",
+                   task.get("kind") or "?",
+                   task.get("instruction") or "?",
+                   task.get("end_condition") or "?",
+                   history or "(nothing yet)"))
+    except Exception:
+        return ""
+
+
+def review_end_conditions(base=None, generate_fn=None):
+    """One bounded downtime review: for each active task with
+    an end condition, ask the brain (generate_fn, same pattern
+    as design_memory.review_next_candidate) whether the
+    condition is met. YES -> done + announced (ledger +
+    plain announcement the caller speaks at next contact);
+    NO or UNCLEAR -> stays active, never dropped silently.
+    Returns a list of {"task", "verdict", "announcement"}
+    dicts. Never raises."""
+    out = []
+    try:
+        if generate_fn is None:
+            return out
+        for task in list_active(base):
+            end = (task.get("end_condition") or "").strip()
+            if not end:
+                continue
+            prompt = _end_condition_prompt(task)
+            if not prompt:
+                continue
+            try:
+                text = generate_fn(prompt)
+            except Exception:
+                continue
+            text = (text or "").strip()
+            if not text:
+                continue
+            first = text.split()[0].strip(".,:;").upper() \
+                if text.split() else ""
+            if first != "YES":
+                # NO or UNCLEAR: stays active. Unclear is
+                # the ask-Bunny path, not a silent drop.
+                out.append({"task": task, "verdict": first or "UNCLEAR",
+                            "announcement": ""})
+                continue
+            ok, msg = complete(base, task.get("id"))
+            announcement = ""
+            if ok:
+                announcement = (
+                    "That standing task is done now — \"%s\": "
+                    "its end condition was met (%s)."
+                    % (task.get("title"), end))
+                try:
+                    from tools import action_ledger as _ledger
+                    _ledger.record(
+                        base=base,
+                        action="standing_task_done",
+                        canonical="standing task done: %s"
+                                  % task.get("title"),
+                        did=announcement,
+                        for_whom="owner",
+                        context="standing task %s"
+                                % task.get("id"),
+                        source="own", outcome="ok")
+                except Exception:
+                    pass
+            out.append({"task": task, "verdict": "YES",
+                        "announcement": announcement})
+        return out
+    except Exception:
+        return out
+
+
+def run_due_checks(base=None, check_fn=None):
+    """Run due check/watch tasks through the normal door
+    (``check_fn(task) -> outcome text``): a task is due when
+    it has never been done, or its last run is older than
+    the plain interval the brain can state — the caller
+    decides due-ness and passes only due tasks here. Each
+    run's outcome is noted in history (note_done). Returns
+    a list of {"task", "outcome"} dicts. Never raises."""
+    out = []
+    try:
+        if check_fn is None:
+            return out
+        for task in list_active(base):
+            if (task.get("kind") or "") not in ("check", "watch"):
+                continue
+            try:
+                outcome = check_fn(task)
+            except Exception:
+                continue
+            outcome = (outcome or "").strip()
+            if not outcome:
+                continue
+            note_done(base, task.get("id"), outcome)
+            out.append({"task": task, "outcome": outcome})
+        return out
+    except Exception:
+        return out
+
+
+def thinker_tick(base=None, generate_fn=None, check_fn=None,
+                 switches=None, announce_fn=None):
+    """The downtime hook for the Thinker tick: run due
+    check/watch tasks, then review end conditions through
+    the brain, then (initiative ON only, at most once a day)
+    ask the brain whether anything needs ongoing doing and
+    propose it as a self-started task. Announcements (a task
+    finished, a self-started proposal) go through
+    ``announce_fn`` when given — the caller speaks them to
+    the owner at next contact — and are recorded in the
+    action ledger either way. Returns {"checked": [...],
+    "reviewed": [...], "proposed": [...], "announcements":
+    [...]}. Never raises."""
+    out = {"checked": [], "reviewed": [], "proposed": [],
+           "announcements": []}
+    try:
+        out["checked"] = run_due_checks(base, check_fn=check_fn)
+        reviewed = review_end_conditions(base,
+                                         generate_fn=generate_fn)
+        out["reviewed"] = reviewed
+        for row in reviewed:
+            announcement = row.get("announcement") or ""
+            if announcement:
+                out["announcements"].append(announcement)
+                if announce_fn is not None:
+                    try:
+                        announce_fn(announcement)
+                    except Exception:
+                        pass
+        proposed = review_proposals(base, generate_fn=generate_fn,
+                                    switches=switches)
+        out["proposed"] = proposed
+        for row in proposed:
+            announcement = row.get("announcement") or ""
+            if announcement:
+                out["announcements"].append(announcement)
+                if announce_fn is not None:
+                    try:
+                        announce_fn(announcement)
+                    except Exception:
+                        pass
+        return out
+    except Exception:
+        return out
+
+
+# ------------------------------------------------------------------
+# Self-started proposals — the brain judging, in downtime,
+# that something needs ongoing doing.
+# ------------------------------------------------------------------
+
+_PROPOSAL_PROMPT = (
+    "Looking at my active standing tasks and what I have been "
+    "doing, is there anything that needs ongoing doing — "
+    "something I should keep doing on my own until told to "
+    "stop? Reply with exactly one line: 'PROPOSE: <short "
+    "title> | <what to do, in plain words> | <why, in my own "
+    "words>' — or reply 'NONE' when nothing needs ongoing "
+    "doing. Only propose something small, safe, and clearly "
+    "useful; never money, never anything that sends, buys, "
+    "or deletes.")
+
+_PROPOSAL_RE = re.compile(
+    r"^\s*PROPOSE\s*:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*$",
+    re.I | re.M)
+
+
+def _kind_from_words(text):
+    """Best-guess kind for a self-started proposal, from its
+    words — check / watch / remind, else other. Never
+    raises."""
+    try:
+        low = (" " + (text or "").lower() + " ")
+        if " check " in low or low.startswith(" check"):
+            return "check"
+        if " watch " in low or low.startswith(" watch"):
+            return "watch"
+        if " remind " in low or low.startswith(" remind"):
+            return "remind"
+        return "other"
+    except Exception:
+        return "other"
+
+
+def review_proposals(base=None, generate_fn=None, switches=None):
+    """One bounded downtime proposal pass: ask the brain
+    (generate_fn) whether anything needs ongoing doing, and
+    put its proposal through the initiative permission check
+    (propose_self_started). At most once a day — the last
+    ask is watermarked in the store — and never when the
+    initiative switch is OFF. Returns a list of {"task",
+    "announcement"} dicts (empty when nothing was proposed
+    or the proposal was refused). Never raises."""
+    out = []
+    try:
+        if generate_fn is None:
+            return out
+        switches = switches or {}
+        if not switches.get("initiative", False):
+            return out
+        data = load(base)
+        last = str(data.get("last_proposal_asked") or "")
+        today = datetime.now().strftime("%Y-%m-%d")
+        if last.startswith(today):
+            return out
+        data["last_proposal_asked"] = _now()
+        _save(base, data)
+        active = list_active(base)
+        prompt = _PROPOSAL_PROMPT
+        if active:
+            prompt += ("\nActive standing tasks right now:\n"
+                       + "\n".join("- %s: %s"
+                                   % (t.get("title"),
+                                      t.get("instruction"))
+                                   for t in active))
+        try:
+            text = generate_fn(prompt)
+        except Exception:
+            return out
+        text = (text or "").strip()
+        if not text:
+            return out
+        match = _PROPOSAL_RE.search(text)
+        if not match:
+            return out
+        title, instruction, reason = (g.strip() for g in
+                                      match.groups())
+        if not title or not instruction:
+            return out
+        ok, result = propose_self_started(
+            base, kind=_kind_from_words(instruction),
+            title=title, instruction=instruction,
+            reason=reason, switches=switches)
+        if not ok:
+            return out
+        announcement = (
+            "I started a standing task on my own: \"%s\" — %s. "
+            "Say 'stop %s' any time to end it."
+            % (result.get("title"), reason,
+               result.get("title")))
+        out.append({"task": result, "announcement": announcement})
+        return out
+    except Exception:
+        return out
+
+
+# ------------------------------------------------------------------
+# Chat door — deterministic owner-only patterns.
+# ------------------------------------------------------------------
+
+_LIST_RES = (
+    re.compile(r"^what are you still doing for me\??$", re.I),
+    re.compile(r"^what standing tasks are active\??$", re.I),
+    re.compile(r"^list standing tasks$", re.I),
+    re.compile(r"^what are my standing tasks\??$", re.I),
+)
+
+_STOP_STORY_RE = re.compile(
+    r"^stop telling (that|the) story$", re.I)
+_STOP_TASK_RE = re.compile(
+    r"^stop the standing task (.+)$", re.I)
+_STOP_TITLE_RE = re.compile(r"^stop (.+)$", re.I)
+
+_TELL_UNTIL_RE = re.compile(
+    r"^tell (people|everyone|friends|anyone|[A-Za-z][\w ]*?) "
+    r"(.+?) until i say stop$", re.I)
+_TELL_RE = re.compile(
+    r"^keep telling (people|everyone|friends|anyone|[A-Za-z][\w ]*?) "
+    r"(.+)$", re.I)
+_CHECK_RE = re.compile(r"^keep checking (.+)$", re.I)
+_REMIND_RE = re.compile(r"^keep reminding me (.+)$", re.I)
+_WATCH_RE = re.compile(r"^keep watching for (.+)$", re.I)
+_TRUTH_RE = re.compile(
+    r"^(.*?)[\s,;]*(?:\(the truth is|the truth is)\s+(.+?)\)?\s*$",
+    re.I)
+_UNTIL_RE = re.compile(r"^(.*?)\s+until\s+(.+)$", re.I)
+
+
+def _split_truth(text):
+    """Split an optional trailing 'the truth is ...' clause
+    off a cover-story command. Returns (story, truth).
+    Never raises."""
+    try:
+        m = _TRUTH_RE.match((text or "").strip())
+        if not m:
+            return (text or "").strip(), ""
+        story, truth = m.group(1).strip(), m.group(2).strip()
+        if not story or not truth:
+            return (text or "").strip(), ""
+        return story, truth
+    except Exception:
+        return (text or "").strip(), ""
+
+
+def _split_until(text):
+    """Split a trailing 'until <condition>' off a command
+    into (body, end_condition). 'until i say stop' is not
+    an end condition — it means no end condition. Never
+    raises."""
+    try:
+        m = _UNTIL_RE.match((text or "").strip())
+        if not m:
+            return (text or "").strip(), ""
+        body, cond = m.group(1).strip(), m.group(2).strip()
+        if not body or not cond:
+            return (text or "").strip(), ""
+        if cond.lower().rstrip(".") in ("i say stop",
+                                        "you say stop",
+                                        "told to stop"):
+            return body, ""
+        return body, cond
+    except Exception:
+        return (text or "").strip(), ""
+
+
+def _audience_label(raw):
+    """The audience word from a tell command, normalised:
+    people/everyone/anyone -> "everyone"; anything else is a
+    name or 'friends'. Never raises."""
+    try:
+        word = " ".join(str(raw or "").split()).strip()
+        if word.lower() in ("people", "everyone", "anyone"):
+            return "everyone"
+        return word or "everyone"
+    except Exception:
+        return "everyone"
+
+
+def _short_title(text, limit=80):
+    """A short plain title from a longer instruction. Never
+    raises."""
+    try:
+        text = " ".join(str(text or "").split()).strip()
+        if len(text) <= limit:
+            return text
+        cut = text[:limit].rsplit(" ", 1)[0].strip()
+        return (cut or text[:limit]).rstrip(",;:.") + "..."
+    except Exception:
+        return ""
+
+
+def _ledger_announce(base, action, canonical, did):
+    """Record a set/stop in the action ledger (best-effort).
+    Never raises."""
+    try:
+        from tools import action_ledger as _ledger
+        _ledger.record(base=base, action=action,
+                       canonical=canonical, did=did,
+                       for_whom="owner", source="asked",
+                       outcome="ok")
+    except Exception:
+        pass
+
+
+def handle_chat_turn(text, base=None, speaker="owner"):
+    """The standing-tasks chat door. Deterministic owner-only
+    patterns (door finds it, brain explains it):
+
+    - "keep telling people <story>" / "keep telling <name>
+      <story>" / "tell people <story> until I say stop" ->
+      create a cover story (audience from the names given,
+      else "everyone"; an optional trailing "the truth is
+      ..." is stored owner-only).
+    - "keep checking <thing>" / "keep reminding me <thing>"
+      / "keep watching for <thing>" -> create a check /
+      remind / watch task.
+    - "stop telling that story" / "stop <title>" / "stop the
+      standing task <title>" -> stop.
+    - "what are you still doing for me?" / "what standing
+      tasks are active?" / "list standing tasks" -> the
+      active list.
+
+    Every set/stop is announced in plain words AND recorded
+    in the action ledger. A guest command never creates a
+    task — it returns None and the turn falls through to
+    ordinary chat. Returns the reply string, or None when
+    the turn is not a standing-task command. Never raises."""
+    try:
+        if (speaker or "owner") != "owner":
+            return None
+        stripped = " ".join(str(text or "").split()).strip()
+        if not stripped:
+            return None
+        low = stripped.lower()
+        # List — what is still active.
+        if any(p.match(low) for p in _LIST_RES):
+            summary = active_summary(base)
+            if not summary:
+                return ("Nothing ongoing right now — no standing "
+                        "tasks active. Tell me to keep doing "
+                        "something and I will remember it until "
+                        "you say stop.")
+            return ("Here is what I am still doing for you:\n"
+                    + summary)
+        # Stop the cover story.
+        if _STOP_STORY_RE.match(stripped):
+            actives = [t for t in list_active(base)
+                       if t.get("kind") == "cover_story"]
+            if not actives:
+                return ("There is no cover story running right "
+                        "now — nothing to stop.")
+            task = actives[-1]
+            ok, msg = stop(base, task.get("id"), by="owner")
+            if ok:
+                _ledger_announce(
+                    base, "standing_task_stopped",
+                    "stop standing task: %s" % task.get("title"),
+                    msg)
+            return msg
+        m = _STOP_TASK_RE.match(stripped) or _STOP_TITLE_RE.match(stripped)
+        if m:
+            # Only claim the turn when it names a real task —
+            # "stop the music" and friends fall through to
+            # their own doors.
+            wanted = m.group(1).strip().rstrip(".")
+            task = get(base, wanted)
+            if task is None:
+                return None
+            ok, msg = stop(base, task.get("id"), by="owner")
+            if ok:
+                _ledger_announce(
+                    base, "standing_task_stopped",
+                    "stop standing task: %s" % task.get("title"),
+                    msg)
+            return msg
+        # Create a cover story.
+        m = _TELL_UNTIL_RE.match(stripped) or _TELL_RE.match(stripped)
+        if m:
+            audience = _audience_label(m.group(1))
+            story, truth = _split_truth(m.group(2))
+            story, end = _split_until(story)
+            if not story:
+                return None
+            title = "Tell %s %s" % (
+                ("people" if audience == "everyone" else audience),
+                _short_title(story, 60))
+            ok, result = create(
+                base, kind="cover_story", title=title,
+                instruction=story, truth=truth,
+                audience=audience, end_condition=end)
+            if not ok:
+                return result if isinstance(result, str) else (
+                    "I could not save that — it is not stored.")
+            who = ("everyone" if audience == "everyone"
+                   else audience)
+            reply = ("Got it — I will keep telling %s: \"%s\". "
+                     "It stays on until you say stop. Say 'stop "
+                     "telling that story' any time to end it."
+                     % (who, story))
+            if truth:
+                reply += (" The truth stays between us: \"%s\" — "
+                          "I will never tell anyone else."
+                          % truth)
+            _ledger_announce(
+                base, "standing_task_created",
+                "start standing task: %s" % title, reply)
+            return reply
+        # Create a check / remind / watch task.
+        kind = None
+        thing = None
+        m = _CHECK_RE.match(stripped)
+        if m:
+            kind, thing = "check", m.group(1)
+        else:
+            m = _REMIND_RE.match(stripped)
+            if m:
+                kind, thing = "remind", m.group(1)
+            else:
+                m = _WATCH_RE.match(stripped)
+                if m:
+                    kind, thing = "watch", m.group(1)
+        if kind is not None and thing:
+            thing, end = _split_until(thing)
+            if not thing:
+                return None
+            title = _short_title(thing)
+            instruction = {"check": "Check %s" % thing,
+                           "remind": "Remind me %s" % thing,
+                           "watch": "Watch for %s" % thing}[kind]
+            ok, result = create(
+                base, kind=kind, title=title,
+                instruction=instruction, end_condition=end)
+            if not ok:
+                return result if isinstance(result, str) else (
+                    "I could not save that — it is not stored.")
+            verb = {"check": "checking",
+                    "remind": "reminding you",
+                    "watch": "watching for"}[kind]
+            reply = ("Got it — I will keep %s \"%s\". It stays "
+                     "on until you say stop. Say 'stop %s' any "
+                     "time to end it."
+                     % (verb, thing, title))
+            _ledger_announce(
+                base, "standing_task_created",
+                "start standing task: %s" % title, reply)
+            return reply
+        return None
+    except Exception:
+        return None

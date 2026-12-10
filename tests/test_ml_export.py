@@ -142,11 +142,11 @@ def _export_kwargs(tmp, base_dir):
 def test_missing_libs_refused_live():
     """No fakes: on this box the export libraries are missing, so
     the real dependency check refuses and names what is missing.
-    (CPU torch is installed for picture work, so the hint names
-    transformers and peft — the ones actually missing.)"""
+    (CPU torch AND transformers are installed for picture work, so
+    the hint names only peft — the one actually missing.)"""
     deps = mle.check_export_dependencies()
     assert not deps["ok"]
-    assert "transformers" in deps["hint"]
+    assert "transformers" not in deps["hint"]
     assert "peft" in deps["hint"]
     assert "convert_hf_to_gguf.py" in deps["hint"]
     assert "llama-quantize" in deps["hint"]

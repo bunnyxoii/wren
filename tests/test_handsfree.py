@@ -16,6 +16,7 @@ pending input, echo labelling, and the typed-input guard.
 """
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools import voice as voicemod  # noqa: E402
 
 SOURCE = Path(__file__).resolve().parent.parent
+IGNORE = shutil.ignore_patterns(
+    "models", "bin", "runs", "__pycache__", ".git")
 
 
 def _switches_file(tmpdir, voice=True, master=True):
@@ -822,32 +825,52 @@ class StrandedBufferTestCase(unittest.TestCase):
 
 
 class CliTestCase(unittest.TestCase):
+    """The real CLI against a temp copy — the real self/ files
+    are never touched. The switches are seeded in the temp
+    copy (master on, voice off), so the tests never depend on
+    the live switches: a live voice=True from another run must
+    not flip these results, and the all-in-one never ships
+    self/."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "helper"
+        shutil.copytree(SOURCE, self.root, ignore=IGNORE)
+        sw_path = self.root / "self" / "switches.json"
+        sw_path.parent.mkdir(parents=True, exist_ok=True)
+        sw_path.write_text(json.dumps({
+            "master": True, "voice": False,
+            "duplex_listening": False}, indent=2))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
     def test_invalid_mode_rejected(self):
         proc = subprocess.run(
             [sys.executable, "main.py", "voice", "handsfree",
              "--mode", "9s"],
-            cwd=str(SOURCE), capture_output=True, text=True)
+            cwd=str(self.root), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 2)
         self.assertIn("invalid choice", proc.stderr)
 
     def test_status_prints_handsfree_mode_line(self):
         proc = subprocess.run(
             [sys.executable, "main.py", "voice", "status"],
-            cwd=str(SOURCE), capture_output=True, text=True)
+            cwd=str(self.root), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
         self.assertIn("hands-free mode: 5s", proc.stdout)
 
     def test_handsfree_refuses_plainly_when_voice_off(self):
-        """The shipped switches have Voice OFF, so the gate fires
+        """The seeded switches have Voice OFF, so the gate fires
         before anything is persisted or any mic opens."""
-        before = Path(SOURCE / "self" / "switches.json").read_text()
+        before = (self.root / "self" / "switches.json").read_text()
         proc = subprocess.run(
             [sys.executable, "main.py", "voice", "handsfree",
              "--mode", "7s"],
-            cwd=str(SOURCE), capture_output=True, text=True)
+            cwd=str(self.root), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("Voice is OFF", proc.stdout)
-        after = Path(SOURCE / "self" / "switches.json").read_text()
+        after = (self.root / "self" / "switches.json").read_text()
         self.assertEqual(before, after)
 
 

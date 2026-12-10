@@ -288,6 +288,13 @@ def test_estop_needs_human_to_clear(_tmp_body_dir):
     bs.set_human_present(True)
     assert bs.clear_estop()["ok"] is True
     assert bs.is_estop_latched() is False
+    # A live body heartbeats continuously; the fake only refreshes
+    # its last-seen stamp when heartbeat() is called. The estop /
+    # clear steps above do ledger file writes, which under chunk
+    # load can take longer than the 300 ms watchdog — so refresh
+    # the heartbeat here, as a live body would have, before the
+    # command. (Flaky failure in the V40.13 chunk-1 run.)
+    assert link.heartbeat() is True
     result = link.send_command(
         {"kind": "joint", "joint": "elbow", "target_deg": 80})
     assert result["ok"] is True
