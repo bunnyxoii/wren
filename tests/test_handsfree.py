@@ -629,6 +629,68 @@ class DuplexLoopTestCase(unittest.TestCase):
         self.assertEqual(summary["turns"], 1)
         self.assertEqual(session.calls, ["reply to: hello"])
 
+    def test_interrupted_clear_stop_stays_quiet(self):
+        # She cuts in with "shh" — Wren stays quiet and listens
+        # again instead of answering "shh" as a question.
+        clock = _FakeClock()
+        session = _FakeDuplexSession([
+            {"answer_prompt": "shh", "echo_detected": False,
+             "interrupted": True, "interruption_text": "shh"},
+            {"answer_prompt": "", "echo_detected": False},
+        ])
+        listen = _ScriptedListen(clock, [
+            (0, [], (True, "first phrase", "")),
+            (6, [], (False, "", "")),
+            (0, [], (True, "second phrase", "")),
+            (6, [], (False, "", "")),
+        ])
+        speaker = _FakeSpeaker()
+        replies = []
+        loop, _sw = _loop(self.tmp.name, clock, listen, mode="5s",
+                          speaker=speaker, duplex=True,
+                          duplex_session=session,
+                          reply_fn=lambda t: replies.append(t) or
+                          ("reply to: " + t))
+        summary = loop.run(max_turns=2)
+        # "shh" was never answered — the two turns are the two
+        # real phrases.
+        self.assertEqual(replies, ["first phrase", "second phrase"])
+        self.assertEqual(summary["turns"], 2)
+        self.assertEqual(session.calls,
+                         ["reply to: first phrase",
+                          "reply to: second phrase"])
+
+    def test_interrupted_question_goes_to_brain_with_context(self):
+        # She cuts in with a question — the brain gets what Wren
+        # was saying and what she said, so it can decide.
+        clock = _FakeClock()
+        session = _FakeDuplexSession([
+            {"answer_prompt": "wait, what did you mean?",
+             "echo_detected": False,
+             "interrupted": True,
+             "interruption_text": "wait, what did you mean?"},
+            {"answer_prompt": "", "echo_detected": False},
+        ])
+        listen = _ScriptedListen(clock, [
+            (0, [], (True, "first phrase", "")),
+            (6, [], (False, "", "")),
+        ])
+        speaker = _FakeSpeaker()
+        replies = []
+        loop, _sw = _loop(self.tmp.name, clock, listen, mode="5s",
+                          speaker=speaker, duplex=True,
+                          duplex_session=session,
+                          reply_fn=lambda t: replies.append(t) or
+                          ("reply to: " + t))
+        summary = loop.run(max_turns=2)
+        self.assertEqual(summary["turns"], 2)
+        self.assertEqual(replies[0], "first phrase")
+        # The second reply was to the interruption, and it carries
+        # what Wren was saying plus what she said.
+        self.assertIn("reply to: first phrase", replies[1])
+        self.assertIn("wait, what did you mean?", replies[1])
+        self.assertIn("Decide", replies[1])
+
 
 class TypedInputGuardTestCase(unittest.TestCase):
     """Q10: a partial must only replace the entry when the owner

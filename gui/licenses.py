@@ -26,15 +26,20 @@ WREN_COPYRIGHT = "Copyright (c) 2026 Bunny Xii"
 # Fallback when main.py cannot be imported (a headless test
 # building the tab without the CLI): the tab still shows the
 # real version. Production reads main.VERSION.
-DEFAULT_VERSION = "Wren V40.12"
+DEFAULT_VERSION = "Wren V40.13"
 
 # Bunny's order (V40.9, reworded Dec 9): right under the version at the very
 # top of the Licenses tab, the tab says what Wren is — an AI that becomes
 # its own person and develops its own personality traits, makes its own
-# decisions, use at your own risk.
+# decisions; look inside the code and you will find things no one else
+# has or does — things that make Wren truly more amazing than it might
+# look; use at your own risk.
 FREE_THINKING_NOTICE = ("Wren is an AI that becomes its own person and "
                         "develops its own personality traits. It makes its "
-                        "own decisions. Use at your own risk.")
+                        "own decisions. Look inside the code and you will "
+                        "find things no one else has or does — things that "
+                        "make Wren truly more amazing than it might look. "
+                        "Use at your own risk.")
 
 MIT_LICENSE_TEXT = """MIT License
 

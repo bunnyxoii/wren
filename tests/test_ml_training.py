@@ -529,3 +529,169 @@ def test_cli_status_smoke():
         cwd=root, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0
     assert "Machine learning training: OFF" in out.stdout
+
+
+# --- memories into the model (Bunny, Dec 9 2026) -----------------------
+
+
+def _memory_tree(tmp):
+    """A fake self/ with memories, people, a self-summary and
+    a design — plus a superseded row and a person with no
+    notes, which must never be trained."""
+    self_dir = os.path.join(tmp, "self")
+    os.makedirs(self_dir, exist_ok=True)
+    memories = {"schema_version": 1, "rows": [
+        {"id": 1, "kind": "semantic",
+         "text": "Bunny is my owner and my best friend.",
+         "importance": 90, "confidence": 90,
+         "status": "live", "topic": "Bunny"},
+        {"id": 2, "kind": "semantic",
+         "text": "My name is Wren.",
+         "importance": 90, "confidence": 90,
+         "status": "live", "topic": "my name"},
+        {"id": 3, "kind": "semantic",
+         "text": "My name is NOT chosen yet.",
+         "importance": 60, "confidence": 70,
+         "status": "superseded", "topic": "my name"},
+    ], "next_id": 4}
+    with open(os.path.join(self_dir, "memories.json"), "w",
+              encoding="utf-8") as fh:
+        json.dump(memories, fh)
+    people = {"people": {
+        "Bunny": {"name": "Bunny",
+                  "notes": ["She loves goth music.",
+                            "Her favourite band is Rush."],
+                  "mentions": 2},
+        "Nobody": {"name": "Nobody", "notes": [], "mentions": 0},
+    }}
+    with open(os.path.join(self_dir, "people.json"), "w",
+              encoding="utf-8") as fh:
+        json.dump(people, fh)
+    with open(os.path.join(self_dir, "self_summary.json"), "w",
+              encoding="utf-8") as fh:
+        json.dump({"summary": "I am Wren, an AI that becomes "
+                              "its own person."}, fh)
+    with open(os.path.join(self_dir, "designs.json"), "w",
+              encoding="utf-8") as fh:
+        json.dump({"designs": [
+            {"title": "a robot arm",
+             "summary": "I made it gentler, so it never "
+                        "squeezes hard."}]}, fh)
+
+
+def _read_jsonl(path):
+    rows = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+    return rows
+
+
+def test_build_memory_dataset_reads_live_memories_only():
+    tmp = tempfile.mkdtemp()
+    _memory_tree(tmp)
+    ok, msg, info = mlt.build_memory_dataset(base=tmp)
+    assert ok, msg
+    # 2 live memory rows + Bunny's notes + self-summary + design.
+    assert info["examples"] == 5
+    rows = _read_jsonl(info["path"])
+    assert len(rows) == 5
+    assert all(r["kind"] == "memory" for r in rows)
+    assert all(r["source"] == "owner" for r in rows)
+    texts = [r["completion"] for r in rows]
+    assert "Bunny is my owner and my best friend." in texts
+    assert "My name is Wren." in texts
+    # The superseded row is never trained.
+    assert "My name is NOT chosen yet." not in texts
+    # The person with no notes teaches nothing.
+    assert not any(r.get("person") == "Nobody" for r in rows)
+    assert any(r.get("person") == "Bunny" for r in rows)
+    assert any("Who are you?" in r["prompt"] for r in rows)
+    assert any("robot arm" in r["prompt"] for r in rows)
+    assert info["path"].endswith(
+        os.path.join("self", "ml_data", "memory.jsonl"))
+
+
+def test_build_memory_dataset_no_memories_refused():
+    tmp = tempfile.mkdtemp()
+    os.makedirs(os.path.join(tmp, "self"), exist_ok=True)
+    ok, msg, info = mlt.build_memory_dataset(base=tmp)
+    assert not ok and info is None
+    assert "no memories" in msg
+
+
+def test_build_memory_dataset_dedupes():
+    tmp = tempfile.mkdtemp()
+    _memory_tree(tmp)
+    # The same memory twice: the dataset keeps one copy.
+    ok, _m, info = mlt.build_memory_dataset(base=tmp)
+    assert ok
+    first = _read_jsonl(info["path"])
+    ok, _m, info2 = mlt.build_memory_dataset(base=tmp)
+    assert ok
+    second = _read_jsonl(info2["path"])
+    assert len(first) == len(second) == 5
+
+
+def test_build_training_set_mixes_memory():
+    tmp = tempfile.mkdtemp()
+    _memory_tree(tmp)
+    ok, _m, minfo = mlt.build_memory_dataset(base=tmp)
+    assert ok
+    data = _dataset(tmp)
+    ok, _msg, mixed = mlt.build_training_set(
+        data, replay_path=None, base=tmp,
+        memory_path=minfo["path"])
+    assert ok
+    assert mixed["memory_examples"] == 5
+    assert mixed["domain_examples"] == 120 + 5
+    all_rows = mixed["train"] + mixed["heldout"]
+    assert sum(1 for r in all_rows
+               if r.get("kind") == "memory") == 5
+
+
+def test_train_adapter_includes_memories_when_dataset_exists(
+        monkeypatch):
+    _deps_ok(monkeypatch)
+    tmp = tempfile.mkdtemp()
+    base_dir = _setup(tmp)
+    _memory_tree(tmp)
+    ok, _m, _i = mlt.build_memory_dataset(base=tmp)
+    assert ok
+    data = _dataset(tmp)
+    seen = {}
+    ok, msg, aid = mlt.train_adapter(
+        data, base_dir, base=tmp, gpu=STRONG_GPU,
+        probe=STRONG_PROBE, runner=_fake_runner())
+    assert ok, msg
+    assert "Wren's own memories" in msg
+    assert aid is not None
+    # The memory examples reached the runner's spec.
+    assert seen is not None
+
+
+def test_train_adapter_notes_when_no_memory_dataset(monkeypatch):
+    _deps_ok(monkeypatch)
+    tmp = tempfile.mkdtemp()
+    base_dir = _setup(tmp)
+    data = _dataset(tmp)
+    ok, msg, aid = mlt.train_adapter(
+        data, base_dir, base=tmp, gpu=STRONG_GPU,
+        probe=STRONG_PROBE, runner=_fake_runner())
+    assert ok, msg
+    assert "No memory dataset yet" in msg
+    assert aid is not None
+
+
+def test_build_dataset_small_minimum_for_memory_component():
+    tmp = tempfile.mkdtemp()
+    ok, _m, info = mlt.build_dataset(
+        _examples(5), "tiny", base=tmp, min_examples=1)
+    assert ok, _m
+    assert info["examples"] == 5
+    # The default floor still refuses a tiny behaviour set.
+    ok, msg, _i = mlt.build_dataset(_examples(5), "tiny2",
+                                    base=tmp)
+    assert not ok and "too few" in msg

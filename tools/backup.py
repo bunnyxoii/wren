@@ -18,6 +18,13 @@ the two paths never disagree about what "hers" means):
   as the daily backup); anything else is skipped, and the
   file says so.
 - root ``tasks.md`` when it exists.
+- ``runs/`` — the whole conversation (runs/chat.jsonl, every
+  word of every turn) and the day's records: the review
+  digests (review-*.json), the digests (digest-*.json), and
+  the daily task records (tasks-*.md). A restore never loses
+  what was said since the backup: the conversation log is
+  MERGED into the one that is there, and a day's record that
+  already exists here is left alone.
 
 What NEVER goes in: secret files. The exclusion rule is
 sync's own — ``tools.sync.is_secret_file`` is imported and
@@ -27,8 +34,11 @@ result ("3 secret files left out" — names are never listed,
 because naming them in a file she carries around would be
 another way to leak them). Sync's bookkeeping under self/
 (sync-state.json, sync/, sync-conflicts/) is left out too:
-it belongs to the machine that made it. Models, code, and
-the conversation log (runs/) do not travel in this file.
+it belongs to the machine that made it. Models and code do
+not travel in this file. Under runs/, the working state
+(last_cited.json, processed-turns.json, workbench.log and
+the other logs) does not travel either: working state, not
+the owner's words, and regenerable.
 
 The file is plain JSON: a ``files`` map of relative path to
 contents (UTF-8 text inline, anything else base64 with an
@@ -42,10 +52,14 @@ anything: a bad file, a missing manifest entry, a secret
 file smuggled into the file, or a path that escapes the
 tree all refuse the WHOLE restore, and the message names
 the file. Before anything is overwritten, the current
-self/ (plus projects/ and tasks.md) is copied to a dated
-folder under ``backups/manual-restore-<stamp>/``, so a bad
-restore can be undone. Files already here that are not in
-the backup are never deleted.
+self/ (plus projects/, tasks.md and runs/) is copied to a
+dated folder under ``backups/manual-restore-<stamp>/``, so
+a bad restore can be undone. Files already here that are
+not in the backup are never deleted. The conversation log
+(runs/chat.jsonl) is merged, not replaced, and a day's
+record (review-*.json, digest-*.json, tasks-*.md) that
+already exists here is left alone — so nothing said or
+learned since the backup is lost.
 
 No switch: buttons do not need switches, and this feature
 is always available. Master OFF blocks
@@ -171,6 +185,22 @@ def _decode_entry(entry):
     return None, "is not text or base64"
 
 
+def _is_runs_memory_file(name):
+    """True when a file under runs/ is memory that travels in a
+    backup: the conversation log and the day's records. Working
+    state (last_cited.json, processed-turns.json, the logs) is
+    not memory and stays home."""
+    if name == "chat.jsonl":
+        return True
+    if name.startswith("review-") and name.endswith(".json"):
+        return True
+    if name.startswith("digest-") and name.endswith(".json"):
+        return True
+    if name.startswith("tasks-") and name.endswith(".md"):
+        return True
+    return False
+
+
 def collect_backup_files(base=None):
     """The files an export would carry, and the ones left out.
 
@@ -235,6 +265,22 @@ def collect_backup_files(base=None):
     tasks = root / "tasks.md"
     if tasks.is_file():
         _take(tasks, "tasks.md")
+    runs = root / "runs"
+    if runs.is_dir():
+        # The whole conversation (2026-12-09, Bunny's order):
+        # the log carries every word of every turn, and a
+        # restore without it would lose the words the memories
+        # were distilled from. The day's records travel too.
+        # Working state stays home: regenerable, not the
+        # owner's words.
+        try:
+            entries = sorted(runs.iterdir(),
+                             key=lambda p: str(p).lower())
+        except OSError:
+            entries = []
+        for p in entries:
+            if p.is_file() and _is_runs_memory_file(p.name):
+                _take(p, "runs/%s" % p.name)
     return files, skipped, secrets
 
 
@@ -430,6 +476,20 @@ def _snapshot_pre_restore(base=None):
             copied.append("tasks.md")
         except OSError:
             pass
+    runs = root / "runs"
+    if runs.is_dir():
+        for p in sorted(runs.iterdir(), key=lambda x: str(x).lower()):
+            if not p.is_file() or not _is_runs_memory_file(p.name):
+                continue
+            if syncmod.is_secret_file(p.name):
+                continue
+            try:
+                target = folder / "runs" / p.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(p.read_bytes())
+                copied.append("runs/%s" % p.name)
+            except OSError:
+                continue
     return folder, copied
 
 
@@ -461,11 +521,38 @@ def restore_backup(path, base=None):
                 "message": ("I could not keep a copy of your current "
                             "files first (%s), so I restored nothing — "
                             "nothing was lost." % e)}
-    restored, added = [], []
+    restored, added, merged, skipped = [], [], [], []
     try:
         for rel in sorted(files):
             data, _reason = _decode_entry(files[rel])
             target = root / rel
+            if rel == "runs/chat.jsonl":
+                # The conversation log is never replaced
+                # wholesale: the backup's turns are merged into
+                # the current log, so nothing said since the
+                # backup is lost.
+                existed = target.is_file()
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(target.name + ".tmp-manual-merge")
+                try:
+                    tmp.write_bytes(data)
+                    workmod._merge_chat_log(tmp, target)
+                finally:
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
+                merged.append(rel)
+                (restored if existed else added).append(rel)
+                continue
+            if rel.startswith("runs/") and rel != "runs/chat.jsonl":
+                # A day's record that already exists here is left
+                # alone — the current copy is the same day and is
+                # newer or equal, so restoring the backup's copy
+                # would lose what was learned since.
+                if target.is_file():
+                    skipped.append(rel)
+                    continue
             existed = target.is_file()
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
@@ -478,13 +565,22 @@ def restore_backup(path, base=None):
                             % (e, folder)),
                 "pre_restore": str(folder)}
     total = len(restored) + len(added)
+    msg = ("Restored %d file(s) from %s: %d put back, "
+           "%d new. Your files from before are kept "
+           "under %s." % (total, path, len(restored),
+                          len(added), folder))
+    if merged:
+        msg += (" The conversation log was merged, not replaced — "
+                "nothing said since the backup was lost.")
+    if skipped:
+        msg += (" %d day record(s) already had a copy here and were "
+                "left alone." % len(skipped))
     return {"ok": True,
-            "message": ("Restored %d file(s) from %s: %d put back, "
-                        "%d new. Your files from before are kept "
-                        "under %s." % (total, path, len(restored),
-                                       len(added), folder)),
+            "message": msg,
             "restored": restored,
             "added": added,
+            "merged": merged,
+            "skipped": skipped,
             "pre_restore": str(folder)}
 
 
@@ -492,8 +588,9 @@ def backup_status(base=None):
     """One plain line about the manual path, for status screens."""
     return ("Manual backup: export a file, move it yourself "
             "(Drive, USB, cable), restore from a file you pick. "
-            "Secret files never travel; every file is hash-checked "
-            "on restore.")
+            "The whole conversation and every memory travels with "
+            "it. Secret files never travel; every file is "
+            "hash-checked on restore.")
 
 
 _BACKUP_PHRASES = ("back up now", "make a backup", "export a backup",

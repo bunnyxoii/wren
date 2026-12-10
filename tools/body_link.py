@@ -104,6 +104,16 @@ class BodyLink:
     def _switches(self):
         return _live_switches(self._switches_override)
 
+    def positions(self):
+        """Current joint positions (name -> degrees). The base
+        link does not track them — it returns {} — so the step
+        limit falls back to the command's ``from_deg`` or the
+        joint's home position. A link that knows where its
+        joints are (the fake link, a real link that reports
+        them) overrides this, and the step is then measured
+        from where the joint actually is."""
+        return {}
+
     # --- heartbeat ---------------------------------------------------
     def heartbeat(self):
         """One heartbeat tick (the caller sends these at 10 Hz).
@@ -423,7 +433,7 @@ class BodyLink:
                                    "itself." % self._watchdog_ms()),
                         "command": None}
             checked, refused = _safety.enforce_limits(
-                self._profile, cmd)
+                self._profile, cmd, current=self.positions())
             if refused:
                 _safety.log_safety_event(
                     "limit_refused", refused,

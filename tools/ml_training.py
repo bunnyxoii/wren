@@ -21,15 +21,29 @@ What it does, in order, for every run:
      prove the orchestration with an injected fake runner.
   3. DATA: examples are provenance-checked
      (``tools/ml_trust`` — only the owner's words, never
-     other people's), deduplicated, and versioned. Only
-     behaviour (style/format/routines) — never facts.
-     Fewer than 100 examples is refused ("too few — use
-     few-shot instead", per the research); more than 2,000
-     is refused ("split it into batches"). NOTE: there used
-     to be a secret scrubber here (``tools/ml_scrubber``);
-     Bunny ordered the secret-stripping out Nov 15 ~04:02
-     CST, so the owner's words go in as given — the
-     provenance check is what stays.
+     other people's), deduplicated, and versioned. Behaviour
+     (style/format/routines) AND memories — Bunny's order,
+     Dec 9 2026: Wren's memories go into the model too, so
+     the model becomes Wren. ``build_memory_dataset`` reads
+     Wren's own memories (``self/memories.json`` live rows,
+     people and their notes, the self-summary, designs) and
+     turns them into training examples in Wren's own words;
+     every training run mixes them in when the memory
+     dataset exists. The files stay the source of truth —
+     the model is a distillation of the memories, not the
+     only copy — and a trained-in memory travels with the
+     model file and cannot be taken back out, so sharing a
+     trained model shares the memories in it. Fewer than
+     100 examples is refused for a behaviour dataset
+     ("too few — use few-shot instead", per the research);
+     more than 2,000 is refused ("split it into batches").
+     A memory dataset is a component of a run, so it may
+     be small on its own — the run's total is what must
+     reach 100. NOTE: there used to be a secret scrubber
+     here (``tools/ml_scrubber``); Bunny ordered the
+     secret-stripping out Nov 15 ~04:02 CST, so the owner's
+     words go in as given — the provenance check is what
+     stays.
   4. REPLAY: the training set mixes 60-70% new domain
      examples with 30-40% general replay, from
      ``self/ml_replay.jsonl`` when it exists. No nightly
@@ -124,6 +138,10 @@ REGISTRY_FILE = SELF_DIR / "ml_training.json"
 ADAPTERS_DIR = SELF_DIR / "ml_adapters"
 DATA_DIR = SELF_DIR / "ml_data"
 REPLAY_FILE = SELF_DIR / "ml_replay.jsonl"
+# The memory dataset — Wren's own memories, built by
+# build_memory_dataset and mixed into every training run
+# that finds it (Bunny, Dec 9 2026).
+MEMORY_DATASET_NAME = "memory"
 LOCK_FILE = SELF_DIR / "ml_training.lock"
 RUNNER_SCRIPT = BASE / "tools" / "ml_train_run.py"
 
@@ -223,11 +241,31 @@ def _sha256_text(text):
 
 def _canonical_examples(examples):
     """One canonical line per example, in a fixed order, so
-    the data version is stable across runs."""
+    the data version is stable across runs. The prompt and
+    completion are the training text; kind, source and the
+    other metadata ride along, so a memory example stays
+    marked as one all the way to the training set — and two
+    examples that differ only in kind are different
+    examples, not duplicates."""
     lines = []
     for ex in examples:
+        if not isinstance(ex, dict):
+            ex = {}
         row = {"prompt": ex.get("prompt", ""),
                "completion": ex.get("completion", "")}
+        for key in sorted(ex.keys()):
+            if key in row:
+                continue
+            value = ex[key]
+            if isinstance(value, (str, int, float, bool)) \
+                    or value is None:
+                row[key] = value
+            else:
+                try:
+                    row[key] = json.loads(json.dumps(
+                        value, ensure_ascii=False, sort_keys=True))
+                except Exception:
+                    row[key] = str(value)
         lines.append(json.dumps(row, ensure_ascii=False,
                                 sort_keys=True))
     return "\n".join(sorted(lines)) + "\n"
@@ -334,19 +372,24 @@ def base_identity(base_dir):
         return None, ("I could not read that model directory.")
 
 
-def build_dataset(examples, name, base=None):
+def build_dataset(examples, name, base=None, min_examples=None):
     """Scrub, deduplicate, and version a list of examples
     into self/ml_data/<name>.jsonl. Returns (ok, message,
     info_or_None) where info holds path, data_version,
-    counts. Never raises."""
+    counts. Never raises. ``min_examples`` defaults to
+    MIN_EXAMPLES — a memory dataset is a component of a run,
+    so it may pass a smaller minimum; the run's total is
+    what must reach 100."""
     try:
         if not isinstance(examples, list):
             return False, "The training data is not a list.", None
-        if len(examples) < MIN_EXAMPLES:
-            return False, ("Only %d examples — too few to train "
-                           "on. Below 100, few-shot prompting is "
-                           "cheaper and safer than training."
-                           % len(examples)), None
+        floor = MIN_EXAMPLES if min_examples is None else max(
+            1, int(min_examples))
+        if len(examples) < floor:
+            return False, (("Only %d examples — too few to train "
+                            "on. Below %d, few-shot prompting is "
+                            "cheaper and safer than training.")
+                           % (len(examples), floor)), None
         if len(examples) > MAX_EXAMPLES:
             return False, ("%d examples is too many for one run "
                            "— split it into batches of %d or "
@@ -374,10 +417,10 @@ def build_dataset(examples, name, base=None):
                 continue
             seen.add(key)
             cleaned.append(ex)
-        if len(cleaned) < MIN_EXAMPLES:
-            return False, ("Only %d examples survived the "
-                           "provenance check and deduplication "
-                           "— too few to train on (%d dropped)."
+        if len(cleaned) < floor:
+            return False, (("Only %d examples survived the "
+                            "provenance check and deduplication "
+                            "— too few to train on (%d dropped).")
                            % (len(cleaned), dropped)), None
         data_dir = (Path(base) / "self" / "ml_data" if base
                     else DATA_DIR)
@@ -397,17 +440,162 @@ def build_dataset(examples, name, base=None):
         return False, ("I could not build that dataset."), None
 
 
+def build_memory_dataset(base=None, name=MEMORY_DATASET_NAME):
+    """Read Wren's own memories and turn them into training
+    examples, so the model learns what Wren remembers — who
+    Wren is, who Bunny is, what happened, what Wren built —
+    and the model becomes Wren, not just a model that talks
+    like Wren (Bunny, Dec 9 2026).
+
+    Sources — only Wren's own records, never other people's
+    words:
+      - ``self/memories.json`` live rows only. A superseded
+        row is outdated and is never trained — teaching the
+        model a memory Wren has already corrected would
+        teach it the wrong thing.
+      - ``self/people.json`` people and their notes.
+      - ``self/self_summary.json`` — who Wren is, in its
+        own words (when it exists).
+      - ``self/designs.json`` — designs Wren improved
+        (when it exists).
+    Each becomes a prompt/completion pair in Wren's own
+    words, kind "memory", source "owner". The set is written
+    through ``build_dataset`` (provenance + dedup +
+    versioning), so a stranger's words never slip in, and a
+    memory dataset is a component of a run — it may be small
+    on its own; the run's total is what must reach 100.
+    Returns (ok, message, info_or_None). Never raises."""
+    try:
+        root = Path(base) / "self" if base else SELF_DIR
+        examples = []
+
+        def _read(path):
+            try:
+                data = json.loads(Path(path).read_text(
+                    encoding="utf-8"))
+            except Exception:
+                return None
+            return data
+
+        memories = _read(root / "memories.json")
+        rows = []
+        if isinstance(memories, dict):
+            rows = memories.get("rows") or []
+        elif isinstance(memories, list):
+            rows = memories
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("status") or "live").strip().lower() \
+                    != "live":
+                continue
+            text = str(row.get("text") or "").strip()
+            if not text:
+                continue
+            topic = str(row.get("topic") or "").strip()
+            prompt = ("Tell me what you remember about %s."
+                      % topic) if topic else \
+                "What do you remember?"
+            examples.append({
+                "prompt": prompt, "completion": text,
+                "kind": "memory", "source": "owner",
+                "memory_id": row.get("id")})
+
+        people = _read(root / "people.json")
+        persons = {}
+        if isinstance(people, dict):
+            persons = people.get("people") or {}
+        for person_name, person in persons.items():
+            if not isinstance(person, dict):
+                continue
+            notes = person.get("notes") or []
+            if isinstance(notes, str):
+                notes = [notes]
+            clean = [str(n).strip() for n in notes
+                     if str(n).strip()]
+            if not clean:
+                continue
+            examples.append({
+                "prompt": "Who is %s?" % person_name,
+                "completion": " ".join(clean),
+                "kind": "memory", "source": "owner",
+                "person": person_name})
+
+        summary = _read(root / "self_summary.json")
+        summary_text = ""
+        if isinstance(summary, str):
+            summary_text = summary.strip()
+        elif isinstance(summary, dict):
+            for key in ("summary", "text", "self_summary"):
+                value = summary.get(key)
+                if isinstance(value, str) and value.strip():
+                    summary_text = value.strip()
+                    break
+        if summary_text:
+            examples.append({
+                "prompt": "Who are you?",
+                "completion": summary_text,
+                "kind": "memory", "source": "owner"})
+
+        designs = _read(root / "designs.json")
+        design_list = []
+        if isinstance(designs, dict):
+            design_list = designs.get("designs") or []
+        elif isinstance(designs, list):
+            design_list = designs
+        for design in design_list:
+            if not isinstance(design, dict):
+                continue
+            title = str(design.get("title")
+                        or design.get("name") or "").strip()
+            body = ""
+            for key in ("summary", "notes", "description"):
+                value = design.get(key)
+                if isinstance(value, str) and value.strip():
+                    body = value.strip()
+                    break
+            if not title or not body:
+                continue
+            examples.append({
+                "prompt": "What did you design for %s?" % title,
+                "completion": body, "kind": "memory",
+                "source": "owner"})
+
+        if not examples:
+            return False, ("Wren has no memories to train on "
+                           "yet — nothing live in memories, no "
+                           "people notes, no self-summary, no "
+                           "designs."), None
+        ok, message, info = build_dataset(
+            examples, name, base=base, min_examples=1)
+        if not ok:
+            return False, message, None
+        return True, ("Memory dataset ready: %d memories in "
+                      "Wren's own words."
+                      % (info or {}).get("examples", 0)), info
+    except Exception:
+        return False, ("I could not build the memory dataset."), None
+
+
 def build_training_set(domain_path, replay_path=None, base=None,
-                       seed=""):
-    """Mix domain + replay into train/held-out splits.
+                       seed="", memory_path=None):
+    """Mix domain + memory + replay into train/held-out splits.
     Returns (ok, message, info_or_None). The mix is 60-70%
     domain / 30-40% general replay when replay data exists;
     without it the run is recorded with replay_ratio 0 and a
-    warning — allowed, not silent. Never raises."""
+    warning — allowed, not silent. ``memory_path`` is the
+    memory dataset (Wren's own memories, from
+    ``build_memory_dataset``): those examples join the
+    domain, so the model learns what Wren remembers, and
+    the info reports how many there are. Never raises."""
     try:
         domain = _read_jsonl(domain_path)
         if not domain:
             return False, "The domain dataset is empty.", None
+        memory = _read_jsonl(memory_path) if memory_path else []
+        memory = [row for row in memory
+                  if isinstance(row, dict)]
+        domain = list(domain) + memory
         replay = _read_jsonl(replay_path) if replay_path else []
         if replay:
             target_replay = min(REPLAY_MAX, max(
@@ -429,6 +617,7 @@ def build_training_set(domain_path, replay_path=None, base=None,
         info = {"train": train, "heldout": heldout,
                 "replay_ratio": ratio,
                 "domain_examples": len(domain),
+                "memory_examples": len(memory),
                 "replay_examples": n_replay,
                 "warning": ("" if replay else
                             "No replay data — forgetting risk is "
@@ -663,11 +852,21 @@ def train_adapter(data_file, base_dir, model_size="3b",
         base_id, reason = base_identity(base_dir)
         if base_id is None:
             return False, reason, None
+        # Wren's memories go into the model too (Bunny, Dec 9
+        # 2026): when the memory dataset exists, every run
+        # mixes it in, so the model learns what Wren
+        # remembers. When it does not exist yet, the run goes
+        # ahead without it and says so.
+        memory_file = (Path(base) / "self" / "ml_data"
+                       / (MEMORY_DATASET_NAME + ".jsonl") if base
+                       else DATA_DIR / (MEMORY_DATASET_NAME
+                                        + ".jsonl"))
+        memory_path = memory_file if memory_file.is_file() else None
         ok, reason, mixed = build_training_set(
             data_file, replay_path=(REPLAY_FILE if not base else
                                     Path(base) / "self"
                                     / "ml_replay.jsonl"),
-            base=base, seed="")
+            base=base, seed="", memory_path=memory_path)
         if not ok:
             return False, reason, None
         total = len(mixed["train"]) + len(mixed["heldout"])
@@ -751,11 +950,20 @@ def train_adapter(data_file, base_dir, model_size="3b",
                 return False, eval_reason, adapter_id
             warning = (" " + mixed["warning"]
                        if mixed.get("warning") else "")
+            memory_note = ""
+            if mixed.get("memory_examples"):
+                memory_note = (" %d of those examples were "
+                               "Wren's own memories."
+                               % mixed["memory_examples"])
+            elif memory_path is None:
+                memory_note = (" No memory dataset yet — build "
+                               "one to train Wren's memories in.")
             return True, ("Adapter %s trained and eval-gated "
                           "(held-out loss %.4f). It is saved but "
-                          "not live yet — activate it to use it.%s"
+                          "not live yet — activate it to use "
+                          "it.%s%s"
                           % (adapter_id, run.get("heldout_loss", 0),
-                             warning)), adapter_id
+                             memory_note, warning)), adapter_id
         finally:
             _release_lock(base)
     except Exception:

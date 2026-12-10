@@ -26,16 +26,18 @@ present — best voice, identical on every platform. Then pyttsx3,
 then Windows SAPI through PowerShell, then an honest refusal that
 names what is missing. No cloud TTS anywhere, ever.
 
-Duplex listening (finish what is being said while listening, then
-answer what was heard — never stop mid-sentence): capture runs in a
-thread while the speaker runs to completion, and the captured audio
-is transcribed only after speaking finishes. Echo detection: if the
-transcription is (nearly) the words just spoken back, that is the
-speaker feeding into the mic, and it is labelled plainly and never
-answered as if the owner said it. Headphones guidance is stated
-in-app: headphones are safe; speakers may hear the reply back, and
-clean speaker duplex is NOT claimed until a real-machine test
-shows it.
+Duplex listening (speak while listening, and stop when the owner
+cuts in): capture runs in a thread while the speaker runs, and the
+captured audio is transcribed after speaking finishes — unless a
+live partial is the owner interrupting ("shh", "stop talking", or,
+with headphones, any speech at all), in which case the speaker is
+stopped at once and what she said is answered next. Echo
+detection: if the transcription is (nearly) the words just spoken
+back, that is the speaker feeding into the mic, and it is labelled
+plainly and never answered as if the owner said it. Headphones
+guidance is stated in-app: headphones are safe; speakers may hear
+the reply back, and clean speaker duplex is NOT claimed until a
+real-machine test shows it.
 
 Switches (self/switches.json, both default OFF):
 - "voice": the voice loop may run at all.
@@ -860,8 +862,9 @@ class Speaker:
     never raises — a TTS failure returns False with last_error set
     in plain words, and the text reply is still delivered. stop()
     ends speaking between sentences (and kills a running
-    PowerShell SAPI process); duplex never calls stop() — it
-    finishes what it is saying, by design."""
+    PowerShell SAPI process); duplex calls stop() when a live
+    partial is the owner interrupting, so Wren stops talking and
+    listens."""
 
     def __init__(self):
         self.stop_event = threading.Event()
@@ -1182,6 +1185,106 @@ def echo_detected(spoken_text, heard_text):
     return shared >= 3 and shared / len(heard) >= 0.5
 
 
+# Words that mean "stop talking" when the owner says them while
+# Wren is speaking — the interruption list. "shh"/"shush" are
+# Bunny's words (Dec 9, 2026): if Wren is talking and the owner
+# says "Wren shh", Wren stops and listens. The correction
+# starters are the owner cutting in to fix something. These are
+# checked against a live partial hypothesis, so a phrase only
+# needs to be IN the partial, not the whole turn — "stop talking
+# for a second" interrupts as soon as "stop talking" is heard.
+_INTERRUPT_PHRASES = (
+    "shh", "shush", "sh",
+    "stop", "stop talking", "be quiet", "quiet",
+    "hold on", "hold up", "wait", "wait a sec", "wait a second",
+    "hey stop", "stop for a second", "stop for a sec",
+    "that's enough", "that is enough", "enough",
+    "no", "nope", "wrong", "not that", "don't", "do not",
+    "that's not", "that is not", "that's wrong", "that is wrong",
+    "not like that",
+)
+
+
+def _contains_phrase(words, phrase):
+    """True when phrase's words appear consecutively in words."""
+    parts = _words(phrase)
+    if not parts:
+        return False
+    n = len(parts)
+    return any(words[i:i + n] == parts
+               for i in range(len(words) - n + 1))
+
+
+def is_interruption(partial, spoken_text="", headphones=None):
+    """True when a live partial hypothesis is the owner interrupting
+    Wren while it speaks — so Wren stops talking and listens,
+    like a person would. ``spoken_text`` is what Wren is saying:
+    a partial that is (nearly) its own words is echo, never an
+    interruption. With headphones the mic hears only the owner,
+    so ANY non-echo speech is an interruption (barge-in). Through
+    speakers the mic also hears the room and the screen, so only
+    an explicit interrupt word counts — a movie line must not
+    stop Wren mid-sentence. Never raises; an empty partial is
+    never an interruption."""
+    words = _words(partial)
+    if not words:
+        return False
+    if spoken_text and echo_detected(spoken_text, partial):
+        return False
+    if any(_contains_phrase(words, phrase)
+           for phrase in _INTERRUPT_PHRASES):
+        return True
+    if headphones is True:
+        # Headphones: the mic hears only the owner, so any speech
+        # at all is her cutting in — stop and listen.
+        return True
+    return False
+
+
+# Words that unambiguously mean "stop talking and stay quiet" —
+# a reflex, not a decision: "shh" means be quiet the way "ouch"
+# means that hurt. When the owner says one of these while Wren
+# is talking, Wren stops and listens again — no brain call, no
+# reply. Anything else she says while Wren talks is ambiguous
+# (a question, a correction, a new topic) and goes to the brain
+# to decide: keep going, answer her, or stay quiet.
+_CLEAR_STOP_PHRASES = (
+    "shh", "shush", "sh",
+    "stop", "stop talking", "be quiet", "quiet",
+    "that's enough", "that is enough", "enough",
+)
+
+
+def is_clear_stop(text):
+    """True when the turn is an unambiguous 'stop talking and
+    stay quiet' — the owner told Wren to stop, full stop. A
+    question, a correction, or a new topic is NOT one: those go
+    to the brain to decide what to do. Never raises; empty is
+    never one."""
+    words = _words(text)
+    if not words:
+        return False
+    return any(_contains_phrase(words, phrase)
+               for phrase in _CLEAR_STOP_PHRASES)
+
+
+def interruption_prompt(cut_off_reply, interruption):
+    """The prompt the brain gets when the owner cut in while Wren
+    was talking — the facts, in plain words, so the brain can
+    decide what to do: keep going with what it was saying,
+    answer what she just said, or stay quiet. The brain's reply
+    IS the decision: a continuation keeps the old topic, an
+    answer takes the new one, and an empty reply stays quiet.
+    Returns the prompt text."""
+    return (
+        "You were in the middle of saying: \"%s\"\n"
+        "She cut in and said: \"%s\"\n"
+        "Decide what to do: keep going with what you were saying, "
+        "answer what she just said, or stay quiet. If staying "
+        "quiet is right, say nothing at all."
+        % (cut_off_reply, interruption))
+
+
 def duplex_status(switches_path=None):
     """Plain one-line reason duplex cannot run, or "" when it can.
     Never silent: every missing piece is named."""
@@ -1200,11 +1303,15 @@ def duplex_status(switches_path=None):
     return ""
 
 
-def finish_turn(text, spoken_fully, pcm, headphones, transcribe_fn=None):
+def finish_turn(text, spoken_fully, pcm, headphones, transcribe_fn=None,
+                interrupted=False, interruption_text=""):
     """The post-utterance answer pass, shared by the injected and
     the real path: transcribe what was captured while speaking,
     flag echo, and hand back the result dict. ``pcm`` empty means
-    nothing was captured — reported, never faked."""
+    nothing was captured — reported, never faked. ``interrupted``
+    says the owner cut in while Wren was speaking (a live partial
+    was an interruption), so the reply was stopped, not finished;
+    ``interruption_text`` is the partial that stopped it."""
     risk, risk_label = assess_echo_risk(headphones)
     result = {"spoken_text": text, "spoken_fully": bool(spoken_fully),
               "heard_text": "", "heard_reason": "",
@@ -1213,7 +1320,9 @@ def finish_turn(text, spoken_fully, pcm, headphones, transcribe_fn=None):
               "mode_label": ("headphones" if headphones is True else
                              "speaker mode — limited: echo may garble what "
                              "you said; headphones recommended"),
-              "answer_prompt": ""}
+              "answer_prompt": "",
+              "interrupted": bool(interrupted),
+              "interruption_text": interruption_text or ""}
     if not pcm:
         result["heard_reason"] = ("nothing was captured while I was speaking "
                                   "— I heard nothing to answer")
@@ -1247,29 +1356,42 @@ def finish_turn(text, spoken_fully, pcm, headphones, transcribe_fn=None):
 
 
 class DuplexSession:
-    """One duplex turn: speak ``text`` to completion while capturing,
-    then transcribe what was captured and hand it back.
+    """One duplex turn: speak ``text`` while capturing, then
+    transcribe what was captured and hand it back.
 
-    ``speaker_fn(text) -> bool`` speaks to completion (must NOT stop
-    early — callers pass a function that runs to the end; the real
+    ``speaker_fn(text) -> bool`` speaks (must NOT stop early —
+    callers pass a function that runs to the end; the real
     default is ``Speaker().speak_all``). ``capture_fn() -> bytes``
     returns the raw 16 kHz mono 16-bit PCM captured while speaking.
     ``transcribe_fn(pcm) -> (text, reason)`` defaults to the real
-    offline Vosk path. All three are injectable so the whole turn is
-    testable without a microphone or speakers."""
+    offline Vosk path. ``partial_fn() -> str`` is the latest live
+    partial hypothesis while speaking (None when there is none):
+    when it is the owner interrupting — "shh", "stop talking",
+    or, with headphones, any speech at all — the speaker is
+    stopped at once (``stop_fn``, or the real Speaker's stop) and
+    the result says ``interrupted``. All are injectable so the
+    whole turn is testable without a microphone or speakers."""
 
     def __init__(self, speaker_fn=None, capture_fn=None, transcribe_fn=None,
-                 headphones=None):
+                 headphones=None, partial_fn=None, stop_fn=None):
         self.speaker_fn = speaker_fn
         self.capture_fn = capture_fn
         self.transcribe_fn = transcribe_fn or (lambda pcm: transcribe_pcm(pcm))
         self.headphones = headphones
+        self.partial_fn = partial_fn
+        self.stop_fn = stop_fn
         self.risk, self.risk_label = assess_echo_risk(headphones)
 
     def run(self, text):
-        """Speak ``text`` fully while capturing, then answer-pass the
+        """Speak ``text`` while capturing, then answer-pass the
         captured speech. Returns a result dict — never raises for a
-        missing mic or a failed capture; those are reported in it."""
+        missing mic or a failed capture; those are reported in it.
+        The speaker runs in a thread so a live partial can stop it
+        mid-reply: when ``partial_fn`` gives an interruption the
+        speaker is stopped and the result says ``interrupted`` with
+        the partial that stopped it, so the loop listens to what
+        she said instead of finishing the reply. Without a partial
+        source the turn speaks to completion exactly as before."""
         captured = {}
 
         def _capture():
@@ -1281,42 +1403,79 @@ class DuplexSession:
 
         capture_thread = threading.Thread(target=_capture, daemon=True)
         capture_thread.start()
-        spoken_fully = False
-        speak_error = ""
-        try:
-            if self.speaker_fn is not None:
-                spoken_fully = bool(self.speaker_fn(text))
-            else:
-                spoken_fully = Speaker().speak_all(text)
-        except Exception as exc:
-            speak_error = (f"speaking failed ({exc.__class__.__name__}: {exc})")
+        # The speaker runs in a thread so a live partial can stop
+        # it mid-reply.
+        if self.speaker_fn is not None:
+            speak_call = lambda: self.speaker_fn(text)
+            stop_call = self.stop_fn
+        else:
+            speaker = Speaker()
+            speak_call = lambda: speaker.speak_all(text)
+            stop_call = speaker.stop
+        speak_result = {}
+
+        def _speak():
+            try:
+                speak_result["ok"] = bool(speak_call())
+            except Exception as exc:
+                speak_result["error"] = (f"speaking failed "
+                                         f"({exc.__class__.__name__}: {exc})")
+
+        speak_thread = threading.Thread(target=_speak, daemon=True)
+        speak_thread.start()
+        interrupted = False
+        interruption_text = ""
+        # Let the speaker thread start before polling it, so a
+        # just-started thread is not mistaken for a finished one.
+        speak_thread.join(timeout=0.05)
+        while speak_thread.is_alive():
+            partial = None
+            if self.partial_fn is not None:
+                try:
+                    partial = self.partial_fn()
+                except Exception:
+                    partial = None
+            if partial and is_interruption(partial, text, self.headphones):
+                interrupted = True
+                interruption_text = partial
+                if stop_call is not None:
+                    try:
+                        stop_call()
+                    except Exception:
+                        pass
+                break
+            speak_thread.join(timeout=0.05)
+        speak_thread.join(timeout=5)
         capture_thread.join(timeout=5)
-        if speak_error:
+        if "error" in speak_result:
             result = finish_turn(text, False, b"", self.headphones,
                                  self.transcribe_fn)
-            result["heard_reason"] = speak_error
+            result["heard_reason"] = speak_result["error"]
             return result
         if "error" in captured:
-            result = finish_turn(text, spoken_fully, b"", self.headphones,
-                                 self.transcribe_fn)
+            result = finish_turn(text, speak_result.get("ok", False), b"",
+                                 self.headphones, self.transcribe_fn)
             result["heard_reason"] = captured["error"]
             return result
-        return finish_turn(text, spoken_fully, captured.get("pcm") or b"",
-                           self.headphones, self.transcribe_fn)
+        return finish_turn(text, speak_result.get("ok", False),
+                           captured.get("pcm") or b"", self.headphones,
+                           self.transcribe_fn, interrupted=interrupted,
+                           interruption_text=interruption_text)
 
 
 def run_duplex(text, headphones=None, switches_path=None, _session=None):
     """Gated duplex turn. Refuses plainly when the switch, Vosk, or
-    TTS is missing; otherwise speaks to completion while listening
-    and returns the DuplexSession result. ``_session`` is test
-    injection only."""
+    TTS is missing; otherwise speaks while listening and returns
+    the DuplexSession result — stopping early when the owner
+    interrupts. ``_session`` is test injection only."""
     reason = duplex_status(switches_path)
     if reason:
         return {"spoken_text": text, "spoken_fully": False, "heard_text": "",
                 "heard_reason": reason, "echo_detected": False,
                 "echo_risk": assess_echo_risk(headphones)[0],
                 "risk_label": assess_echo_risk(headphones)[1],
-                "mode_label": "", "answer_prompt": ""}
+                "mode_label": "", "answer_prompt": "",
+                "interrupted": False, "interruption_text": ""}
     session = _session or DuplexSession(headphones=headphones)
     return session.run(text)
 
@@ -1327,10 +1486,28 @@ def live_capture_speak(text, headphones=None, timeout=30.0):
     real Vosk. Returns the DuplexSession result. The mic + speaker
     running at once is the part that needs real hardware to prove —
     on a machine with no mic, or with speakers feeding back, the
-    result says so plainly instead of pretending."""
+    result says so plainly instead of pretending. While speaking,
+    a streaming Vosk recognizer watches the captured audio: when
+    the owner interrupts — "shh", "stop talking", or, with
+    headphones, any speech at all — the speaker is stopped at
+    once and the result says ``interrupted``, so the loop listens
+    to what she said instead of finishing the reply. Without Vosk
+    or a model the watch is skipped and the turn behaves as before
+    (speak to completion, then transcribe)."""
     captured = []
     capture_error = []
     stop = threading.Event()
+    speaker = Speaker()
+    watch = {"interrupted": False, "text": ""}
+
+    recognizer = None
+    try:
+        import vosk  # noqa
+        mdir = model_dir()
+        if _model_files_present(mdir):
+            recognizer = _new_recognizer(mdir)
+    except Exception:
+        recognizer = None
 
     def _capture():
         try:
@@ -1343,7 +1520,22 @@ def live_capture_speak(text, headphones=None, timeout=30.0):
                         data, _overflowed = stream.read(BLOCK_FRAMES)
                     except Exception:
                         break
-                    captured.append(bytes(data))
+                    chunk = bytes(data)
+                    captured.append(chunk)
+                    if recognizer is not None and not watch["interrupted"]:
+                        try:
+                            if recognizer.AcceptWaveform(chunk):
+                                _result_text(recognizer.Result())
+                            else:
+                                partial = _partial_text(
+                                    recognizer.PartialResult())
+                                if partial and is_interruption(
+                                        partial, text, headphones):
+                                    watch["interrupted"] = True
+                                    watch["text"] = partial
+                                    speaker.stop()
+                        except Exception:
+                            pass
         except Exception as exc:
             capture_error.append(
                 f"could not open the microphone ({exc.__class__.__name__}: {exc})")
@@ -1351,15 +1543,20 @@ def live_capture_speak(text, headphones=None, timeout=30.0):
     capture_thread = threading.Thread(target=_capture, daemon=True)
     capture_thread.start()
     try:
-        spoken_fully = Speaker().speak_all(text)
+        spoken_fully = speaker.speak_all(text)
     finally:
+        if watch["interrupted"]:
+            # Let her finish the phrase she cut in with.
+            time.sleep(0.8)
         stop.set()
     capture_thread.join(timeout=5)
     if capture_error:
         result = finish_turn(text, spoken_fully, b"", headphones)
         result["heard_reason"] = capture_error[0]
         return result
-    return finish_turn(text, spoken_fully, b"".join(captured), headphones)
+    return finish_turn(text, spoken_fully, b"".join(captured), headphones,
+                       interrupted=watch["interrupted"],
+                       interruption_text=watch["text"])
 
 
 # -------------------------------------------------------------- voice loop
@@ -1628,6 +1825,12 @@ class VoiceLoop:
         self.turns = 0
         self.heard = []
         self.spoken = []
+        # The cut-off reply + interruption from a duplex turn the
+        # owner interrupted, so the next reply_fn call gets the
+        # full context and the brain can decide: keep going,
+        # answer her, or stay quiet. None when the last turn was
+        # not an ambiguous interruption.
+        self._interrupted_context = None
 
     def _log_helper(self, text):
         """Write one helper row via the log hook. Never raises
@@ -1746,7 +1949,16 @@ class VoiceLoop:
                 summary["spoken"] = list(self.spoken)
                 continue
             self.heard.append(heard_text)
-            reply = self.reply_fn(heard_text)
+            prompt = heard_text
+            if self._interrupted_context is not None:
+                # She cut in while Wren was talking — the brain
+                # gets what Wren was saying and what she said, so
+                # it can decide: keep going, answer her, or stay
+                # quiet. The heard log keeps her actual words.
+                ctx = self._interrupted_context
+                self._interrupted_context = None
+                prompt = interruption_prompt(ctx["reply"], ctx["said"])
+            reply = self.reply_fn(prompt)
             reply = (reply or "").strip()
             # No fixed fallback line (V40.7): the brain already
             # had its chance through reply_fn — silence, never
@@ -1758,8 +1970,30 @@ class VoiceLoop:
             if self.duplex:
                 result = self._duplex_turn(reply)
                 summary["spoken"] = list(self.spoken)
-                if result.get("answer_prompt"):
+                if result.get("interrupted"):
+                    # She cut in while Wren was talking — stop,
+                    # think, decide. A clear "stop" means stay
+                    # quiet and listen again, no reply. Anything
+                    # else is ambiguous and goes to the brain with
+                    # the full context, so it can keep going,
+                    # answer her, or stay quiet.
+                    heard = (result.get("answer_prompt") or "").strip()
+                    if not heard or is_clear_stop(heard):
+                        if heard:
+                            # She told Wren to stop — heard, and
+                            # the record says so, even though
+                            # nothing is answered.
+                            self.heard.append(heard)
+                            summary["heard"] = list(self.heard)
+                        pending_input = None
+                        self._interrupted_context = None
+                    else:
+                        pending_input = heard
+                        self._interrupted_context = {
+                            "reply": reply, "said": heard}
+                elif result.get("answer_prompt"):
                     pending_input = result["answer_prompt"]
+                    self._interrupted_context = None
                 elif result.get("echo_detected"):
                     # Echo is labelled, never answered — listen again.
                     pass
@@ -1888,6 +2122,11 @@ class HandsFreeLoop:
         self.turns = 0
         self.heard = []
         self.spoken = []
+        # Same as VoiceLoop: the cut-off reply + interruption from
+        # a duplex turn the owner interrupted, so the next
+        # reply_fn call gets the full context and the brain can
+        # decide: keep going, answer her, or stay quiet.
+        self._interrupted_context = None
 
     def _log_helper(self, text):
         """Write one helper row via the log hook. Never raises
@@ -2021,8 +2260,17 @@ class HandsFreeLoop:
         """Answer one piece of heard text (CLI path): brain reply,
         then speak it — duplex capture-while-speaking when duplex
         is on. Returns a pending input string to answer next
-        without listening again, or None. Counts one turn."""
-        reply = (self.reply_fn(text) or "").strip()
+        without listening again, or None. Counts one turn. When
+        the owner cut in while Wren was talking, the brain gets
+        what Wren was saying and what she said, so it can decide:
+        keep going, answer her, or stay quiet — and a clear
+        "stop" stays quiet with no reply at all."""
+        prompt = text
+        if getattr(self, "_interrupted_context", None) is not None:
+            ctx = self._interrupted_context
+            self._interrupted_context = None
+            prompt = interruption_prompt(ctx["reply"], ctx["said"])
+        reply = (self.reply_fn(prompt) or "").strip()
         # No fixed fallback line (V40.7): the brain already had
         # its chance through reply_fn — silence, never a canned
         # "I have no reply".
@@ -2031,7 +2279,18 @@ class HandsFreeLoop:
         if self.duplex:
             result = self._duplex_turn(reply)
             summary["spoken"] = list(self.spoken)
+            if result.get("interrupted"):
+                heard = (result.get("answer_prompt") or "").strip()
+                if not heard or is_clear_stop(heard):
+                    # She told Wren to stop, or nothing was heard
+                    # — stay quiet and listen again, no reply.
+                    self._interrupted_context = None
+                    return None
+                self._interrupted_context = {
+                    "reply": reply, "said": heard}
+                return heard
             if result.get("answer_prompt"):
+                self._interrupted_context = None
                 return result["answer_prompt"]
             # Echo is labelled, never answered — listen again.
             return None

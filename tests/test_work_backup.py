@@ -64,6 +64,41 @@ def test_collect_includes_plain_work_excludes_models_and_binary(tmp_path):
     assert all("not a plain work file" in why for _rel, why in skipped)
 
 
+def test_collect_includes_all_self_memory_except_settings(tmp_path):
+    # 2026-12-09, Bunny's order: the backup holds literally
+    # everything in Wren's memory. The fixed list went stale as
+    # Wren grew new memory files, so the collection walks all of
+    # self/ and leaves out only settings, sync bookkeeping,
+    # derived data, secrets and the manual-backup copies.
+    base = _tree(tmp_path)
+    (base / "self" / "board.json").write_text("{}\n", encoding="utf-8")
+    (base / "self" / "job_trust.json").write_text("{}\n", encoding="utf-8")
+    (base / "self" / "self_summary.json").write_text("{}\n", encoding="utf-8")
+    (base / "self" / "longrun_journal.txt").write_text("day one\n",
+                                                      encoding="utf-8")
+    (base / "self" / "desk").mkdir()
+    (base / "self" / "desk" / "ledger.db").write_bytes(b"\x00\x01db")
+    (base / "self" / "vector_cache.json").write_text("{}\n", encoding="utf-8")
+    (base / "self" / "sync-state.json").write_text("{}\n", encoding="utf-8")
+    (base / "self" / "backups").mkdir()
+    (base / "self" / "backups" / "wren-backup-old.json").write_text(
+        "{}\n", encoding="utf-8")
+    included, _skipped = backupmod.collect_work_files(base)
+    rels = [rel for _src, rel in included]
+    assert "self/board.json" in rels
+    assert "self/job_trust.json" in rels
+    assert "self/self_summary.json" in rels
+    assert "self/longrun_journal.txt" in rels
+    assert "self/desk/ledger.db" in rels
+    assert "self/memories.json" in rels
+    # Settings, sync bookkeeping, derived data and the
+    # manual-backup copies stay home.
+    assert "self/switches.json" not in rels
+    assert "self/vector_cache.json" not in rels
+    assert "self/sync-state.json" not in rels
+    assert "self/backups/wren-backup-old.json" not in rels
+
+
 # --- backup_now --------------------------------------------------------
 
 def test_backup_now_copies_plain_files_and_manifest(tmp_path):
@@ -219,7 +254,8 @@ def test_restore_runs(tmp_path):
 
 def _tree_with_history(tmp_path):
     """The fake tree plus a conversation log, a day-review digest,
-    working state that must NOT travel, and a project note."""
+    a digest, a daily task record, working state that must NOT
+    travel, and a project note."""
     base = _tree(tmp_path)
     (base / "runs").mkdir()
     (base / "runs" / "chat.jsonl").write_text(
@@ -229,6 +265,11 @@ def _tree_with_history(tmp_path):
     (base / "runs" / "review-2026-11-08.json").write_text(
         '{"date": "2026-11-08", "notes": ["old digest"]}\n',
         encoding="utf-8")
+    (base / "runs" / "digest-2026-11-08-1.json").write_text(
+        '{"date": "2026-11-08", "kind": "digest"}\n',
+        encoding="utf-8")
+    (base / "runs" / "tasks-2026-11-08.md").write_text(
+        "- [x] file the papers\n", encoding="utf-8")
     (base / "runs" / "last_cited.json").write_text("{}\n", encoding="utf-8")
     (base / "runs" / "workbench.log").write_text("log\n", encoding="utf-8")
     (base / "self" / "current_project.md").write_text(
@@ -244,12 +285,14 @@ def test_backup_now_includes_log_note_and_digests(tmp_path):
     dest = Path(res["path"])
     assert (dest / "runs" / "chat.jsonl").exists()
     assert (dest / "runs" / "review-2026-11-08.json").exists()
+    assert (dest / "runs" / "digest-2026-11-08-1.json").exists()
+    assert (dest / "runs" / "tasks-2026-11-08.md").exists()
     assert (dest / "self" / "current_project.md").exists()
     # Working state stays home: regenerable, not the owner's words.
     assert not (dest / "runs" / "last_cited.json").exists()
     assert not (dest / "runs" / "workbench.log").exists()
     assert not (dest / "self" / "switches.json").exists()
-    assert "Backed up 8 file(s)" in res["message"]
+    assert "Backed up 10 file(s)" in res["message"]
 
 
 def test_restore_merges_chat_log_instead_of_replacing(tmp_path):
@@ -309,4 +352,25 @@ def test_restore_creates_a_missing_review_digest(tmp_path):
     assert done["ok"]
     assert "runs/review-2026-11-08.json" in done["created"]
     assert "old digest" in (base / "runs" / "review-2026-11-08.json").read_text(
+        encoding="utf-8")
+
+
+def test_restore_leaves_existing_day_record_alone(tmp_path):
+    # A day's record that already exists here is left alone,
+    # and one that is missing comes back from the backup.
+    base = _tree_with_history(tmp_path)
+    res = backupmod.backup_now(base, now=_when())
+    (base / "runs" / "tasks-2026-11-08.md").write_text(
+        "- [x] file the papers\n- [x] sweep the floor\n",
+        encoding="utf-8")
+    (base / "runs" / "digest-2026-11-08-1.json").unlink()
+    plan = backupmod.restore_plan(res["name"], base)
+    assert "runs/tasks-2026-11-08.md" in plan["would_skip"]
+    assert "runs/tasks-2026-11-08.md" not in plan["would_restore"]
+    done = backupmod.restore(res["name"], base, confirm=True)
+    assert done["ok"]
+    assert "sweep the floor" in (base / "runs" / "tasks-2026-11-08.md").read_text(
+        encoding="utf-8")
+    assert "runs/digest-2026-11-08-1.json" in done["created"]
+    assert "digest" in (base / "runs" / "digest-2026-11-08-1.json").read_text(
         encoding="utf-8")

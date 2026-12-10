@@ -57,6 +57,16 @@ GOOD_TREE = {
     "self/longrun.json": '{"state": "idle"}',
     "tasks.md": "- file the papers\n",
     "projects/shelf/notes.md": "# shelf notes\n",
+    # The whole conversation and the day's records (2026-12-09):
+    # the log carries every word of every turn, and the review,
+    # digest and task record are the day's own record.
+    "runs/chat.jsonl": ('{"date": "2026-11-08", "speaker": "owner", '
+                        '"text": "hello"}\n'
+                        '{"date": "2026-11-08", "speaker": "helper", '
+                        '"text": "hello back"}\n'),
+    "runs/review-2026-11-08.json": '{"date": "2026-11-08", "notes": ["old digest"]}',
+    "runs/digest-2026-11-08-1.json": '{"date": "2026-11-08", "kind": "digest"}',
+    "runs/tasks-2026-11-08.md": "- [x] file the papers\n",
 }
 
 SECRET_NAMES = (
@@ -113,6 +123,27 @@ def test_export_skips_non_text_project_files(tmp_path):
                for s in res["skipped"])
 
 
+def test_export_includes_conversation_and_day_records(tmp_path):
+    # 2026-12-09, Bunny's order: the whole conversation and the
+    # day's records travel in the portable file, so a restore
+    # never loses any of its memories.
+    files = dict(GOOD_TREE)
+    files["runs/last_cited.json"] = "{}\n"
+    files["runs/processed-turns.json"] = "{}\n"
+    files["runs/workbench.log"] = "log\n"
+    root = _tree(tmp_path, "a", files)
+    res = backupmod.export_backup(str(tmp_path / "out.json"), base=root)
+    assert res["ok"], res
+    assert "runs/chat.jsonl" in res["files"]
+    assert "runs/review-2026-11-08.json" in res["files"]
+    assert "runs/digest-2026-11-08-1.json" in res["files"]
+    assert "runs/tasks-2026-11-08.md" in res["files"]
+    # Working state stays home: regenerable, not the owner's words.
+    assert "runs/last_cited.json" not in res["files"]
+    assert "runs/processed-turns.json" not in res["files"]
+    assert "runs/workbench.log" not in res["files"]
+
+
 # --- round-trip -----------------------------------------------------
 
 def test_round_trip_is_identical(tmp_path):
@@ -146,6 +177,55 @@ def test_restore_reports_what_was_restored(tmp_path):
     assert "self/memories.json" in out["restored"]
     assert "self/people.json" in out["added"]
     assert _read(dst, "self/people.json") == GOOD_TREE["self/people.json"]
+
+
+def test_restore_merges_chat_log_instead_of_replacing(tmp_path):
+    # Two more turns happen after the backup. A restore must
+    # never lose what was said since the backup.
+    src = _tree(tmp_path, "src", GOOD_TREE)
+    dest = tmp_path / "carry.json"
+    assert backupmod.export_backup(str(dest), base=src)["ok"]
+    dst = _tree(tmp_path, "dst", GOOD_TREE)
+    with open(dst / "runs" / "chat.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"date": "2026-11-09", "speaker": "owner", '
+                '"text": "what does Tomas bake?"}\n')
+        f.write('{"date": "2026-11-09", "speaker": "helper", '
+                '"text": "blueberry bread"}\n')
+    out = backupmod.restore_backup(str(dest), base=dst)
+    assert out["ok"], out
+    assert "runs/chat.jsonl" in out["merged"]
+    lines = (dst / "runs" / "chat.jsonl").read_text(
+        encoding="utf-8").splitlines()
+    assert len(lines) == 4
+    assert '"text": "hello"' in lines[0]
+    assert "blueberry bread" in lines[3]
+    assert "merged, not replaced" in out["message"]
+    # The pre-restore copy kept the log as it was before.
+    kept = Path(out["pre_restore"]) / "runs" / "chat.jsonl"
+    assert kept.is_file()
+    assert "blueberry bread" in kept.read_text(encoding="utf-8")
+
+
+def test_restore_leaves_existing_day_record_alone(tmp_path):
+    src = _tree(tmp_path, "src", GOOD_TREE)
+    dest = tmp_path / "carry.json"
+    assert backupmod.export_backup(str(dest), base=src)["ok"]
+    # A newer review of the same day lands after the backup,
+    # and the digest and task record are gone from this tree.
+    dst = _tree(tmp_path, "dst", GOOD_TREE)
+    (dst / "runs" / "review-2026-11-08.json").write_text(
+        '{"date": "2026-11-08", "notes": ["old digest", "new digest"]}',
+        encoding="utf-8")
+    (dst / "runs" / "digest-2026-11-08-1.json").unlink()
+    (dst / "runs" / "tasks-2026-11-08.md").unlink()
+    out = backupmod.restore_backup(str(dest), base=dst)
+    assert out["ok"], out
+    assert "runs/review-2026-11-08.json" in out["skipped"]
+    assert "runs/digest-2026-11-08-1.json" in out["added"]
+    assert "runs/tasks-2026-11-08.md" in out["added"]
+    assert "new digest" in (dst / "runs" / "review-2026-11-08.json").read_text(
+        encoding="utf-8")
+    assert "left alone" in out["message"]
 
 
 # --- the manifest rule ----------------------------------------------

@@ -11,16 +11,21 @@ machine, nothing that leaves it):
   are NOT copied — they are large, they can be re-made, and a
   daily copy of them would fill the disk; the manifest says how
   many were skipped.
-- the plain memory files under ``self/`` that hold the owner's
-  work and words: memories.json, memory.json, people.json,
-  corrections.json, curiosities.json, skills.json, selfvoice.json,
-  importance.json, SELF.md, ALLOWED_TARGETS.txt, current_project.md
-  (the project note — what is being built right now).
+- every memory file under ``self/`` — memories, people, the
+  board, the ledgers, the journals, the design records, the
+  self-summary, the saved-picture labels, the project note
+  (current_project.md — what is being built right now) and
+  the rest — EXCEPT switches.json (settings, not work:
+  restoring an old switches file could switch back on
+  something the owner has since turned off), sync's own
+  bookkeeping, derived data (vector_cache.json), secret
+  files, and the manual-backup files under self/backups/.
 - the whole conversation under ``runs/``: chat.jsonl (the exact
-  words of every turn — the history search reads it) and the
-  day-review digests (review-*.json, one per day). last_cited.json,
-  processed-turns.json and workbench.log do NOT travel: working
-  state, not the owner's words, and regenerable.
+  words of every turn — the history search reads it), the
+  day-review digests (review-*.json, one per day), the digests
+  (digest-*.json) and the daily task records (tasks-*.md).
+  last_cited.json, processed-turns.json and workbench.log do NOT
+  travel: working state, not the owner's words, and regenerable.
 
 What is NEVER backed up: model files, the Vosk voice model,
 wheels, the app itself, and ``self/switches.json`` (settings,
@@ -56,8 +61,9 @@ switches.json, and it never deletes a file that was not in the
 backup. Two exceptions, both for the same reason (a restore
 must never lose what was said or learned since the backup):
 the conversation log is MERGED, not replaced — the backup's
-turns join the current log — and a day's digest is left alone
-when a newer review of that day already exists here.
+turns join the current log — and a day's record (a review
+digest, a digest, or a daily task record) that already
+exists here is left alone.
 
 Gating: master off blocks every write here
 (backup, prune, restore), plainly — master off means nothing
@@ -78,6 +84,8 @@ import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from tools import sync as syncmod
+
 BASE = Path(__file__).resolve().parent.parent
 PROJECTS_DIR = BASE / "projects"
 SELF_DIR = BASE / "self"
@@ -92,22 +100,17 @@ PROJECT_TEXT_SUFFIXES = {".md", ".txt", ".json", ".csv", ".svg",
                          ".kicad_sch", ".netlist", ".scad", ".grc",
                          ".log"}
 
-# Plain memory/work files under self/ that hold the owner's
-# words. switches.json is deliberately NOT here (settings, not
-# work — see the module docstring). current_project.md IS here
-# (2026-11-09): the project note is the owner's current work —
-# a restore without it would lose what was being built.
-# memories.db IS here (Stage 1): once migrated it IS the live
-# store; memories.json stays as the rollback and travels too.
-# vector_cache.json is NOT here: derived data, rebuildable from
-# the stored rows, and (for SQLite stores) superseded by the
-# vector column on the row itself.
-SELF_WORK_FILES = (
-    "memories.json", "memories.db", "memory.json", "people.json",
-    "corrections.json", "curiosities.json", "skills.json",
-    "selfvoice.json", "importance.json", "SELF.md",
-    "ALLOWED_TARGETS.txt", "current_project.md",
-)
+# What stays home under self/ (2026-12-09, Bunny's order: the
+# backup holds literally everything in Wren's memory). The
+# collection walks all of self/ and leaves out only these:
+# switches.json — settings, not work (restoring an old switches
+# file could switch back on something the owner has since
+# turned off); sync's own bookkeeping (sync-state.json, sync/,
+# sync-conflicts/ — they belong to the machine that made them);
+# vector_cache.json — derived data, rebuildable from the stored
+# rows; secret files (tools.sync.is_secret_file); and the
+# manual-backup files under self/backups/ (copies, not memory).
+SELF_EXCLUDED_NAMES = ("switches.json", "vector_cache.json")
 
 
 def _read_switches(base_dir=None):
@@ -185,15 +188,36 @@ def collect_work_files(base_dir=None):
                 skipped.append((str(rel),
                                 "not a plain work file — left out"))
     self_dir = base / "self"
-    for name in SELF_WORK_FILES:
-        p = self_dir / name
-        if p.is_file():
-            included.append((p, "self/%s" % name))
+    if self_dir.is_dir():
+        # Every memory file under self/ (2026-12-09): the fixed
+        # list went stale as Wren grew new memory files, so the
+        # collection walks the whole folder and leaves out only
+        # settings, sync bookkeeping, derived data, secrets and
+        # the manual-backup copies — see SELF_EXCLUDED_NAMES.
+        try:
+            entries = sorted(self_dir.rglob("*"),
+                             key=lambda p: str(p).lower())
+        except OSError:
+            entries = []
+        for p in entries:
+            if not p.is_file():
+                continue
+            rel = p.relative_to(base)
+            top = rel.parts[1] if len(rel.parts) > 1 else rel.name
+            if p.name in SELF_EXCLUDED_NAMES:
+                continue
+            if top == "backups":
+                continue
+            if syncmod.is_sync_bookkeeping(top):
+                continue
+            if syncmod.is_secret_file(p.name):
+                continue
+            included.append((p, str(rel)))
     # The whole conversation (2026-11-09): runs/chat.jsonl is the
     # exact words of every turn — the history search reads it, and
     # a restore without it would lose the words the memory rows
-    # were distilled from. The day-review digests travel too
-    # (review-*.json — one per day, the review's own record).
+    # were distilled from. The day's records travel too
+    # (review-*.json, digest-*.json, tasks-*.md).
     # last_cited.json / processed-turns.json / workbench.log do NOT
     # travel: working state, not the owner's words, and regenerable.
     runs = base / "runs"
@@ -201,9 +225,10 @@ def collect_work_files(base_dir=None):
         log = runs / "chat.jsonl"
         if log.is_file():
             included.append((log, "runs/chat.jsonl"))
-        for p in sorted(runs.glob("review-*.json")):
-            if p.is_file():
-                included.append((p, "runs/%s" % p.name))
+        for pat in ("review-*.json", "digest-*.json", "tasks-*.md"):
+            for p in sorted(runs.glob(pat)):
+                if p.is_file():
+                    included.append((p, "runs/%s" % p.name))
     return included, skipped
 
 
@@ -559,11 +584,13 @@ def restore_plan(name, base_dir=None):
             # backup's turns are merged into the current log, so
             # nothing said since the backup is lost.
             merge.append(rel)
-        elif rel.startswith("runs/review-") and (base / rel).exists():
-            # A day's digest is the review's own record; a newer
-            # review of the same day already supersedes the
-            # backup's copy. Restoring it would lose the newer
-            # digest, so an existing one is left alone.
+        elif (rel.startswith("runs/review-")
+              or rel.startswith("runs/digest-")
+              or rel.startswith("runs/tasks-")) and (base / rel).exists():
+            # A day's record is the day's own record; a copy of
+            # the same day already here is newer or equal, so
+            # restoring the backup's copy would lose what was
+            # learned since. An existing one is left alone.
             skip.append(rel)
         elif (base / rel).exists():
             overwrite.append(rel)

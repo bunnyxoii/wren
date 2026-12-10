@@ -27,6 +27,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import wave
 from pathlib import Path
@@ -483,6 +484,95 @@ class EchoTestCase(unittest.TestCase):
         self.assertEqual(risk, "unknown")
 
 
+class IsInterruptionTestCase(unittest.TestCase):
+    SPOKEN = ("The garden needs watering before the sun gets "
+              "too strong today")
+
+    def test_shh_interrupts(self):
+        self.assertTrue(voicemod.is_interruption(
+            "shh", self.SPOKEN, headphones=False))
+        self.assertTrue(voicemod.is_interruption(
+            "wren shh", self.SPOKEN, headphones=False))
+
+    def test_stop_talking_interrupts(self):
+        self.assertTrue(voicemod.is_interruption(
+            "hey stop talking for a second", self.SPOKEN,
+            headphones=False))
+        self.assertTrue(voicemod.is_interruption(
+            "stop talking", self.SPOKEN, headphones=False))
+
+    def test_be_quiet_and_hold_on_interrupt(self):
+        self.assertTrue(voicemod.is_interruption(
+            "be quiet", self.SPOKEN, headphones=False))
+        self.assertTrue(voicemod.is_interruption(
+            "wait hold on", self.SPOKEN, headphones=False))
+        self.assertTrue(voicemod.is_interruption(
+            "that's enough", self.SPOKEN, headphones=False))
+
+    def test_correction_interrupts(self):
+        self.assertTrue(voicemod.is_interruption(
+            "no, not that", self.SPOKEN, headphones=False))
+        self.assertTrue(voicemod.is_interruption(
+            "wrong", self.SPOKEN, headphones=False))
+
+    def test_plain_speech_does_not_interrupt_through_speakers(self):
+        self.assertFalse(voicemod.is_interruption(
+            "what time is it", self.SPOKEN, headphones=False))
+        self.assertFalse(voicemod.is_interruption(
+            "can you tell me about the movie", self.SPOKEN,
+            headphones=False))
+
+    def test_plain_speech_is_barge_in_with_headphones(self):
+        # Headphones: the mic hears only the owner, so any speech
+        # at all is her cutting in.
+        self.assertTrue(voicemod.is_interruption(
+            "what time is it", self.SPOKEN, headphones=True))
+
+    def test_echo_is_never_an_interruption(self):
+        self.assertFalse(voicemod.is_interruption(
+            self.SPOKEN, self.SPOKEN, headphones=False))
+        self.assertFalse(voicemod.is_interruption(
+            self.SPOKEN, self.SPOKEN, headphones=True))
+        self.assertFalse(voicemod.is_interruption(
+            "the garden needs watering before the sun gets too strong",
+            self.SPOKEN, headphones=True))
+
+    def test_empty_partial_is_never_an_interruption(self):
+        self.assertFalse(voicemod.is_interruption(
+            "", self.SPOKEN, headphones=True))
+        self.assertFalse(voicemod.is_interruption(
+            "   ", self.SPOKEN, headphones=False))
+
+    def test_stop_word_needs_a_word_boundary(self):
+        # "stopping" is not "stop"; "she" is not "sh".
+        self.assertFalse(voicemod.is_interruption(
+            "stopping by the shop", self.SPOKEN, headphones=False))
+        self.assertFalse(voicemod.is_interruption(
+            "she sells seashells", self.SPOKEN, headphones=False))
+
+    def test_clear_stop_is_only_the_unambiguous_words(self):
+        self.assertTrue(voicemod.is_clear_stop("shh"))
+        self.assertTrue(voicemod.is_clear_stop("stop talking"))
+        self.assertTrue(voicemod.is_clear_stop("be quiet"))
+        self.assertTrue(voicemod.is_clear_stop("that's enough"))
+        # A question or a correction is ambiguous — the brain
+        # decides, it is not a clear stop.
+        self.assertFalse(voicemod.is_clear_stop(
+            "wait, what did you mean by that?"))
+        self.assertFalse(voicemod.is_clear_stop("no, not that"))
+        self.assertFalse(voicemod.is_clear_stop("what time is it"))
+        self.assertFalse(voicemod.is_clear_stop(""))
+
+    def test_interruption_prompt_carries_both_sides(self):
+        prompt = voicemod.interruption_prompt(
+            "The garden is full of roses today",
+            "wait, what did you mean by that?")
+        self.assertIn("The garden is full of roses today", prompt)
+        self.assertIn("wait, what did you mean by that?", prompt)
+        self.assertIn("Decide", prompt)
+        self.assertIn("stay quiet", prompt)
+
+
 class FinishTurnTestCase(unittest.TestCase):
     def test_genuine_heard_speech_is_the_answer_prompt(self):
         result = voicemod.finish_turn(
@@ -571,6 +661,75 @@ class DuplexSessionTestCase(unittest.TestCase):
             self.assertFalse(result["spoken_fully"])
             self.assertIn("Duplex listening is OFF",
                           result["heard_reason"])
+
+    def test_interruption_stops_speaker(self):
+        # The speaker blocks until stop_fn is called; the partial
+        # "shh" must stop it mid-reply, and what she said is
+        # answered next.
+        stopped = threading.Event()
+        spoke = {"started": False}
+
+        def speaker_fn(text):
+            spoke["started"] = True
+            stopped.wait(timeout=10)
+            return False  # stopped, did not finish
+
+        session = voicemod.DuplexSession(
+            speaker_fn=speaker_fn,
+            capture_fn=lambda: b"\x00" * 8000,
+            transcribe_fn=lambda _pcm: ("shh", ""),
+            headphones=False,
+            partial_fn=lambda: "shh",
+            stop_fn=stopped.set)
+        result = session.run(
+            "Hello, let me tell you about the garden today")
+        self.assertTrue(spoke["started"])
+        self.assertTrue(result["interrupted"])
+        self.assertEqual(result["interruption_text"], "shh")
+        self.assertFalse(result["spoken_fully"])
+        self.assertEqual(result["answer_prompt"], "shh")
+
+    def test_no_interruption_speaks_fully(self):
+        session = voicemod.DuplexSession(
+            speaker_fn=lambda _t: True,
+            capture_fn=lambda: b"\x00" * 8000,
+            transcribe_fn=lambda _pcm: ("what time is it", ""),
+            headphones=False,
+            partial_fn=lambda: "what time is it")
+        result = session.run("Hello, how are you today")
+        self.assertFalse(result["interrupted"])
+        self.assertTrue(result["spoken_fully"])
+        self.assertEqual(result["answer_prompt"], "what time is it")
+
+    def test_headphones_barge_in_on_any_speech(self):
+        stopped = threading.Event()
+
+        def speaker_fn(text):
+            stopped.wait(timeout=10)
+            return False
+
+        session = voicemod.DuplexSession(
+            speaker_fn=speaker_fn,
+            capture_fn=lambda: b"\x00" * 8000,
+            transcribe_fn=lambda _pcm: ("what time is it", ""),
+            headphones=True,
+            partial_fn=lambda: "what time is it",
+            stop_fn=stopped.set)
+        result = session.run("Hello, how are you today")
+        self.assertTrue(result["interrupted"])
+        self.assertFalse(result["spoken_fully"])
+
+    def test_echo_partial_does_not_interrupt(self):
+        spoken = "The garden needs watering before the sun gets too strong today"
+        session = voicemod.DuplexSession(
+            speaker_fn=lambda _t: True,
+            capture_fn=lambda: b"\x00" * 8000,
+            transcribe_fn=lambda _pcm: (spoken, ""),
+            headphones=True,
+            partial_fn=lambda: spoken)
+        result = session.run(spoken)
+        self.assertFalse(result["interrupted"])
+        self.assertTrue(result["spoken_fully"])
 
 
 class VoiceLoopTestCase(unittest.TestCase):
@@ -733,6 +892,117 @@ class VoiceLoopTestCase(unittest.TestCase):
         summary = loop.run(max_turns=1)
         self.assertEqual(summary["turns"], 1)
         self.assertEqual(summary["heard"], ["first question"])
+
+    def test_interrupted_clear_stop_stays_quiet(self):
+        # She cuts in with "shh" — Wren stays quiet and listens
+        # again instead of answering "shh" as a question.
+        sw = _switches_file(self.tmp.name, voice=True,
+                            duplex_listening=True)
+
+        class StubSession:
+            def __init__(self):
+                self.calls = []
+
+            def run(self, reply):
+                self.calls.append(reply)
+                if len(self.calls) == 1:
+                    return {"spoken_text": reply, "spoken_fully": False,
+                            "heard_text": "shh", "heard_reason": "",
+                            "echo_detected": False, "echo_risk": "low",
+                            "risk_label": "", "mode_label": "",
+                            "answer_prompt": "shh",
+                            "interrupted": True, "interruption_text": "shh"}
+                return {"spoken_text": reply, "spoken_fully": True,
+                        "heard_text": "", "heard_reason": "",
+                        "echo_detected": False, "echo_risk": "low",
+                        "risk_label": "", "mode_label": "",
+                        "answer_prompt": "",
+                        "interrupted": False, "interruption_text": ""}
+
+        listen_calls = {"n": 0}
+
+        def listen_fn(_timeout):
+            listen_calls["n"] += 1
+            if listen_calls["n"] == 1:
+                return True, "tell me about the garden", ""
+            return True, "what about the roses?", ""
+
+        reply_calls = []
+
+        def reply_fn(text):
+            reply_calls.append(text)
+            return "Reply to: " + text
+
+        session = StubSession()
+        loop = voicemod.VoiceLoop(
+            listen_fn=listen_fn, reply_fn=reply_fn,
+            switches_path=sw, duplex=True, duplex_session=session)
+        summary = loop.run(max_turns=2)
+        # reply_fn was called for the two real questions, never
+        # for "shh" — Wren stayed quiet and listened again. The
+        # record still says it heard "shh".
+        self.assertEqual(reply_calls,
+                         ["tell me about the garden",
+                          "what about the roses?"])
+        self.assertEqual(summary["turns"], 2)
+        self.assertEqual(summary["heard"],
+                         ["tell me about the garden", "shh",
+                          "what about the roses?"])
+
+    def test_interrupted_question_goes_to_brain_with_context(self):
+        # She cuts in with a question — the brain gets what Wren
+        # was saying and what she said, so it can decide: keep
+        # going, answer her, or stay quiet.
+        sw = _switches_file(self.tmp.name, voice=True,
+                            duplex_listening=True)
+
+        class StubSession:
+            def __init__(self):
+                self.calls = []
+
+            def run(self, reply):
+                self.calls.append(reply)
+                if len(self.calls) == 1:
+                    return {"spoken_text": reply, "spoken_fully": False,
+                            "heard_text": "wait, what did you mean?",
+                            "heard_reason": "",
+                            "echo_detected": False, "echo_risk": "low",
+                            "risk_label": "", "mode_label": "",
+                            "answer_prompt": "wait, what did you mean?",
+                            "interrupted": True,
+                            "interruption_text":
+                                "wait, what did you mean?"}
+                return {"spoken_text": reply, "spoken_fully": True,
+                        "heard_text": "", "heard_reason": "",
+                        "echo_detected": False, "echo_risk": "low",
+                        "risk_label": "", "mode_label": "",
+                        "answer_prompt": "",
+                        "interrupted": False, "interruption_text": ""}
+
+        reply_calls = []
+
+        def reply_fn(text):
+            reply_calls.append(text)
+            return "Reply to: " + text
+
+        session = StubSession()
+        loop = voicemod.VoiceLoop(
+            listen_fn=lambda _t: (True, "tell me about the garden", ""),
+            reply_fn=reply_fn,
+            switches_path=sw, duplex=True, duplex_session=session)
+        summary = loop.run(max_turns=2)
+        self.assertEqual(summary["turns"], 2)
+        # The first reply was to the plain question. The second
+        # was to the interruption — and it carries what Wren was
+        # saying plus what she said, so the brain can decide.
+        self.assertEqual(reply_calls[0], "tell me about the garden")
+        self.assertIn("Reply to: tell me about the garden",
+                      reply_calls[1])
+        self.assertIn("wait, what did you mean?", reply_calls[1])
+        self.assertIn("Decide", reply_calls[1])
+        self.assertEqual(summary["heard"],
+                         ["tell me about the garden",
+                          "wait, what did you mean?"])
 
 
 class TtsRefusalTestCase(unittest.TestCase):
