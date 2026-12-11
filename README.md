@@ -187,6 +187,19 @@ Wren is **still in development**. It does not always work. That is the point of 
 - `gui/` — the window (chat, voice, vision, switches, models, memory)
 - `tests/` — the test suite (5,600+ checks; run with `pytest` — see "Running the tests" below)
 
+## Updates
+
+In the window, on the **Licenses** tab, press **Check for updates**.
+Wren looks here on GitHub for a newer version — only when you press
+the button, never on its own, and only when the Master, Network and
+Web switches are on. It sends nothing about you. If a newer Wren
+exists it shows what's new and offers the right download for your
+system; downloading and installing are separate steps you confirm,
+and stopping a download is safe. Updating replaces the program
+files only — Wren's memory, personality, standing tasks, cover
+stories and conversation are never touched. Restart Wren after
+installing an update.
+
 ## Running the tests
 
 Wren has a test suite in `tests/`. To run it from a fresh clone:
@@ -202,7 +215,7 @@ That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.14 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.15 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 

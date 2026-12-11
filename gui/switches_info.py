@@ -430,7 +430,7 @@ SWITCHES = (
      "explanation": "Lets Wren act at the same time as it does other things, instead of acting only between replies. Needs the two-model switch ON and measured RAM saying all three brains fit; on a weak machine it stays sequential. The Master switch still stops it. Acting work runs at the same time as other work when the three-brain runner allows it (tools/parallel_brains.py) — the brain that words the action runs in parallel; the acting itself still goes through the usual act machinery, one action at a time."},
     {"key": "web",
      "label": "Web",
-     "explanation": "Lets Wren use the web — research searches and fetches. The network switch is the real gate (network is off by default); this lets you turn web access off while keeping local network tools."},
+     "explanation": "Lets Wren use the web — research searches, fetches, and the Check for updates button on the Licenses tab. The network switch is the real gate (network is off by default); this lets you turn web access off while keeping local network tools. Updates are only ever checked when you press the button, never on their own."},
     {"key": "memory_write",
      "label": "Memory writing",
      "explanation": "Lets Wren file what you tell it in memory. Off means your words are still written in the chat log, just never filed as memory rows."},

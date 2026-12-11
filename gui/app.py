@@ -9022,13 +9022,72 @@ class WrenGui:
         bundled in the tree. The version is the first line of
         the tab, read from main.VERSION so it stays in sync
         with the build. Plain scrolling text, like the Guide
-        tab — never a blank tab, never a crash."""
+        tab — never a blank tab, never a crash.
+
+        Update button (V40.15, Bunny Dec 11): at the top of
+        this tab, beside the version it compares — a big
+        Check for updates button that pulls from GitHub only
+        when pressed and only when the switches allow it.
+        Downloading and installing are separate, confirmed
+        steps, and an update never touches Wren's memory,
+        self, personality or standing tasks."""
         f = self._tab("Licenses")
         self._licenses_tab = f
         try:
             from main import VERSION as _version
         except Exception:
             _version = None
+        self._update_version = _version
+        self._update_result = None
+        self._update_downloaded = None
+        self._update_cancel = None
+        self._update_progress = (0, None)
+        panel = ttk.Labelframe(f, text="Updates", padding=8)
+        panel.pack(fill="x", pady=(0, 8))
+        ttk.Label(
+            panel,
+            text=("This Wren is %s. Press Check for updates "
+                  "and Wren will look on GitHub for a newer "
+                  "version — only when you press it, never on "
+                  "its own, and it sends nothing about you. "
+                  "Updating changes the program only: Wren's "
+                  "memory, personality, standing tasks and "
+                  "conversation stay exactly as they are."
+                  % (_version or "Wren")),
+            wraplength=880, justify="left").pack(
+                anchor="w", pady=2)
+        row = ttk.Frame(panel)
+        row.pack(anchor="w", pady=4)
+        self.update_check_button = ttk.Button(
+            row, text="Check for updates",
+            command=self._update_check_clicked)
+        self.update_check_button.pack(side="left", padx=(0, 8))
+        self.update_download_button = ttk.Button(
+            row, text="Download update",
+            command=self._update_download_clicked,
+            state="disabled")
+        self.update_download_button.pack(side="left", padx=(0, 8))
+        self.update_stop_button = ttk.Button(
+            row, text="Stop download",
+            command=self._update_stop_clicked,
+            state="disabled")
+        self.update_stop_button.pack(side="left", padx=(0, 8))
+        self.update_install_button = ttk.Button(
+            row, text="Install downloaded update",
+            command=self._update_install_clicked,
+            state="disabled")
+        self.update_install_button.pack(side="left")
+        ttk.Label(
+            panel,
+            text=("Stopping a download is safe — nothing "
+                  "changes until you press Install downloaded "
+                  "update and say yes."),
+            wraplength=880, justify="left").pack(
+                anchor="w", pady=2)
+        self._update_status_var = tk.StringVar(value="")
+        ttk.Label(panel, textvariable=self._update_status_var,
+                  wraplength=880, justify="left").pack(
+                      anchor="w", pady=2)
         try:
             from gui import licenses as licenses_mod
             text = licenses_mod.licenses_text(_version)
@@ -9042,6 +9101,221 @@ class WrenGui:
         widget.configure(state="normal")
         widget.insert("1.0", text)
         widget.configure(state="disabled")
+
+    # -- Update button (V40.15) ------------------------------------
+    # Door finds it: tools/update_check gathers the facts.
+    # These handlers only present them plainly and run the
+    # confirmed steps. No automatic check, ever.
+
+    def _update_say(self, text):
+        try:
+            self._update_status_var.set(text)
+        except Exception:
+            pass
+        self._set_status(text.split("\n")[0][:200])
+
+    def _update_check_clicked(self):
+        from tools import update_check as updmod
+        switches = switches_info.read_switches()
+        blockers = updmod.gate_blockers(switches)
+        if blockers:
+            # OFF means cannot use: no network call. Offer to
+            # turn the network gates on — the owner decides.
+            if "Master" in blockers:
+                msg = ("The Master switch is OFF, so I did not "
+                       "check GitHub. Turn the Master switch "
+                       "on (Switches tab), then press Check "
+                       "for updates again.")
+                self._update_say(msg)
+                messagebox.showinfo("Check for updates", msg)
+                return
+            msg = ("The %s switch is OFF, so I did not check "
+                   "GitHub — OFF means I cannot use the "
+                   "network.\n\nTurn it on now and check? "
+                   "The check only reads the public Wren "
+                   "releases on GitHub and sends nothing "
+                   "about you."
+                   % " and ".join(blockers))
+            if not messagebox.askyesno("Check for updates",
+                                       msg):
+                self._update_say(
+                    "Update check skipped — the %s switch "
+                    "stays OFF and nothing was checked."
+                    % " and ".join(blockers))
+                return
+            for key in ("network", "web"):
+                if not switches.get(key, key == "web"):
+                    switches_info.set_switch(key, True)
+            self._refresh_switches()
+            switches = switches_info.read_switches()
+        self.update_check_button.configure(state="disabled")
+        self.update_download_button.configure(state="disabled")
+        self._update_say("Checking GitHub for a newer Wren …")
+        version = self._update_version
+
+        def _work():
+            return updmod.check_for_updates(
+                version, switches=switches)
+
+        def _done(ok, value):
+            self.update_check_button.configure(state="normal")
+            if not ok:
+                self._update_say(
+                    "The update check did not finish (%s) — "
+                    "nothing was changed." % value)
+                return
+            self._update_result = value
+            text = value.get("message", "")
+            if value.get("status") == "update_available":
+                if value.get("notes"):
+                    text += ("\n\nWhat's new in %s:\n%s"
+                             % (value.get("latest_label"),
+                                value["notes"]))
+                if value.get("asset"):
+                    asset = value["asset"]
+                    size = asset.get("size")
+                    text += ("\n\nReady to download: %s%s. "
+                             "Press Download update when you "
+                             "want it — downloading installs "
+                             "nothing by itself."
+                             % (asset["name"],
+                                (" (about %s MB)"
+                                 % max(1, int(size) // 1000000))
+                                if size else ""))
+                    self.update_download_button.configure(
+                        state="normal")
+            self._update_say(text)
+
+        self._run_in_thread("Checking for updates", _work,
+                            _done)
+
+    def _update_download_clicked(self):
+        from tools import update_check as updmod
+        result = self._update_result or {}
+        asset = result.get("asset")
+        if not asset:
+            self._update_say(
+                "There is no update download ready — press "
+                "Check for updates first.")
+            return
+        size = asset.get("size")
+        msg = ("Download %s%s from GitHub?\n\n%s\n\n"
+               "Downloading installs nothing by itself. "
+               "Wren's memory, personality and standing "
+               "tasks are never touched by an update."
+               % (asset["name"],
+                  (" (about %s MB)"
+                   % max(1, int(size) // 1000000))
+                  if size else "",
+                  result.get("guidance", "")))
+        if not messagebox.askyesno("Download update", msg):
+            self._update_say(
+                "Download skipped — nothing was downloaded "
+                "and nothing changed.")
+            return
+        self._update_cancel = threading.Event()
+        self._update_progress = (0, size)
+        self.update_download_button.configure(state="disabled")
+        self.update_stop_button.configure(state="normal")
+        self.update_install_button.configure(state="disabled")
+        cancel = self._update_cancel
+
+        def _progress(done, total):
+            self._update_progress = (done, total)
+
+        def _work():
+            return updmod.download_update(
+                asset, cancel_event=cancel,
+                progress=_progress)
+
+        def _poll_progress():
+            if self._update_cancel is not cancel:
+                return
+            done, total = self._update_progress
+            if total:
+                self._update_say(
+                    "Downloading %s — %s of %s MB. Press "
+                    "Stop download any time; stopping is "
+                    "safe and installs nothing."
+                    % (asset["name"], done // 1000000,
+                       max(1, int(total) // 1000000)))
+            self.root.after(500, _poll_progress)
+
+        def _done(ok, value):
+            self._update_cancel = None
+            self.update_stop_button.configure(state="disabled")
+            if not ok:
+                self.update_download_button.configure(
+                    state="normal")
+                self._update_say(
+                    "The download did not finish (%s) — "
+                    "nothing was installed." % value)
+                return
+            self._update_say(value.get("message", ""))
+            if value.get("status") == "downloaded":
+                self._update_downloaded = value
+                self.update_install_button.configure(
+                    state="normal")
+            else:
+                self.update_download_button.configure(
+                    state="normal")
+
+        self.root.after(500, _poll_progress)
+        self._run_in_thread("Downloading update", _work, _done)
+
+    def _update_stop_clicked(self):
+        if self._update_cancel is not None:
+            self._update_cancel.set()
+            self._update_say(
+                "Stopping the download — nothing will be "
+                "installed and nothing has changed.")
+
+    def _update_install_clicked(self):
+        from tools import update_check as updmod
+        downloaded = self._update_downloaded or {}
+        path = downloaded.get("path")
+        if not path:
+            self._update_say(
+                "There is no downloaded update to install — "
+                "check for updates and download one first.")
+            return
+        label = (self._update_result or {}).get(
+            "latest_label", "")
+        msg = ("Install the downloaded update (%s)?\n\n"
+               "This replaces Wren's program files only. "
+               "Wren's memory, personality, standing tasks, "
+               "cover stories and conversation are never "
+               "touched — updating the program does not "
+               "change who Wren is. The old program files "
+               "are backed up first, and you will need to "
+               "close and restart Wren afterwards."
+               % (label or downloaded.get("name", "")))
+        if not messagebox.askyesno(
+                "Install downloaded update", msg):
+            self._update_say(
+                "Install skipped — the downloaded file is "
+                "kept and nothing changed.")
+            return
+        self.update_install_button.configure(state="disabled")
+
+        def _work():
+            return updmod.apply_update_zip(
+                path, version_label=label)
+
+        def _done(ok, value):
+            if not ok:
+                self.update_install_button.configure(
+                    state="normal")
+                self._update_say(
+                    "The update did not install (%s) — "
+                    "nothing was changed." % value)
+                return
+            self._update_say(value.get("message", ""))
+            if value.get("status") != "installed":
+                self.update_install_button.configure(
+                    state="normal")
+
+        self._run_in_thread("Installing update", _work, _done)
 
     def _build_donate(self):
         """The Donate tab (V19): Donate is its own tab, last in
