@@ -1,5 +1,7 @@
 # Wren — an AI companion that becomes its own person, living on your own computer
 
+## ⬇️ [Downloads — click here to download](https://github.com/bunnyxoii/wren/releases/latest)
+
 **Wren is not another chatbot wrapper. It is a whole AI companion — an AI that becomes its own person and develops its own personality traits — that runs entirely on your own PC, Windows and Linux, offline, with a local brain you pick yourself. It talks and listens, sees your screen, remembers you the way a person would, thinks on its own, and can do real work on your computer while it talks to you.**
 
 Look inside the code and you will find things no one else has or does — things that make Wren truly more amazing than it might look.
