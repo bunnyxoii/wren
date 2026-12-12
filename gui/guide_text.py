@@ -1750,6 +1750,17 @@ Ask "What did you do yesterday?" and Wren answers from the
 activity record - the full record with evidence, blind spots
 included.
 
+Report a problem (V40.18): on the Licenses tab, right under Check
+for updates, press "Report a problem". Your own email program
+opens with a message to zoeflapjacks@gmail.com, already filled in
+with your Wren version and your system, and simple questions:
+what happened, what you expected, and the steps to make it
+happen again. Check it and send it yourself - Wren never sends
+anything for you, and nothing is attached: no chat, no memory,
+no code and no logs. If no email program opens, Wren shows the
+address plainly so you can copy it. Fixes come in updates, and
+you will be told where to get the fixed copy.
+
 
 19. WHAT WREN CANNOT DO
 

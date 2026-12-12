@@ -238,6 +238,19 @@ files only — Wren's memory, personality, standing tasks, cover
 stories and conversation are never touched. Restart Wren after
 installing an update.
 
+## Report a problem
+
+Found a problem? In the window, on the **Licenses** tab, right under
+**Check for updates**, press **Report a problem**. Your own email
+program opens with a message to **zoeflapjacks@gmail.com**, already
+filled in with your Wren version and your system, and simple
+questions: what happened, what you expected, and the steps to make it
+happen again. Please check it and send it yourself — Wren never sends
+anything for you, and nothing is attached: no chat, no memory, no code
+and no logs. If no email program opens, Wren shows the address plainly
+so you can copy it and write the email yourself. Fixes come in
+updates, and you will be told where to get the fixed copy.
+
 ## Running the tests
 
 Wren has a test suite in `tests/`. To run it from a fresh clone:
@@ -253,7 +266,7 @@ That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.17 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.18 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 

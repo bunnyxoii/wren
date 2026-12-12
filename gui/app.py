@@ -9150,6 +9150,40 @@ class WrenGui:
         ttk.Label(panel, textvariable=self._update_status_var,
                   wraplength=880, justify="left").pack(
                       anchor="w", pady=2)
+        # Report a problem (V40.18, Bunny Dec 12): right under
+        # Updates on this same Licenses tab, so the version,
+        # the update button and the report button are together
+        # in one obvious place. Opens the user's own email
+        # program; the user reviews and sends it themselves.
+        # Wren sends nothing and attaches nothing.
+        report_panel = ttk.Labelframe(
+            f, text="Report a problem", padding=8)
+        report_panel.pack(fill="x", pady=(0, 8))
+        ttk.Label(
+            report_panel,
+            text=("Found a problem with Wren? Press Report a "
+                  "problem and your own email program will open "
+                  "with a message to zoeflapjacks@gmail.com, "
+                  "already filled in with this Wren version and "
+                  "your system, and simple questions to answer: "
+                  "what happened, what you expected, and the "
+                  "steps to make it happen again. Please check "
+                  "it and send it yourself — Wren never sends "
+                  "anything for you, and nothing is attached: "
+                  "no chat, no memory, no code and no logs. "
+                  "Fixes come in updates; you will be told "
+                  "where to get the fixed copy."),
+            wraplength=880, justify="left").pack(
+                anchor="w", pady=2)
+        self.report_problem_button = ttk.Button(
+            report_panel, text="Report a problem",
+            command=self._report_problem_clicked)
+        self.report_problem_button.pack(anchor="w", pady=4)
+        self._report_status_var = tk.StringVar(value="")
+        ttk.Label(report_panel,
+                  textvariable=self._report_status_var,
+                  wraplength=880, justify="left").pack(
+                      anchor="w", pady=2)
         try:
             from gui import licenses as licenses_mod
             text = licenses_mod.licenses_text(_version)
@@ -9168,6 +9202,23 @@ class WrenGui:
     # Door finds it: tools/update_check gathers the facts.
     # These handlers only present them plainly and run the
     # confirmed steps. No automatic check, ever.
+
+    def _report_problem_clicked(self):
+        # Opens the user's email program only (mailto). The
+        # user reviews and sends; nothing is auto-sent and
+        # nothing private is pre-filled or attached. If no
+        # email program opens, the address is shown plainly
+        # to copy by hand.
+        from tools import report_problem as report_mod
+        result = report_mod.open_report(self._update_version)
+        try:
+            self._report_status_var.set(result["message"])
+        except Exception:
+            pass
+        self._set_status(result["message"].split("\n")[0][:200])
+        if result["status"] != "opened":
+            messagebox.showinfo("Report a problem",
+                                result["message"])
 
     def _update_say(self, text):
         try:

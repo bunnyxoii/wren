@@ -2529,7 +2529,7 @@ def main():
     if os.environ.get("WREN_INSTALL_CRASH_TEST") == "1":
         raise RuntimeError("test crash: the installer stopped "
                            "on purpose for a test")
-    say("Wren installer -- Wren V40.17 -- setting Wren up for you.")
+    say("Wren installer -- Wren V40.18 -- setting Wren up for you.")
     say("")
 
     # 1. Python version.
