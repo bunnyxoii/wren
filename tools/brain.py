@@ -2370,6 +2370,26 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
                         fitted = _with
         except Exception:
             pass
+        # Taught sound memory (V40.16): the sounds Bunny
+        # taught ride in the brain's prompt on a chat turn,
+        # so Wren knows what it knows by ear and can talk
+        # about it in its own words. Labels only, never
+        # fingerprints. Guarded and budget-checked like the
+        # blocks above; no taught sounds changes nothing.
+        try:
+            from tools import sound_memory as _smmod
+            if task == "chat" and \
+                    "Sounds Bunny taught you" not in fitted:
+                _smblock = _smmod.sounds_block()
+                if _smblock and "\n\n" in fitted:
+                    _head, _rest = fitted.split("\n\n", 1)
+                    _with = _head + "\n\n" + _smblock + "\n\n" + _rest
+                    _budget_tokens = (int(r["context"] - reserve)
+                                      - runner.prompt_overhead_tokens())
+                    if len(_with) // 4 <= _budget_tokens:
+                        fitted = _with
+        except Exception:
+            pass
         if effective == "gpt4all":
             from tools import gpt4all_backend
             out = gpt4all_backend.generate(

@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.15"
+VERSION = "Wren V40.16"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -1739,6 +1739,20 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
         # Music questions go to the music listener first (above)
         # — the patterns never overlap. General sounds, not just
         # music.
+        # Taught sound memory (V40.16, Bunny Dec 12):
+        # "remember that sound, that's my kettle" teaches a
+        # sound Wren then knows next time; "what sounds do
+        # you know?", rename, forget (hide). Owner only — a
+        # guest never teaches. Runs before sound
+        # identification so a teach is never misread as a
+        # "what sound is that?" question. A person's voice is
+        # never stored as a fingerprint (see
+        # tools/sound_memory.py).
+        from tools import sound_memory as _smmod
+        _sm_reply = _smmod.handle_chat_turn(
+            text, switches=s, base=BASE, speaker=speaker)
+        if _sm_reply is not None:
+            return _sm_reply
         from tools import sound_listen as soundmod
         sound_reply = soundmod.handle_chat_turn(text, switches=s)
         if sound_reply is not None:

@@ -64,6 +64,8 @@ HELP = (
     ("how do I use the avatar", "avatar"),
     ("how do I make pictures", "pictures"),
     ("how do I make music", "music"),
+    ("how do I teach you a sound", "sounds"),
+    ("how does taught sound memory work", "sounds"),
     ("how do I answer a letter", "letters"),
     ("how do I back up", "backup"),
     ("how do I use voice", "voice"),
@@ -158,7 +160,8 @@ def test_every_feature_has_facts_and_fallback():
     # even with no brain to speak).
     assert set(fh.FEATURES) == {
         "tasks", "memory", "switches", "avatar", "pictures",
-        "music", "letters", "backup", "voice", "desk", "files",
+        "music", "sounds", "letters", "backup", "voice", "desk",
+        "files",
         "research", "calendar", "diagnostics",
     }
     for key, entry in fh.FEATURES.items():

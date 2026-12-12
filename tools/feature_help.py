@@ -99,6 +99,12 @@ _CONTENTS_RE = re.compile(
 # a file to a project" is a project question, and "how do I
 # read a file" falls through to the brain.
 _FEATURE_RES = (
+    # Taught sounds before memory: "taught sound memory" is a
+    # sounds question, not a Memory-tab question.
+    ("sounds", re.compile(
+        r"\b(taught sounds|taught sound memory|"
+        r"remember a sound|remember sounds|"
+        r"teach a sound|teach you a sound|sound memory)\b")),
     ("memory", re.compile(
         r"\b(memory tab|voice notes|reminders|reminder|memory)\b")),
     ("tasks", re.compile(
@@ -289,6 +295,37 @@ FEATURES = {
             "listens for ten seconds and tells you what kind of "
             "music it sounds like. It only listens when you ask."),
         "must_mention": ("music generation", "30 seconds"),
+    },
+    "sounds": {
+        "facts": (
+            "Taught sound memory: Wren remembers sounds you "
+            "teach it and knows them next time. While a sound "
+            "is happening, say in chat or by voice 'remember "
+            "that sound, that's my kettle' — or ask 'what's "
+            "that sound?' first, then teach it from that same "
+            "listen. Wren keeps a fingerprint of the sound; no "
+            "audio is recorded or kept. Next time it hears it, "
+            "it says so, hedged when the match is weak, never "
+            "certain on a low score. Teach the same sound "
+            "again and Wren knows it better. 'what sounds do "
+            "you know?' lists them; 'rename the sound X to Y' "
+            "renames one; 'forget the sound called X' hides "
+            "one — never deleted, teaching it again brings it "
+            "back. The Memory tab lists taught sounds too. "
+            "Only you can teach; guests cannot. Master OFF "
+            "stops all listening. A person's voice is never "
+            "stored as a fingerprint — Wren never recognizes "
+            "a person by voice later. Needs the sound listener "
+            "model files, offered ask-first by the installer."),
+        "fallback": (
+            "Teach Wren a sound while it is happening: say "
+            "'remember that sound, that's my kettle'. Wren "
+            "keeps a fingerprint (no audio kept) and knows it "
+            "next time, hedged when unsure. 'what sounds do "
+            "you know?' lists them; forgetting hides one, "
+            "never deletes it. A person's voice is never "
+            "stored as a fingerprint."),
+        "must_mention": ("remember that sound", "fingerprint"),
     },
     "letters": {
         "facts": (

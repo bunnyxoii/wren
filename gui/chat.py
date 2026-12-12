@@ -480,6 +480,17 @@ def _handle_command_turn_inner(text, store, people, day, paths=None,
         # Music questions go to the music listener first (above)
         # — the patterns never overlap. General sounds, not just
         # music.
+        # Taught sound memory (V40.16, the GUI half of the
+        # same branch the CLI talk path runs — see main.py):
+        # teach / list / rename / forget sounds Wren knows.
+        # Owner only; a person's voice is never stored as a
+        # fingerprint.
+        from tools import sound_memory as _smmod
+        _sm_reply = _smmod.handle_chat_turn(
+            text, switches=_sw, base=_tree_base(paths),
+            speaker=speaker)
+        if _sm_reply is not None:
+            return _sm_reply
         from tools import sound_listen as soundmod
         sound_reply = soundmod.handle_chat_turn(
             text, switches=_sw, base=_tree_base(paths))

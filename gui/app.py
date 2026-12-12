@@ -7162,12 +7162,74 @@ class WrenGui:
             lib, text="", wraplength=900, justify="left")
         self.lib_status.pack(fill="x")
         self._refresh_library_status()
+        # Taught sound memory (V40.16, Bunny Dec 12): sounds
+        # Bunny taught Wren by ear — list them, forget one
+        # (hide, never delete). Teaching itself is by chat /
+        # voice ("remember that sound, that's my kettle")
+        # while the sound is happening.
+        snd = ttk.LabelFrame(f, text="Taught sounds (sounds Wren knows by ear)")
+        snd.pack(fill="x", pady=(6, 0))
+        snd_row = ttk.Frame(snd)
+        snd_row.pack(fill="x")
+        ttk.Button(snd_row, text="List taught sounds",
+                   command=self._taught_sounds_list).pack(side="left")
+        ttk.Label(snd_row, text="Sound name:").pack(
+            side="left", padx=(8, 0))
+        self.snd_name = ttk.Entry(snd_row, width=30)
+        self.snd_name.pack(side="left", padx=4, fill="x",
+                           expand=True)
+        ttk.Button(snd_row, text="Forget this sound",
+                   command=self._taught_sounds_forget).pack(side="left")
+        ttk.Label(
+            snd, text="Teach by chat or voice while the sound is "
+                      "happening: 'remember that sound, that's my "
+                      "kettle'. Forgetting hides a sound — it is "
+                      "never deleted, and teaching it again "
+                      "brings it back. A person's voice is never "
+                      "stored as a fingerprint.",
+            wraplength=900, justify="left").pack(fill="x")
         ttk.Label(
             f, text="Memory never fades here: forgetting hides a row "
                     "or supersedes it — nothing is ever hard-deleted. "
                     "Search looks in live memory only; the cold "
                     "archive is searched from the command line.",
             wraplength=900, justify="left").pack(fill="x")
+
+    def _taught_sounds_list(self):
+        try:
+            from tools import sound_memory as _smmod
+            listing = _smmod.summary()
+        except Exception as e:
+            self._show_text(self.mem_out,
+                            "Taught sounds could not be read (%s)."
+                            % e.__class__.__name__)
+            return
+        if not listing:
+            self._show_text(
+                self.mem_out,
+                "No taught sounds yet. When a sound is "
+                "happening, say in chat: 'remember that sound, "
+                "that's my kettle' — Wren will learn it and "
+                "know it next time.")
+            return
+        self._show_text(self.mem_out,
+                        "Sounds you taught Wren:\n" + listing)
+
+    def _taught_sounds_forget(self):
+        name = self.snd_name.get().strip()
+        if not name:
+            self._set_status(
+                "Write the sound's name first, then press "
+                "Forget this sound.")
+            return
+        try:
+            from tools import sound_memory as _smmod
+            _ok, reply = _smmod.forget(name)
+        except Exception as e:
+            reply = ("Forgetting that sound failed (%s) — "
+                     "nothing changed." % e.__class__.__name__)
+        self._show_text(self.mem_out, reply)
+        self._set_status(reply)
 
     def _refresh_vector_status(self):
         try:

@@ -187,6 +187,26 @@ Wren is **still in development**. It does not always work. That is the point of 
 - `gui/` — the window (chat, voice, vision, switches, models, memory)
 - `tests/` — the test suite (5,600+ checks; run with `pytest` — see "Running the tests" below)
 
+## Taught sound memory (V40.16)
+
+Wren remembers sounds you teach it and knows them next time. While a
+sound is happening, say **"remember that sound, that's my kettle"** —
+or ask "what's that sound?" first, then teach it from that same
+listen. Wren keeps a fingerprint of the sound (no audio is recorded
+or kept) in its memory, and next time it hears it, it says so —
+hedged when the match is weak, never certain on a low score. Teach
+the same sound again and Wren knows it better. **"what sounds do you
+know?"** lists them, **"rename the sound X to Y"** renames one,
+**"forget the sound called X"** hides one (never deleted — teaching
+it again brings it back). The Memory tab lists taught sounds too.
+Only the owner can teach; guests cannot. Master OFF stops all
+listening. One line never moves: **a person's voice is never stored
+as a fingerprint**, so Wren never recognizes a person by voice
+later — sounds and things, yes; people, no. Needs the sound
+listener model files (the installer offers them ask-first). Proven
+on synthesized sounds on the build machine; real-room proof on a
+real PC is still to come.
+
 ## Updates
 
 In the window, on the **Licenses** tab, press **Check for updates**.
@@ -215,7 +235,7 @@ That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.15 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.16 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 

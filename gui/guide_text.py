@@ -782,6 +782,29 @@ widest. A listen takes seconds on a strong PC and longer on
 an old one - ask-and-wait, never live. On an old PC without
 AVX2 it has not been proven to run yet.
 
+Hearing sounds, and remembering the ones you teach: ask
+"what's that sound?" or "what do you hear?" and Wren listens
+for ten seconds to the microphone (or the PC's own sound)
+and says what it sounds like, hedged - never certain. Teach
+Wren your own sounds: while a sound is happening, say
+"remember that sound, that's my kettle" - or ask what it is
+first, then teach it from that same listen. Wren keeps a
+fingerprint of the sound (no audio is recorded or kept) and
+knows it next time: "That is my kettle - a sound you taught
+me." Teach the same sound again and Wren knows it better.
+"what sounds do you know?" lists them, "rename the sound X
+to Y" renames one, "forget the sound called X" hides one
+(never deleted - teaching it again brings it back). The
+Memory tab lists taught sounds too. Only you can teach:
+guests cannot. Master OFF stops all listening. One line
+never moves: a person's voice is never stored as a
+fingerprint, so Wren never recognizes a person by voice
+later - sounds and things, yes; people, no. Needs the sound
+listener model files (the installer offers them ask-first).
+Honest limit: proven on synthesized sounds on this build
+machine; real-room proof on your PC is still to come, and a
+weak match is always hedged, never stated as certain.
+
 Charts: bar, line and pie charts from numbers you type, saved
 as SVG. On the command line: charts bar "Apples: 20"
 "Pears: 35" --save chart.svg.

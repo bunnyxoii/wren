@@ -628,7 +628,12 @@ def score_audio(samples, labels_by_kind=None, extra_labels=(),
         ["text_embeds"], {"input_ids": ids})
     text_embs = [_normalise([float(v) for v in row])
                  for row in text_out[0]]
-    result = {"frames": len(frames), "silent": False, "asked": None}
+    result = {"frames": len(frames), "silent": False, "asked": None,
+              # The window's own CLAP audio embedding (unit
+              # vector) — taught sound memory (V40.16,
+              # tools/sound_memory.py) matches against these.
+              # RAM only here; nothing is stored by this module.
+              "audio_embedding": audio_emb}
     pos = 0
     for kind, labels in kinds.items():
         cosines = []
@@ -651,7 +656,8 @@ def score_audio(samples, labels_by_kind=None, extra_labels=(),
         # separately — a rank inside one kind alone would lie
         # about how it stands against the other.
         all_rows = []
-        for rows in result.values():
+        for kind_name in kinds:
+            rows = result.get(kind_name)
             if isinstance(rows, list):
                 all_rows.extend(rows)
         rank = 1 + sum(1 for _k, c, _p in all_rows if c > cos)
@@ -659,6 +665,31 @@ def score_audio(samples, labels_by_kind=None, extra_labels=(),
             if all_rows else 1.0
         result["asked"] = (key, cos, prob, rank)
     return result
+
+
+def embed_audio(samples, sessions=None, base=None, tier=None):
+    """The CLAP audio embedding of one 48 kHz mono window, as
+    a unit vector (list of 512 floats). Same feature pipeline
+    and padding as score_audio — one implementation, so a
+    taught fingerprint and a later listen are always computed
+    the same way. ``sessions`` is test injection only. Raises
+    RuntimeError with a plain message when the model cannot
+    run."""
+    import numpy as np
+    frames = log_mel_features(samples)
+    if not frames:
+        raise RuntimeError(
+            "there was no audio to listen to in that window.")
+    feats = frames[:FRAMES_PER_WINDOW]
+    while len(feats) < FRAMES_PER_WINDOW:
+        feats.append([0.0] * N_MELS)
+    audio_session, _text_session = sessions or _load_sessions(
+        model_dir(base), tier)
+    audio_in = np.array(feats, dtype=np.float32).reshape(
+        1, 1, FRAMES_PER_WINDOW, N_MELS)
+    audio_out = audio_session.run(["audio_embeds"],
+                                  {"input_features": audio_in})
+    return _normalise([float(v) for v in audio_out[0][0]])
 
 
 # --- Capture: microphone (room / outside) or loopback tap (PC) ---
@@ -1024,7 +1055,26 @@ def handle_chat_turn(text, switches=None, base=None, _tap=None,
             _tokenizer=_tokenizer, _audio=_audio,
             extra_labels=extra, tier=tier)
         if ok:
-            return render_result(result, kind, asked)
+            reply = render_result(result, kind, asked)
+            # Taught sound memory (V40.16): remember this
+            # window in RAM (so "remember that sound, that's
+            # my kettle" right after can teach from it), and
+            # when it matches a sound Bunny taught, say so
+            # first — hedged by score, never certain on a low
+            # one. Best-effort: any failure leaves the plain
+            # sound answer exactly as it was.
+            try:
+                from tools import sound_memory as _smmod
+                _smmod.note_last_heard(result, source=source,
+                                       base=base)
+                _taught = _smmod.render_match(
+                    _smmod.match_embedding(
+                        result.get("audio_embedding"), base=base))
+                if _taught:
+                    reply = _taught + " " + reply
+            except Exception:
+                pass
+            return reply
         if reason:
             return reason
         return ("I listened for ten seconds and heard nothing "
