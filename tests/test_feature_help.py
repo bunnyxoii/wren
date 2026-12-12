@@ -69,6 +69,7 @@ HELP = (
     ("how do I answer a letter", "letters"),
     ("how do I back up", "backup"),
     ("how do I use voice", "voice"),
+    ("how do I use the real-time voice model", "voice_native"),
     ("how do I turn the voice switch on", "voice"),
     ("how do I use the desk", "desk"),
     ("how do I use the Files", "files"),
@@ -161,6 +162,7 @@ def test_every_feature_has_facts_and_fallback():
     assert set(fh.FEATURES) == {
         "tasks", "memory", "switches", "avatar", "pictures",
         "music", "sounds", "letters", "backup", "voice", "desk",
+        "voice_native",
         "files",
         "research", "calendar", "diagnostics",
     }

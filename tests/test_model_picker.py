@@ -326,7 +326,8 @@ class PickerTest(unittest.TestCase):
         keys = [r["key"] for r in model_picker.PICKER_ROWS]
         self.assertEqual(keys, ["brain", "brain2", "brain3",
                                 "coder", "security", "vision",
-                                "reasoner", "music", "picture"])
+                                "reasoner", "music", "picture",
+                                "voice_native"])
         labels = [r["label"] for r in model_picker.PICKER_ROWS]
         self.assertIn("Brain 1 — main brain", labels)
         self.assertIn("Vision", labels)

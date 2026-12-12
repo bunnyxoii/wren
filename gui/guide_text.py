@@ -444,6 +444,21 @@ speech, using the offline voice models on this machine. Off
 means text only. It needs a voice model and a microphone to
 listen. Switch: voice, default OFF.
 
+Voice — real-time is a native audio model that hears actual
+sound and tone, not just words. No voice model is included
+with Wren — you choose and download your own compatible model
+and point Wren at its folder in the Models tab (Voice —
+real-time slot, Browse…). The example listed is the
+uncensored Huihui Qwen3-Omni abliterated, an example not a
+requirement; it needs a very strong PC, its smaller GGUF form
+hears but cannot speak, and full speech needs the whole model
+on big-GPU Linux. Wren's brain stays in charge — the model is
+ears and mouth, Wren is still Wren. Nothing is recorded;
+words go to memory like typed chat and the audio is dropped.
+On a weaker PC Wren stays on the built-in voice and says so.
+Switch: voice — real-time, default OFF; needs Voice and
+Master on too.
+
 Hands-free listening listens continuously and sends what was
 heard after a few seconds of silence. Off means only the Listen
 button hears anything. Needs Voice on, a microphone, and the

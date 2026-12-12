@@ -119,6 +119,7 @@ Wren runs best with **abliterated, uncensored, no-refusal models**. Here are the
 - **Vision** — Qwen2.5-VL 7B abliterated (6.3 GB, two files, both needed)
 - **Reasoner** — DeepSeek-R1-Distill-Qwen 14B abliterated (8.99 GB, slow careful work — maths, checking, not chat)
 - **Music** — MusicGen-small (about 2.4 GB, instrumental tunes up to 30 seconds)
+- **Voice — real-time** — native audio model slot; none included, you choose your own (example: uncensored Huihui Qwen3-Omni abliterated, very strong PC)
 - **Picture** — any image model you pick: SD 1.5, SD Turbo, SDXL, or a single model file (SD Turbo is about 4.1 GB, one quick pass per picture)
 
 **Bigger brains, higher-spec systems only:** Dolphin 24B (14.33 GB) and Dolphin 70B (42.52 GB) — see `MODEL_GUIDE.md` for what they need.
@@ -140,6 +141,8 @@ These are the models Wren was tested with. They are examples, not requirements �
 **Voice (real-time)** — for hearing you and talking back:
 - Listening — Vosk small-en-us-0.15, included in the repo (`models/vosk-model-small-en-us-0.15/`) — tested Dec 7, heard 25 of 27 words
 - Speaking — Piper lessac-medium voice, included in the repo (`voices/en_US-lessac-medium.onnx`)
+- **Voice — real-time (native audio model)** — a model that hears actual sound and tone, not just words. **No voice model is included with Wren — you choose and download your own** compatible model and point Wren at its folder in the Models tab (Voice — real-time slot, Browse…). The example listed is the **uncensored Huihui Qwen3-Omni abliterated** — https://huggingface.co/huihui-ai/Huihui-Qwen3-Omni-30B-A3B-Instruct-abliterated — an example, not a requirement. Honest limits: it needs a very strong PC. Its smaller GGUF form (about 20 GB, 24 GB graphics-card class) hears actual sound but **cannot speak** — Wren speaks with the built-in voice. Full speech needs the whole ~70 GB model on big-GPU Linux. Any compatible folder for this slot works; models built for other programs will not load, and Wren will say so plainly. Off by default (Voice + Voice — real-time switches). Wren's brain stays in charge — the model is ears and mouth, Wren is still Wren. Nothing is recorded: your voice becomes words for Wren's memory like typed chat, audio itself dropped. On a weaker PC Wren stays on the built-in voice below and says so.
+
 
 **Programming** — for writing and running code:
 - Qwen2.5-Coder 7B abliterated (4.68 GB) — tested Dec 8, wrote and ran code — https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF
@@ -207,6 +210,21 @@ listener model files (the installer offers them ask-first). Proven
 on synthesized sounds on the build machine; real-room proof on a
 real PC is still to come. Wren can also decide for itself: with the initiative switch on, a sound it keeps hearing that matches nothing it knows is one Wren may choose to remember on its own, under its own name for it — it tells you plainly what it decided to remember and why, and you can rename or forget it like any taught sound. Initiative off means Wren never self-stores a sound.
 
+## Voice — real-time slot (V40.17)
+
+A native audio model slot: a model that hears actual sound and
+tone, not just words. **No voice model is included with Wren —
+you choose and download your own** compatible model and point
+Wren at its folder in the Models tab (Voice — real-time,
+Browse…). The example listed is the uncensored Huihui
+Qwen3-Omni abliterated — an example, not a requirement. It
+needs a very strong PC; its smaller GGUF form hears but cannot
+speak, and full speech needs the whole ~70 GB model on big-GPU
+Linux. Off by default, switch-gated. Wren's brain stays in
+charge — the model is ears and mouth, Wren is still Wren.
+Nothing is recorded; no voiceprints. Built-in Vosk + Piper
+voice remains the everybody path.
+
 ## Updates
 
 In the window, on the **Licenses** tab, press **Check for updates**.
@@ -235,7 +253,7 @@ That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.16 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.17 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 

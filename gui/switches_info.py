@@ -20,6 +20,7 @@ from tools import brain, safe_io
 from tools import switches as switches_mod
 from tools import image_gen as imagegen_mod
 from tools import music_gen as musicgen_mod
+from tools import voice_native as voicenative_mod
 from tools import soak as soakmod
 from tools import system_audio as sysaudio_mod
 
@@ -33,6 +34,7 @@ _DEFAULTS = {
     "master": True, "network": False,
     "security": True, "soak_digest": False, "tools": True,
     "system_audio": False, "voice": False, "duplex_listening": False,
+    "voice_native": False,
     # --- voice separation (ported from Neuro Sentin PC 2026-11-09):
     # Guest Voice 1/2/3, session-only. Off by default.
     "voice_session": False,
@@ -328,6 +330,9 @@ SWITCHES = (
     {"key": "image_gen",
      "label": imagegen_mod.SWITCH_LABEL,
      "explanation": imagegen_mod.SWITCH_EXPLANATION},
+    {"key": "voice_native",
+     "label": voicenative_mod.SWITCH_LABEL,
+     "explanation": voicenative_mod.SWITCH_EXPLANATION},
     {"key": "avatar",
      "label": "Avatar beside the chat",
      "explanation": "Shows the full-body avatar beside the chat "

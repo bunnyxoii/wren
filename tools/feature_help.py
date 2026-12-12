@@ -119,6 +119,10 @@ _FEATURE_RES = (
     ("letters", re.compile(
         r"\b(open questions|letters|letter)\b")),
     ("backup", re.compile(r"\b(backup|back up|restore)\b")),
+    ("voice_native", re.compile(
+        r"\b(real-time voice|native voice|voice model|"
+        r"hear actual sound|hear my tone|qwen3-omni|"
+        r"minicpm)\b")),
     ("voice", re.compile(
         r"\b(voice switch|hands-free|duplex|voice|listen button|"
         r"listen)\b")),
@@ -295,6 +299,34 @@ FEATURES = {
             "listens for ten seconds and tells you what kind of "
             "music it sounds like. It only listens when you ask."),
         "must_mention": ("music generation", "30 seconds"),
+    },
+    "voice_native": {
+        "facts": (
+            "Voice — real-time: a native audio model that "
+            "hears actual sound and tone, not just words. No "
+            "voice model is included with Wren — you choose "
+            "and download your own compatible model and point "
+            "Wren at its folder in the Models tab, Voice — "
+            "real-time slot, Browse… . The example listed is "
+            "the uncensored Huihui Qwen3-Omni abliterated, an "
+            "example not a requirement; it needs a very "
+            "strong PC, its smaller GGUF form hears but "
+            "cannot speak, and full speech needs the whole "
+            "model on big-GPU Linux. Off by default: Voice "
+            "and Voice — real-time switches both on. Wren's "
+            "brain stays in charge — the model is ears and "
+            "mouth, Wren is still Wren. Nothing is recorded; "
+            "words go to memory like typed chat, audio is "
+            "dropped, and a person's voice is never stored "
+            "as a fingerprint. On a weaker PC Wren stays on "
+            "the built-in voice and says so."),
+        "fallback": (
+            "No real-time voice model is included — you "
+            "choose your own in the Models tab. The listed "
+            "example is the uncensored Huihui Qwen3-Omni "
+            "abliterated (very strong PC; GGUF form hears "
+            "but cannot speak). Off by default."),
+        "must_mention": ("included", "choose"),
     },
     "sounds": {
         "facts": (

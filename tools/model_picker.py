@@ -80,6 +80,7 @@ from tools import brain
 from tools import gen_slots
 from tools import image_gen
 from tools import music_gen
+from tools import voice_native
 from tools import runner_choice
 from tools import safe_io
 from tools.gen_slots import hardware_gate, probe_hardware, ram_advice
@@ -129,6 +130,7 @@ PICKER_ROWS = [
     {"key": "reasoner", "label": "Reasoner"},
     {"key": "music", "label": "Music"},
     {"key": "picture", "label": "Picture"},
+    {"key": "voice_native", "label": "Voice — real-time"},
 ]
 
 PICKABLE_KEYS = tuple(row["key"] for row in PICKER_ROWS)
@@ -487,7 +489,7 @@ def _route_for_path(path, slot_key="brain"):
 
 # --- Music / Picture slots -------------------------------------------
 
-MEDIA_SLOTS = ("music", "picture")
+MEDIA_SLOTS = ("music", "picture", "voice_native")
 
 
 def _media_table(slot_key):
@@ -496,6 +498,8 @@ def _media_table(slot_key):
         return music_gen.VARIANTS
     if slot_key == "picture":
         return image_gen.VARIANTS
+    if slot_key == "voice_native":
+        return voice_native.VARIANTS
     return None
 
 
@@ -522,6 +526,12 @@ def list_media_choices(slot_key, hardware_probe=None):
         # Each variant as a folder, then as a single file (V33)
         # — one list, one dropdown, one slot.
         return [AUTO] + image_gen.picture_choice_keys()
+    if slot_key == "voice_native":
+        # Only the listed example(s) are offered. The censored
+        # test model is never a dropdown choice (Bunny Dec 12:
+        # test with it, list the uncensored one); a browsed
+        # compatible folder still works via Browse…
+        return [AUTO] + voice_native.listed_variants()
     return [AUTO] + list(table)
 
 
@@ -534,7 +544,8 @@ def media_gate_note(slot_key, hardware_probe=None):
     table = _media_table(slot_key)
     if table is None:
         return ""
-    kind = "music" if slot_key == "music" else "picture"
+    kind = {"music": "music", "picture": "picture",
+            "voice_native": "voice"}.get(slot_key, slot_key)
     probe = (hardware_probe if hardware_probe is not None
              else probe_hardware())
     ok, reasons = hardware_gate(probe)
@@ -558,8 +569,10 @@ def _set_media_path_pick(slot_key, wanted, base=None,
     unmeasured the answer carries a "warning" with the
     plain-words advice; the pick is stored anyway.
     """
-    kind = "music" if slot_key == "music" else "picture"
-    mod = music_gen if slot_key == "music" else image_gen
+    kind = {"music": "music", "picture": "picture",
+            "voice_native": "voice"}.get(slot_key, slot_key)
+    mod = {"music": music_gen, "picture": image_gen,
+           "voice_native": voice_native}.get(slot_key, image_gen)
     d = Path(wanted).expanduser()
     if not d.is_absolute():
         d = BASE / d
@@ -609,7 +622,8 @@ def _set_media_pick(slot_key, wanted, base=None, hardware_probe=None):
     answer carries a "warning" with the plain-words advice;
     the pick is stored anyway."""
     table = _media_table(slot_key)
-    kind = "music" if slot_key == "music" else "picture"
+    kind = {"music": "music", "picture": "picture",
+            "voice_native": "voice"}.get(slot_key, slot_key)
     if wanted in ("", AUTO):
         picks = read_picks(base=base)
         picks.pop(slot_key, None)
@@ -1034,9 +1048,11 @@ def _media_pick_status(slot_key, label, pick):
     when one is stored, and a plain fallback line when the stored
     pick is not a known variant any more."""
     table = _media_table(slot_key)
-    kind = "music" if slot_key == "music" else "picture"
-    default = (music_gen.DEFAULT_VARIANT if slot_key == "music"
-               else image_gen.DEFAULT_VARIANT)
+    kind = {"music": "music", "picture": "picture",
+            "voice_native": "voice"}.get(slot_key, slot_key)
+    default = {"music": music_gen.DEFAULT_VARIANT,
+               "picture": image_gen.DEFAULT_VARIANT,
+               "voice_native": voice_native.DEFAULT_VARIANT}[slot_key]
     if not pick:
         info = table[default]
         return {"slot": slot_key, "label": label, "pick": "",
@@ -1048,7 +1064,8 @@ def _media_pick_status(slot_key, label, pick):
     info = table.get(pick)
     if info is None:
         if is_path_pick(pick):
-            mod = music_gen if slot_key == "music" else image_gen
+            mod = {"music": music_gen, "picture": image_gen,
+           "voice_native": voice_native}.get(slot_key, image_gen)
             d = Path(pick)
             if d.is_dir():
                 size_gb = mod.dir_size_bytes(d) / 1024 ** 3

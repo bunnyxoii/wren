@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.16"
+VERSION = "Wren V40.17"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -93,6 +93,10 @@ _DEFAULT_SWITCHES = {
     # owner's explicit ask ("watch record <name>", or the GUI's
     # "Watch me do this" button) is the gate; master still blocks.
     "voice": False, "duplex_listening": False,
+    # --- voice real-time (V40.17, Bunny Dec 12): native audio
+    # model slot, none included, choose your own. Default OFF;
+    # needs voice + master too.
+    "voice_native": False,
     # --- voice separation (ported from Neuro Sentin PC 2026-11-09):
     # telling voices apart live as Guest Voice 1/2/3, session-only,
     # forgotten when the session ends. Off by default; needs
