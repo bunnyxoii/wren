@@ -369,3 +369,117 @@ def test_corrupt_store_reads_blank(tmp_path):
     path.write_text("{not json", encoding="utf-8")
     assert smmod.load(base=tmp_path)["sounds"] == []
     assert smmod.match_embedding(_emb(1.0), base=tmp_path) is None
+
+
+# --- Wren's own initiative (Bunny, Dec 12 ~03:24) ---
+
+INIT_ON = {"master": True, "initiative": True}
+INIT_OFF = {"master": True, "initiative": False}
+
+
+def _heard(embedding, top=("alarm", 0.30)):
+    return {"audio_embedding": embedding,
+            "room": [(top[0], top[1], 0.5), ("kettle", 0.10, 0.1)],
+            "outside": [("rain", 0.12, 0.4)]}
+
+
+def test_initiative_off_never_self_stores(tmp_path):
+    for _ in range(5):
+        note = smmod.note_heard_for_initiative(
+            _heard(_emb(1.0)), switches=INIT_OFF, base=tmp_path,
+            generate_fn=lambda p: "REMEMBER: that beeping")
+    assert note == ""
+    assert smmod.list_sounds(base=tmp_path) == []
+    assert smmod.load(base=tmp_path)["candidates"] == []
+
+
+def test_initiative_recurring_sound_brain_decides(tmp_path):
+    notes = []
+    for i in range(3):
+        notes.append(smmod.note_heard_for_initiative(
+            _heard(_emb(0.99 - i * 0.01, axis=2 + i)),
+            switches=INIT_ON, base=tmp_path,
+            generate_fn=lambda p: "REMEMBER: that beeping thing"))
+    assert notes[0] == "" and notes[1] == ""
+    assert "I decided to remember that sound myself" in notes[2]
+    assert "that beeping thing" in notes[2]
+    sound = smmod.get(tmp_path, "that beeping thing")
+    assert sound["origin"] == "wren"
+    assert "decided it was worth remembering" in sound["why"]
+    # Recognized later, and listed as Wren's own decision.
+    match = smmod.match_embedding(_emb(0.99, axis=2),
+                                  base=tmp_path)
+    assert match["label"] == "that beeping thing"
+    assert "Wren decided to remember this itself" \
+        in smmod.summary(base=tmp_path)
+
+
+def test_initiative_brain_can_skip(tmp_path):
+    note = ""
+    for _ in range(3):
+        note = smmod.note_heard_for_initiative(
+            _heard(_emb(1.0)), switches=INIT_ON, base=tmp_path,
+            generate_fn=lambda p: "SKIP")
+    assert note == ""
+    assert smmod.list_sounds(base=tmp_path) == []
+    cand = smmod.load(base=tmp_path)["candidates"][0]
+    assert cand["status"] == "declined"
+
+
+def test_initiative_no_brain_placeholder_after_more(tmp_path):
+    note = ""
+    for _ in range(5):
+        note = smmod.note_heard_for_initiative(
+            _heard(_emb(1.0)), switches=INIT_ON, base=tmp_path,
+            generate_fn=lambda p: "")
+    assert "unknown sound I keep hearing" in note
+    sound = smmod.get(tmp_path, "unknown sound I keep hearing")
+    assert sound["origin"] == "wren"
+
+
+def test_initiative_speech_never_candidate(tmp_path):
+    speech = {"audio_embedding": _emb(1.0),
+              "room": [("talking", 0.45, 0.9)], "outside": []}
+    for _ in range(5):
+        note = smmod.note_heard_for_initiative(
+            speech, switches=INIT_ON, base=tmp_path,
+            generate_fn=lambda p: "REMEMBER: that voice")
+    assert note == ""
+    assert smmod.load(base=tmp_path)["candidates"] == []
+    assert smmod.list_sounds(base=tmp_path) == []
+
+
+def test_initiative_known_sound_dedup_counts_hearing(tmp_path):
+    smmod.teach("my kettle", embedding=_emb(1.0), base=tmp_path)
+    for _ in range(4):
+        note = smmod.note_heard_for_initiative(
+            _heard(_emb(0.99)), switches=INIT_ON, base=tmp_path,
+            generate_fn=lambda p: "REMEMBER: duplicate")
+    assert note == ""
+    sounds = smmod.list_sounds(base=tmp_path)
+    assert len(sounds) == 1
+    assert sounds[0]["heard_count"] == 4
+
+
+def test_initiative_master_off_blocks(tmp_path):
+    for _ in range(4):
+        note = smmod.note_heard_for_initiative(
+            _heard(_emb(1.0)),
+            switches={"master": False, "initiative": True},
+            base=tmp_path,
+            generate_fn=lambda p: "REMEMBER: that beeping")
+    assert note == ""
+    assert smmod.load(base=tmp_path)["candidates"] == []
+
+
+def test_self_remembered_forget_and_backup(tmp_path):
+    for _ in range(3):
+        smmod.note_heard_for_initiative(
+            _heard(_emb(1.0)), switches=INIT_ON, base=tmp_path,
+            generate_fn=lambda p: "REMEMBER: that beeping thing")
+    from tools import backup as backupmod
+    files, _s, _sec = backupmod.collect_backup_files(base=tmp_path)
+    assert "self/taught_sounds.json" in files
+    ok, reply = smmod.forget("that beeping thing", base=tmp_path)
+    assert ok and "Forgotten" in reply
+    assert smmod.match_embedding(_emb(1.0), base=tmp_path) is None

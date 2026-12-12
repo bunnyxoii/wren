@@ -804,6 +804,13 @@ listener model files (the installer offers them ask-first).
 Honest limit: proven on synthesized sounds on this build
 machine; real-room proof on your PC is still to come, and a
 weak match is always hedged, never stated as certain.
+Wren can also decide for itself what sounds to remember:
+with the initiative switch on, a sound it keeps hearing
+that matches nothing it knows is one Wren may choose to
+remember on its own, under its own name for it - it tells
+you plainly what it decided to remember and why, and you
+can rename or forget it like any taught sound. Initiative
+off means Wren never self-stores a sound.
 
 Charts: bar, line and pie charts from numbers you type, saved
 as SVG. On the command line: charts bar "Apples: 20"

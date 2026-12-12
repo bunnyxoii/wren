@@ -30,6 +30,25 @@ TEACHING (owner only, by voice or chat):
   it again to bring it back).
 - "rename the sound my kettle to the whistling kettle".
 
+WREN'S OWN INITIATIVE (Bunny, Dec 12 ~03:24): "Well Wren
+should be able to decide for itself what sounds to remember
+also." When the initiative switch is ON, Wren also notices
+sounds it keeps hearing: a novel sound (not matching anything
+known) heard across several listening windows becomes a
+candidate; the door gathers the facts (how often, how
+novel, what it sounded like) and the BRAIN decides —
+remember it or not, and what to call it in its own words
+(stop, think, decide). Wren announces plainly what it
+decided to remember and why, records it in the ledger, and
+Bunny can list/rename/forget it exactly like a taught one.
+Storage distinguishes taught-by-Bunny from
+decided-by-Wren-itself, with when and why. Initiative OFF
+means Wren never self-stores a sound (owner-taught still
+works). Dedup: the same sound reinforces one entry instead
+of being stored fifty times; no caps — Wren decides when
+enough is enough. The biometric boundary applies doubly:
+a plainly-speech window never even becomes a candidate.
+
 BOUNDARIES (non-negotiable):
 - Sounds and things only. A person's voice is NEVER stored
   as a fingerprint to recognize that person later — no voice
@@ -124,7 +143,7 @@ def store_path(base=None):
 
 def _blank():
     return {"schema_version": SCHEMA_VERSION, "sounds": [],
-            "next_id": 1}
+            "candidates": [], "next_id": 1}
 
 
 def _max_id(sounds):
@@ -156,6 +175,10 @@ def load(base=None):
                              and s.get("id") is not None]
         else:
             out["sounds"] = []
+        cands = data.get("candidates")
+        out["candidates"] = [c for c in cands
+                             if isinstance(c, dict)] \
+            if isinstance(cands, list) else []
         try:
             out["next_id"] = int(data.get("next_id") or 0) or \
                 (_max_id(out["sounds"]) + 1)
@@ -332,6 +355,7 @@ def match_embedding(embedding, base=None):
                 "runner_up": runner,
                 "examples": len(sound.get("examples") or []),
                 "taught_at": sound.get("created"),
+                "origin": sound.get("origin") or "owner",
                 "strength": strength}
     except Exception:
         return None
@@ -347,18 +371,21 @@ def render_match(match):
         return ""
     label = match.get("label") or "a sound you taught me"
     cos = match.get("cosine") or 0.0
+    whose = ("a sound I decided to remember myself"
+             if match.get("origin") == "wren"
+             else "a sound you taught me")
     if match.get("strength") == "strong":
-        return ("That is %s — a sound you taught me "
-                "(match %.2f)." % (label, cos))
+        return ("That is %s — %s "
+                "(match %.2f)." % (label, whose, cos))
     if match.get("strength") == "maybe":
         runner = match.get("runner_up")
         extra = ""
         if runner and runner[1] >= MAYBE_COS:
             extra = (" It could also be %s (%.2f) — I am not "
                      "sure which." % (runner[0], runner[1]))
-        return ("That sounds like %s, a sound you taught me, "
+        return ("That sounds like %s, %s, "
                 "but I am not certain (match %.2f).%s"
-                % (label, cos, extra))
+                % (label, whose, cos, extra))
     return ""
 
 
@@ -411,7 +438,8 @@ def _ledger(base, action, canonical, did):
 
 
 def teach(label, embedding=None, scores=None, source="mic",
-          base=None, taught_by="owner", force=False):
+          base=None, taught_by="owner", force=False,
+          origin="owner", why=""):
     """Teach one sound. Returns (ok, reply_or_reason, sound).
 
     - Person's voice (label or plainly-speech window): a
@@ -445,7 +473,7 @@ def teach(label, embedding=None, scores=None, source="mic",
                     "id": data["next_id"], "label": label,
                     "kind": "note", "status": "active",
                     "created": _now(), "examples": [],
-                    "renames": [],
+                    "renames": [], "origin": origin, "why": why,
                 }
                 data["next_id"] += 1
                 data["sounds"].append(existing)
@@ -499,7 +527,8 @@ def teach(label, embedding=None, scores=None, source="mic",
                 "id": data["next_id"], "label": label,
                 "kind": "sound", "status": "active",
                 "created": _now(), "examples": [],
-                "renames": [],
+                "renames": [], "origin": origin, "why": why,
+                "heard_count": 0,
             }
             data["next_id"] += 1
             data["sounds"].append(existing)
@@ -623,8 +652,14 @@ def summary(base=None):
             detail = "%d example%s" % (n, "" if n == 1 else "s")
         state = "" if s.get("status") == "active" \
             else ", forgotten (hidden)"
-        lines.append("- %s (%s, taught %s%s)"
-                     % (s.get("label"), detail,
+        if s.get("origin") == "wren":
+            who = "Wren decided to remember this itself"
+            if s.get("why"):
+                who += " — %s" % s["why"]
+        else:
+            who = "taught by Bunny"
+        lines.append("- %s (%s, %s, %s%s)"
+                     % (s.get("label"), detail, who,
                         s.get("created") or "?", state))
     return "\n".join(lines)
 
@@ -640,8 +675,10 @@ def sounds_block(base=None):
             return ""
         names = ", ".join(
             "'%s'" % s.get("label") for s in active)
-        return ("Sounds Bunny taught you (taught sound "
-                "memory): %s. When you listen and one of "
+        return ("Sounds you know by ear (taught sound "
+                "memory — some taught by Bunny, some you "
+                "decided to remember yourself): %s. When you "
+                "listen and one of "
                 "these matches, the match and its score are "
                 "given to you as facts — say what it is in "
                 "your own words, hedged when the score is "
@@ -651,6 +688,228 @@ def sounds_block(base=None):
                 "rename one, or tell you to forget one. You "
                 "never store a fingerprint of a person's "
                 "voice." % names)
+    except Exception:
+        return ""
+
+
+# --- Wren's own initiative: deciding for itself what sounds
+# to remember (Bunny, Dec 12 ~03:24) ---
+
+# A novel sound heard this many separate windows becomes a
+# decision for the brain. Without a brain to decide, Wren
+# waits until it has heard it this many times, then keeps it
+# under an honest placeholder it can ask Bunny about.
+INITIATIVE_HEARINGS = 3
+INITIATIVE_NO_BRAIN_HEARINGS = 5
+# Same-sound grouping for candidates (audio-to-audio cosine).
+CANDIDATE_COS = 0.90
+# Near-identical examples are not stored again — the hearing
+# is counted instead (dedup, no caps).
+DEDUP_COS = 0.98
+
+
+def initiative_allowed(switches=None):
+    """Master + initiative switches gate self-storing sounds.
+    OFF means Wren does not decide to remember sounds on its
+    own; owner-taught sounds still work."""
+    try:
+        from tools import sound_listen as slmod
+        if slmod.gate_status(switches):
+            return False
+        s = switches if isinstance(switches, dict) else {}
+        if not isinstance(switches, dict):
+            from tools import system_audio as sysaudio
+            s = sysaudio.read_switches()
+        return bool(s.get("initiative", False))
+    except Exception:
+        return False
+
+
+def _top_label(scores):
+    try:
+        rows = []
+        for kind in ("room", "outside"):
+            rows.extend((scores or {}).get(kind) or [])
+        if not rows:
+            return None, 0.0
+        rows.sort(key=lambda r: r[1], reverse=True)
+        return rows[0][0], rows[0][1]
+    except Exception:
+        return None, 0.0
+
+
+def _brain_decide(facts, generate_fn=None):
+    """The brain decides: remember this recurring sound or
+    not, and what to call it in its own words. Returns
+    (remember_bool, label_or_None, decided_bool) —
+    decided_bool False when no brain could answer, so the
+    door waits instead of deciding in the brain's place."""
+    prompt = (
+        "You keep hearing a sound you do not know. Facts: %s. "
+        "Decide for yourself: is this sound worth remembering "
+        "so you know it next time? Answer with exactly one "
+        "line: 'REMEMBER: <what you would call this sound, "
+        "in your own words>' or 'SKIP'. Never name it after a "
+        "person or a person's voice." % facts)
+    try:
+        if generate_fn is not None:
+            text = generate_fn(prompt) or ""
+        else:
+            from tools import brain as brainmod
+            out = brainmod.generate("chat", prompt,
+                                    max_tokens=60)
+            text = out.get("text", "") if isinstance(out, dict) \
+                else ""
+    except Exception:
+        return False, None, False
+    text = " ".join(str(text or "").split()).strip()
+    if not text:
+        return False, None, False
+    m = re.search(r"REMEMBER\s*:\s*(.+)$", text, re.I)
+    if m:
+        label = _clean_label(m.group(1))
+        if label and not label_names_person_voice(label):
+            return True, label, True
+        return False, None, True
+    if re.search(r"\bSKIP\b", text, re.I):
+        return False, None, True
+    return False, None, False
+
+
+def note_heard_for_initiative(result, switches=None, base=None,
+                              source="mic", generate_fn=None):
+    """One heard window, considered for Wren's own sound
+    memory. Door gathers facts (recurrence, novelty, what it
+    sounded like); at the threshold the brain decides.
+    Returns an announcement string when Wren decided to
+    remember a sound itself, else "". Never raises.
+
+    Gates: master + initiative switches. A plainly-speech
+    window never becomes a candidate (biometric boundary).
+    A sound Wren already knows just counts as heard again."""
+    try:
+        if not initiative_allowed(switches):
+            return ""
+        embedding = (result or {}).get("audio_embedding")
+        if not embedding:
+            return ""
+        if window_is_speech(result or {}):
+            return ""
+        match = match_embedding(embedding, base=base)
+        if match and match["cosine"] >= STRONG_COS:
+            # Already known — count the hearing, store nothing
+            # new (dedup: one entry, reinforced).
+            data = load(base)
+            for s in data["sounds"]:
+                if _norm_label(s.get("label")) \
+                        == _norm_label(match["label"]):
+                    s["heard_count"] = int(
+                        s.get("heard_count") or 0) + 1
+                    s["last_heard"] = _now()
+                    _save(base, data)
+                    break
+            return ""
+        data = load(base)
+        candidates = data.setdefault("candidates", [])
+        cand = None
+        for c in candidates:
+            if c.get("status") not in ("candidate", "declined"):
+                continue
+            best = max((_cosine(embedding, e.get("embedding"))
+                        for e in c.get("examples") or []),
+                       default=0.0)
+            if best >= CANDIDATE_COS:
+                cand = c
+                break
+        top_label, top_cos = _top_label(result)
+        if cand is None:
+            cand = {"status": "candidate", "count": 0,
+                    "first_heard": _now(), "examples": [],
+                    "source": source}
+            candidates.append(cand)
+        cand["count"] = int(cand.get("count") or 0) + 1
+        cand["last_heard"] = _now()
+        if top_label:
+            cand["sounded_like"] = top_label
+            cand["sounded_like_cos"] = round(float(top_cos), 3)
+        # Keep an example unless near-identical to one kept.
+        if all(_cosine(embedding, e.get("embedding")) < DEDUP_COS
+               for e in cand.get("examples") or []):
+            cand.setdefault("examples", []).append({
+                "embedding": [round(float(v), 6)
+                              for v in embedding],
+                "taught_at": _now(), "taught_by": "wren",
+                "source": source})
+        _save(base, data)
+        count = cand["count"]
+        ask_at = int(cand.get("next_ask_at")
+                     or INITIATIVE_HEARINGS)
+        if count < ask_at:
+            return ""
+        facts = ("heard %d separate times since %s, most "
+                 "recently just now; it does not match any "
+                 "sound you know; closest everyday sound it "
+                 "resembles: %s (score %.2f, a guess)"
+                 % (count, cand.get("first_heard") or "?",
+                    cand.get("sounded_like") or "nothing clear",
+                    cand.get("sounded_like_cos") or 0.0))
+        remember, label, decided = _brain_decide(
+            facts, generate_fn=generate_fn)
+        if not decided:
+            if count < INITIATIVE_NO_BRAIN_HEARINGS:
+                return ""
+            remember = True
+            label = "unknown sound I keep hearing"
+            facts += ("; no brain was available to name it, "
+                      "so it is kept under a placeholder to "
+                      "ask Bunny about")
+        data = load(base)
+        for c in data.get("candidates", []):
+            if c.get("first_heard") == cand.get("first_heard") \
+                    and c.get("count") == count:
+                cand = c
+                break
+        if not remember:
+            cand["status"] = "declined"
+            cand["next_ask_at"] = count * 2
+            _save(base, data)
+            return ""
+        cand["status"] = "remembered"
+        cand["remembered_as"] = label
+        _save(base, data)
+        # Store it as Wren's own sound, with its examples.
+        ok, _reply, sound = teach(
+            label, embedding=cand["examples"][0]["embedding"],
+            source=source, base=base, taught_by="wren",
+            force=True, origin="wren",
+            why="heard it %d times and decided it was worth "
+                "remembering" % count)
+        if not ok or sound is None:
+            return ""
+        # Carry the other distinct examples over (deduped).
+        data = load(base)
+        for s in data["sounds"]:
+            if s.get("id") == sound.get("id"):
+                have = s.setdefault("examples", [])
+                for ex in cand.get("examples") or []:
+                    if all(_cosine(ex.get("embedding"),
+                                   h.get("embedding"))
+                           < DEDUP_COS for h in have):
+                        have.append(ex)
+                s["heard_count"] = count
+                _save(base, data)
+                break
+        announcement = (
+            "I decided to remember that sound myself — I "
+            "have heard it %d times now and it does not match "
+            "anything I know, so I am keeping it as '%s'. "
+            "Tell me if it has a real name, or say 'forget "
+            "the sound called %s' and I will let it go."
+            % (count, label, label))
+        _ledger(base, "sound_self_remembered",
+                "Wren decided to remember a sound: %s" % label,
+                announcement)
+        return announcement
     except Exception:
         return ""
 

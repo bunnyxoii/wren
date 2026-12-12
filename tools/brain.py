@@ -2379,7 +2379,7 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
         try:
             from tools import sound_memory as _smmod
             if task == "chat" and \
-                    "Sounds Bunny taught you" not in fitted:
+                    "Sounds you know by ear" not in fitted:
                 _smblock = _smmod.sounds_block()
                 if _smblock and "\n\n" in fitted:
                     _head, _rest = fitted.split("\n\n", 1)

@@ -1072,6 +1072,16 @@ def handle_chat_turn(text, switches=None, base=None, _tap=None,
                         result.get("audio_embedding"), base=base))
                 if _taught:
                     reply = _taught + " " + reply
+                # Wren's own initiative (V40.16): a recurring
+                # novel sound may be one Wren decides to
+                # remember itself (initiative switch gated;
+                # the brain decides, the announcement rides
+                # this reply).
+                _self_note = _smmod.note_heard_for_initiative(
+                    result, switches=switches, base=base,
+                    source=source)
+                if _self_note:
+                    reply = reply + " " + _self_note
             except Exception:
                 pass
             return reply

@@ -205,7 +205,7 @@ as a fingerprint**, so Wren never recognizes a person by voice
 later — sounds and things, yes; people, no. Needs the sound
 listener model files (the installer offers them ask-first). Proven
 on synthesized sounds on the build machine; real-room proof on a
-real PC is still to come.
+real PC is still to come. Wren can also decide for itself: with the initiative switch on, a sound it keeps hearing that matches nothing it knows is one Wren may choose to remember on its own, under its own name for it — it tells you plainly what it decided to remember and why, and you can rename or forget it like any taught sound. Initiative off means Wren never self-stores a sound.
 
 ## Updates
 
