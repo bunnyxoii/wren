@@ -212,6 +212,8 @@ listener model files (the installer offers them ask-first). Proven
 on synthesized sounds on the build machine; real-room proof on a
 real PC is still to come. Wren can also decide for itself: with the initiative switch on, a sound it keeps hearing that matches nothing it knows is one Wren may choose to remember on its own, under its own name for it — it tells you plainly what it decided to remember and why, and you can rename or forget it like any taught sound. Initiative off means Wren never self-stores a sound.
 
+V40.19 deep-test fixes: master OFF also blocks teaching from the last heard window and filing a pending teach-anyway yes, and a sound known by ear cannot be renamed to a person's-voice name.
+
 ## Voice — real-time slot (V40.17)
 
 A native audio model slot: a model that hears actual sound and
@@ -268,7 +270,7 @@ That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.18 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.19 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 

@@ -623,6 +623,20 @@ def rename(old_label, new_label, base=None):
                            "called '%s' — teach that one again "
                            "to add an example, or pick another "
                            "name." % new_label)
+        if label_names_person_voice(new_label) \
+                and target.get("kind") == "sound" \
+                and target.get("examples"):
+            # Renaming must not launder a stored fingerprint
+            # into a person's-voice label (deep test Dec 13):
+            # the teach door refuses voice fingerprints, and
+            # the rename door must not create one by relabel.
+            return False, ("I will not rename a sound I know "
+                           "by ear to '%s' — I do not keep a "
+                           "fingerprint under a person's-voice "
+                           "name or recognize people by voice "
+                           "later. Pick a name for the sound "
+                           "itself, like 'my doorbell'."
+                           % new_label)
         old = target.get("label")
         target.setdefault("renames", []).append(
             {"from": old, "to": new_label, "at": _now()})
@@ -988,6 +1002,13 @@ def handle_chat_turn(text, switches=None, base=None,
         pending = _pending_fresh()
         if pending is not None:
             if _YES_RE.match(stripped):
+                # Master OFF means no teaching from a heard
+                # window either (deep test Dec 13): the yes is
+                # kept pending, nothing is stored.
+                from tools import sound_listen as _slgate
+                _gate = _slgate.gate_status(switches)
+                if _gate:
+                    return _gate
                 _PENDING.clear()
                 _ok, reply, _s = teach(
                     pending["label"],
@@ -1037,6 +1058,13 @@ def handle_chat_turn(text, switches=None, base=None,
         if label_names_person_voice(label):
             _ok, reply, _s = teach(label, base=base)
             return reply
+        # Master OFF gates teaching from the last heard
+        # window too, not just fresh capture (deep test
+        # Dec 13): OFF means cannot capture or recognize.
+        from tools import sound_listen as _slgate
+        _gate = _slgate.gate_status(switches)
+        if _gate:
+            return _gate
         # Teach from the sound Wren just heard when it is
         # recent; otherwise listen now.
         last = _last_heard(base)

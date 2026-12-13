@@ -483,3 +483,40 @@ def test_self_remembered_forget_and_backup(tmp_path):
     ok, reply = smmod.forget("that beeping thing", base=tmp_path)
     assert ok and "Forgotten" in reply
     assert smmod.match_embedding(_emb(1.0), base=tmp_path) is None
+
+
+# --- Deep-test fixes (Dec 13): switch + rename holes ---
+
+def test_master_off_cannot_teach_from_last_heard(tmp_path):
+    smmod.note_last_heard(
+        {"audio_embedding": _emb(1.0), "room": [],
+         "outside": []}, base=tmp_path)
+    reply = smmod.handle_chat_turn(
+        "remember that sound, that's my kettle",
+        switches=SWITCHES_OFF, base=tmp_path)
+    assert "master switch is OFF" in reply
+    assert smmod.get(tmp_path, "my kettle") is None
+
+
+def test_master_off_pending_yes_stores_nothing(tmp_path):
+    smmod.teach("my kettle", embedding=_emb(1.0), base=tmp_path)
+    ok, _reply, _s = smmod.teach(
+        "my alarm", embedding=_emb(0.97), base=tmp_path)
+    assert not ok  # conflict question pending
+    reply = smmod.handle_chat_turn(
+        "yes", switches=SWITCHES_OFF, base=tmp_path)
+    assert "master switch is OFF" in reply
+    assert smmod.get(tmp_path, "my alarm") is None
+    # The yes is still answerable once the switch is back on.
+    reply = smmod.handle_chat_turn(
+        "yes", switches=SWITCHES_ON, base=tmp_path)
+    assert "remember that sound as 'my alarm'" in reply
+
+
+def test_rename_to_person_voice_refused(tmp_path):
+    smmod.teach("my doorbell", embedding=_emb(1.0), base=tmp_path)
+    for new in ("my voice", "Violet talking"):
+        ok, reply = smmod.rename("my doorbell", new, base=tmp_path)
+        assert not ok and "person's-voice" in reply
+        assert smmod.get(tmp_path, new) is None
+    assert smmod.get(tmp_path, "my doorbell")["kind"] == "sound"
