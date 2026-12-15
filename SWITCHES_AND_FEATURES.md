@@ -1092,17 +1092,34 @@ Tidying only ever moves files, never deletes them.
 ### Automation (steps engine) — default OFF
 
 Lets Wren work a task as a plan of steps. The brain drafts
-3–7 steps, each naming its tool, on its own first, then Wren
+as many steps as needed, each naming its tool, on its own first, then Wren
 runs the plan on its own — no waiting on you to say yes to
 the plan. You can edit or delete steps first if you want it
 different. Steps run one at a time and
 each one is verified by reading the world back (the page,
 the file, the reply); a step that ran but cannot be verified
 counts as failed. On failure: one workaround try, then the
-plan is re-drafted at most twice, then Wren stops and reports
-plainly. At most 10 steps per task, then it stops and asks.
+plan is re-drafted a different way, as many times as it takes.
+There is NO step limit (Bunny, Dec 14). A truly stuck step parks
+for you plainly and the rest keeps going.
 State is saved after every step, and a run report goes to
 runs/tasks-<date>.md. Master OFF kills it.
+
+### Keep thinking / keep working — default ON
+
+Say "keep thinking about ..." or "keep working on ..." and
+Wren thinks a piece, does other things, comes back and thinks
+more, over and over with NO limit on rounds or time, saving
+progress (figured out / still to figure out / next step) after
+every round, until solved or you say "stop thinking about ...".
+Several topics rotate. Talking to Wren always comes first.
+"What are you still thinking about?" lists progress. Your
+asking is the permission, so the switch defaults ON; OFF means
+it cannot run. Master OFF stops it. Wren starting a topic on
+its own needs the initiative switch too, and is announced.
+Money/send/share/login/delete never happen from a thinking
+task — those park and ask you plainly. PC on + Wren running
+required for rounds to happen.
 
 ### Handling the day's work (day-runner) — no new switch
 
@@ -3591,12 +3608,12 @@ below 99% confidence. Those are safety, not caps.
   Login, buy, post, fill a form, pass a CAPTCHA, and controlling
   another app are always "Needs you". Needs the network switch on.
 - **Steps engine (plan-and-execute)** — a task can have a plan:
-  the brain drafts 3–7 steps, each naming its tool, on its own
+  the brain drafts as many steps as needed, each naming its tool, on its own
   first, then Wren runs the plan on its own — no waiting on you
   to say yes to the plan. Steps
   run one at a time, each verified by reading the world back; a
   failed step gets one workaround try, then the plan is re-drafted
-  at most twice, then Wren stops and reports. At most 10 steps per
+  a different way, no limit. No step limit per
   task. State is saved after every step, the run report goes to
   runs/tasks-<date>.md, and a half-finished job found on reopen
   waits for you to say carry on. Needs the automation switch on

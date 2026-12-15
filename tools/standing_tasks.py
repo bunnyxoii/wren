@@ -43,7 +43,9 @@ BASE = Path(__file__).resolve().parent.parent
 STORE_NAME = "standing_tasks.json"
 SCHEMA_VERSION = 1
 
-KINDS = ("cover_story", "check", "remind", "watch", "other")
+KINDS = ("cover_story", "check", "remind", "watch", "other",
+         "keep_thinking", "keep_working")
+KEEP_KINDS = ("keep_thinking", "keep_working")
 STATUSES = ("active", "done", "stopped")
 
 # Plain-words end line on every prompt block: the task stays
@@ -146,6 +148,20 @@ def _normalise_task(row):
         row.setdefault("status_changed", row.get("created") or "")
         row.setdefault("end_condition", "")
         row.setdefault("last_done", "")
+        # Keep-thinking/working progress (V40.20): never deleted.
+        try:
+            row["rounds"] = int(row.get("rounds") or 0)
+        except Exception:
+            row["rounds"] = 0
+        for _k in ("figured_out", "still_to_figure_out"):
+            if not isinstance(row.get(_k), list):
+                row[_k] = []
+        row.setdefault("next_step", "")
+        row.setdefault("parked_reason", "")
+        try:
+            row["last_round_at"] = float(row.get("last_round_at") or 0)
+        except Exception:
+            row["last_round_at"] = 0
         if not isinstance(row.get("history"), list):
             row["history"] = []
         return row
@@ -154,7 +170,10 @@ def _normalise_task(row):
                 "truth": "", "audience": "everyone",
                 "origin": "owner", "reason": "", "created": "",
                 "status": "active", "status_changed": "",
-                "end_condition": "", "last_done": "", "history": []}
+                "end_condition": "", "last_done": "", "history": [],
+                "rounds": 0, "figured_out": [],
+                "still_to_figure_out": [], "next_step": "",
+                "parked_reason": "", "last_round_at": 0}
 
 
 def create(base=None, kind="other", title="", instruction="",
@@ -191,6 +210,9 @@ def create(base=None, kind="other", title="", instruction="",
             "end_condition": " ".join(
                 str(end_condition or "").split()),
             "last_done": "",
+            "rounds": 0, "figured_out": [],
+            "still_to_figure_out": [], "next_step": "",
+            "parked_reason": "", "last_round_at": 0,
             "history": [{"at": _now(),
                          "what": "Started: %s" % title}],
         }
@@ -378,7 +400,9 @@ def _task_lines(task, audience="owner"):
         else:
             verb = {"check": "Keep checking",
                     "remind": "Keep reminding",
-                    "watch": "Keep watching for"}.get(
+                    "watch": "Keep watching for",
+                    "keep_thinking": "Keep thinking about",
+                    "keep_working": "Keep working on"}.get(
                         kind, "Keep doing")
             line = ("%s \"%s\": %s."
                     % (verb, title,
@@ -387,6 +411,18 @@ def _task_lines(task, audience="owner"):
                 line += " (for %s)" % audience_who
         if end:
             line += " End when: %s." % end
+        if kind in KEEP_KINDS:
+            line += (" No limit on rounds — think a piece, do "
+                     "other things, come back and think more, "
+                     "until solved or Bunny says stop. Rounds "
+                     "so far: %d." % int(task.get("rounds") or 0))
+            fig = task.get("figured_out") or []
+            if fig:
+                line += " Figured out: %s." % "; ".join(fig[-3:])
+            if task.get("next_step"):
+                line += " Next: %s." % task["next_step"]
+            if task.get("parked_reason"):
+                line += " Parked: %s." % task["parked_reason"]
         return line
     except Exception:
         return ""
@@ -434,6 +470,18 @@ def active_summary(base=None):
                 line += " (for %s)" % who
             if origin == "self":
                 line += " — I started this one myself"
+            if kind in KEEP_KINDS:
+                line += " (%d thinking round%s" % (
+                    int(task.get("rounds") or 0),
+                    "" if int(task.get("rounds") or 0) == 1 else "s")
+                fig = task.get("figured_out") or []
+                if fig:
+                    line += "; figured out: %s" % fig[-1]
+                if task.get("next_step"):
+                    line += "; next: %s" % task["next_step"]
+                if task.get("parked_reason"):
+                    line += "; parked: %s" % task["parked_reason"]
+                line += ")"
             lines.append(line)
         return "\n".join(lines)
     except Exception:
@@ -537,6 +585,273 @@ def propose_self_started(base=None, kind="other", title="",
                        % exc)
 
 
+
+
+# ------------------------------------------------------------------
+# Keep thinking / keep working (V40.20, Bunny Dec 14 ~23:55):
+# "think about things and then do other things and go back to
+# thinking about that thing and have no limit if I ask it to
+# keep thinking about things or keep working on things."
+# One round per thinker tick, rotating across topics, progress
+# saved after every round, conversation always wins (a round
+# only runs on a quiet tick when nothing is busy), NO limit on
+# rounds or time. Ends solved / end condition / Bunny says stop.
+# ------------------------------------------------------------------
+
+def keep_thinking_allowed(switches=None):
+    """Master + the keep-thinking switch (default ON — when
+    Bunny asks, the asking is the permission; she can turn the
+    switch off and OFF means cannot use). Returns (ok, reason)."""
+    s = switches or {}
+    if s.get("master") is False:
+        return False, ("The Master switch is OFF, so I cannot "
+                       "keep thinking in the background right now.")
+    if s.get("keep_thinking", True) is False:
+        return False, ("The keep-thinking switch is OFF — turn "
+                       "it on in the Switches tab and I will "
+                       "keep thinking about it with no limit.")
+    return True, ""
+
+
+def list_keep(base=None):
+    return [t for t in list_active(base)
+            if t.get("kind") in KEEP_KINDS]
+
+
+def create_keep(base=None, kind="keep_thinking", topic="",
+                end_condition="", origin="owner", switches=None):
+    """Start (or resume/unpark) a keep-thinking/working task.
+    Owner-asked: Master + keep-thinking switch. Self-started:
+    also the initiative switch, announced by caller. Money is
+    never self-started. Returns (ok, task-or-message)."""
+    try:
+        kind = kind if kind in KEEP_KINDS else "keep_thinking"
+        topic = " ".join(str(topic or "").split()).strip(" .")
+        if not topic:
+            return False, "Tell me what to keep thinking about."
+        ok, reason = keep_thinking_allowed(switches)
+        if not ok:
+            return False, reason
+        if origin == "self":
+            if _is_money_task(kind, topic, topic, end_condition):
+                return False, ("That would move money, and I "
+                               "never start that on my own.")
+            if not (switches or {}).get("initiative", False):
+                return False, ("The initiative switch is OFF — "
+                               "I do not start keep-thinking "
+                               "topics on my own.")
+        # Resume an existing active one on the same topic.
+        for task in list_keep(base):
+            _inst = (task.get("instruction") or "").lower()
+            if (task.get("title") or "").lower() == topic.lower() \
+                    or _inst.endswith(topic.lower()):
+                if task.get("parked_reason"):
+                    _update_keep(base, task["id"], parked_reason="")
+                    task["parked_reason"] = ""
+                return True, task
+        verb = ("Keep thinking about" if kind == "keep_thinking"
+                else "Keep working on")
+        return create(base, kind=kind, title=_short_title(topic),
+                      instruction="%s %s" % (verb, topic),
+                      origin=origin, end_condition=end_condition)
+    except Exception as exc:
+        return False, "I could not save that (%s)." % exc
+
+
+def _update_keep(base, task_id, **fields):
+    try:
+        data = load(base)
+        for row in data.get("tasks") or []:
+            if int(row.get("id") or 0) != int(task_id):
+                continue
+            row.update(fields)
+            return _save(base, data)
+        return False
+    except Exception:
+        return False
+
+
+_NEEDS_YOU_WORDS = ("buy ", "pay ", "send ", "post ", "log in",
+                    "login", "delete ", "transfer", "share ",
+                    "upload", "money", "password")
+
+
+def _keep_prompt(task):
+    fig = "\n".join("- " + x for x in (task.get("figured_out") or [])) or "(nothing yet)"
+    still = "\n".join("- " + x for x in (task.get("still_to_figure_out") or [])) or "(not written down yet)"
+    return (
+        "You are Wren, thinking in your own words about one "
+        "thing Bunny asked you to keep thinking about, with no "
+        "limit. This is one round: think a real piece of it, "
+        "then stop so other things can happen; you will come "
+        "back to it again and again until it is solved or Bunny "
+        "says stop.\n"
+        "Topic: %s\n"
+        "End condition: %s\n"
+        "Round number: %d\n"
+        "Figured out so far:\n%s\n"
+        "Still to figure out:\n%s\n"
+        "Next step you left yourself: %s\n\n"
+        "Think it through honestly. Never invent facts — if "
+        "you need information you do not have, say so. Never "
+        "plan to move money, buy, send, post, share, upload, "
+        "log in, or delete anything; if the next step needs "
+        "that, it needs Bunny. Never edit your own code.\n"
+        "Reply in exactly these lines:\n"
+        "FIGURED: <what this round genuinely figured out, or "
+        "'nothing new yet'>\n"
+        "STILL: <what is still to figure out>\n"
+        "NEXT: <the next step you will take next round>\n"
+        "STATUS: continue OR solved OR needs_info OR needs_you\n"
+        "QUESTION: <only if needs_info or needs_you: the one "
+        "plain question, else leave blank>"
+        % (task.get("instruction") or task.get("title") or "",
+           task.get("end_condition") or "until solved or Bunny says stop",
+           int(task.get("rounds") or 0) + 1, fig, still,
+           task.get("next_step") or "(none yet)"))
+
+
+def _parse_keep_reply(text):
+    out = {"figured": "", "still": "", "next": "",
+           "status": "continue", "question": ""}
+    for line in (text or "").splitlines():
+        low = line.strip().lower()
+        for key, field in (("figured:", "figured"),
+                           ("still:", "still"), ("next:", "next"),
+                           ("status:", "status"),
+                           ("question:", "question")):
+            if low.startswith(key):
+                out[field] = line.strip()[len(key):].strip()
+    st = out["status"].lower().strip(" .")
+    out["status"] = st if st in ("continue", "solved",
+                                 "needs_info", "needs_you") else "continue"
+    if not out["figured"] and (text or "").strip():
+        # Brain ignored the shape: keep its words as progress,
+        # never throw thinking away — but never file a raw
+        # <think> trace or the shaped lines as the progress.
+        import re as _re
+        prose = _re.sub(r"<think>.*?</think>", " ", text or "",
+                        flags=_re.S | _re.I)
+        prose = "\n".join(
+            ln for ln in prose.splitlines()
+            if not ln.strip().lower().startswith(
+                ("still:", "next:", "status:", "question:")))
+        out["figured"] = " ".join(prose.split())[:500]
+    return out
+
+
+def run_keep_round(base=None, generate_fn=None, switches=None,
+                   research_fn=None, busy_fn=None):
+    """One thinking round on the least-recently-thought topic.
+    Rotation = interleaving: other topics, chat and tasks all
+    happen between rounds. No round/time limit. Returns a
+    result dict or None when nothing ran. Never raises."""
+    try:
+        ok, _reason = keep_thinking_allowed(switches)
+        if not ok or generate_fn is None:
+            return None
+        if busy_fn is not None and busy_fn():
+            return None  # conversation wins; resume next tick
+        tasks = [t for t in list_keep(base)
+                 if not t.get("parked_reason")]
+        if not tasks:
+            return None
+        tasks.sort(key=lambda t: (float(t.get("last_round_at") or 0),
+                                  int(t.get("id") or 0)))
+        task = tasks[0]
+        if task.get("origin") == "self" and not (switches or {}).get("initiative", False):
+            return None
+        import time as _time
+        text = generate_fn(_keep_prompt(task))
+        if busy_fn is not None and busy_fn():
+            # She started talking mid-round: progress below is
+            # still saved, and no new round starts until quiet.
+            pass
+        if not str(text or "").strip():
+            parked = ("my brain gave no answer — no brain may "
+                      "be loaded, or generation failed. Load a "
+                      "brain, then say 'keep thinking about %s' "
+                      "and I will pick it back up."
+                      % (task.get("title") or "this"))
+            _update_keep(base, task["id"], parked_reason=parked,
+                         last_round_at=_time.time(),
+                         last_done=_now())
+            note_done(base, task["id"],
+                      "Thinking round parked: no brain answer.")
+            return {"task": task,
+                    "rounds": int(task.get("rounds") or 0),
+                    "status": "needs_you", "figured": "",
+                    "next": task.get("next_step") or "",
+                    "announcement": (
+                        "I parked thinking about \"%s\": %s"
+                        % (task.get("title"), parked))}
+        parsed = _parse_keep_reply(text or "")
+        rounds = int(task.get("rounds") or 0) + 1
+        fig = list(task.get("figured_out") or [])
+        if parsed["figured"] and parsed["figured"].lower() not in (
+                "nothing new yet", "nothing new", "nothing"):
+            fig.append(parsed["figured"])
+        still = list(task.get("still_to_figure_out") or [])
+        if parsed["still"]:
+            still.append(parsed["still"])
+        fields = {"rounds": rounds, "figured_out": fig,
+                  "still_to_figure_out": still,
+                  "next_step": parsed["next"] or task.get("next_step") or "",
+                  "last_round_at": _time.time(),
+                  "last_done": _now()}
+        announcement = ""
+        status = parsed["status"]
+        question = parsed["question"]
+        # A next step that would move money / send / share /
+        # log in / delete parks as needs-you, whatever the
+        # brain called it.
+        nxt_low = (parsed["next"] or "").lower()
+        if status == "continue" and any(w in nxt_low for w in _NEEDS_YOU_WORDS):
+            status = "needs_you"
+            question = question or ("The next step (%s) needs "
+                                    "your yes first." % parsed["next"])
+        if status == "needs_info" and research_fn is not None \
+                and (switches or {}).get("web", True) \
+                and (switches or {}).get("network", False):
+            try:
+                found = research_fn(question or task.get("title") or "")
+            except Exception:
+                found = ""
+            if found:
+                fig.append("Looked up: %s" % " ".join(str(found).split())[:500])
+                fields["figured_out"] = fig
+                status = "continue"
+        if status == "solved":
+            _update_keep(base, task["id"], **fields)
+            complete(base, task["id"])
+            announcement = ("I finished thinking about \"%s\" "
+                            "after %d round%s. Figured out: %s"
+                            % (task.get("title"), rounds,
+                               "" if rounds == 1 else "s",
+                               fig[-1] if fig else "(see my notes)"))
+        elif status in ("needs_info", "needs_you"):
+            parked = question or ("I need something from you to "
+                                  "keep going on this.")
+            fields["parked_reason"] = parked
+            _update_keep(base, task["id"], **fields)
+            announcement = ("I am still thinking about \"%s\", "
+                            "but I parked it for now: %s Other "
+                            "things keep going, and saying 'keep "
+                            "thinking about %s' starts it again."
+                            % (task.get("title"), parked,
+                               task.get("title")))
+        else:
+            _update_keep(base, task["id"], **fields)
+        note_done(base, task["id"],
+                  "Thinking round %d: %s" % (rounds, parsed["figured"][:160]))
+        return {"task": task, "rounds": rounds, "status": status,
+                "figured": parsed["figured"],
+                "next": fields["next_step"],
+                "announcement": announcement}
+    except Exception:
+        return None
+
+
 # ------------------------------------------------------------------
 # Thinker / downtime hook — due checks and end-condition review.
 # ------------------------------------------------------------------
@@ -585,6 +900,8 @@ def review_end_conditions(base=None, generate_fn=None):
         if generate_fn is None:
             return out
         for task in list_active(base):
+            if task.get("kind") in KEEP_KINDS:
+                continue
             end = (task.get("end_condition") or "").strip()
             if not end:
                 continue
@@ -664,7 +981,8 @@ def run_due_checks(base=None, check_fn=None):
 
 
 def thinker_tick(base=None, generate_fn=None, check_fn=None,
-                 switches=None, announce_fn=None):
+                 switches=None, announce_fn=None,
+                 research_fn=None, busy_fn=None):
     """The downtime hook for the Thinker tick: run due
     check/watch tasks, then review end conditions through
     the brain, then (initiative ON only, at most once a day)
@@ -677,8 +995,22 @@ def thinker_tick(base=None, generate_fn=None, check_fn=None,
     "reviewed": [...], "proposed": [...], "announcements":
     [...]}. Never raises."""
     out = {"checked": [], "reviewed": [], "proposed": [],
-           "announcements": []}
+           "announcements": [], "keep_round": None}
     try:
+        # Keep-thinking first: one round, rotating topics, no
+        # limit; conversation/other work happens between ticks.
+        keep = run_keep_round(base=base, generate_fn=generate_fn,
+                              switches=switches,
+                              research_fn=research_fn,
+                              busy_fn=busy_fn)
+        out["keep_round"] = keep
+        if keep and keep.get("announcement"):
+            out["announcements"].append(keep["announcement"])
+            if announce_fn is not None:
+                try:
+                    announce_fn(keep["announcement"])
+                except Exception:
+                    pass
         out["checked"] = run_due_checks(base, check_fn=check_fn)
         reviewed = review_end_conditions(base,
                                          generate_fn=generate_fn)
@@ -835,6 +1167,16 @@ _TELL_RE = re.compile(
 _CHECK_RE = re.compile(r"^keep checking (.+)$", re.I)
 _REMIND_RE = re.compile(r"^keep reminding me (.+)$", re.I)
 _WATCH_RE = re.compile(r"^keep watching for (.+)$", re.I)
+_KEEP_THINK_RE = re.compile(
+    r"^keep (?:thinking about|figuring out) (.+)$", re.I)
+_KEEP_WORK_RE = re.compile(r"^keep working on (.+)$", re.I)
+_STOP_KEEP_RE = re.compile(
+    r"^stop (?:thinking about|working on|figuring out) (.+)$", re.I)
+_LIST_KEEP_RES = (
+    re.compile(r"^what are you still thinking about\??$", re.I),
+    re.compile(r"^what are you still working on\??$", re.I),
+    re.compile(r"^what are you thinking about\??$", re.I),
+)
 _TRUTH_RE = re.compile(
     r"^(.*?)[\s,;]*(?:\(the truth is|the truth is)\s+(.+?)\)?\s*$",
     re.I)
@@ -917,7 +1259,7 @@ def _ledger_announce(base, action, canonical, did):
         pass
 
 
-def handle_chat_turn(text, base=None, speaker="owner"):
+def handle_chat_turn(text, base=None, speaker="owner", switches=None):
     """The standing-tasks chat door. Deterministic owner-only
     patterns (door finds it, brain explains it):
 
@@ -957,6 +1299,92 @@ def handle_chat_turn(text, base=None, speaker="owner"):
                         "you say stop.")
             return ("Here is what I am still doing for you:\n"
                     + summary)
+        # Keep-thinking list / stop / start (V40.20).
+        if any(p.match(low) for p in _LIST_KEEP_RES):
+            keeps = list_keep(base)
+            if not keeps:
+                return ("I am not keeping thinking about anything "
+                        "right now. Say 'keep thinking about ...' "
+                        "and I will think a piece, do other "
+                        "things, come back and think more — no "
+                        "limit until it is solved or you say stop.")
+            lines = ["Here is what I am still thinking about:"]
+            for task in keeps:
+                line = "- \"%s\" — %d round%s" % (
+                    task.get("title"), int(task.get("rounds") or 0),
+                    "" if int(task.get("rounds") or 0) == 1 else "s")
+                fig = task.get("figured_out") or []
+                if fig:
+                    line += "; figured out: %s" % fig[-1]
+                if task.get("next_step"):
+                    line += "; next: %s" % task["next_step"]
+                if task.get("parked_reason"):
+                    line += "; parked: %s" % task["parked_reason"]
+                lines.append(line)
+            return "\n".join(lines)
+        m = _STOP_KEEP_RE.match(stripped)
+        if m:
+            wanted = m.group(1).strip().rstrip(".")
+            task = None
+            for cand in list_keep(base):
+                _title = (cand.get("title") or "").lower().rstrip(".")
+                _inst = (cand.get("instruction") or "").lower()
+                if wanted.lower() in _title or _title in wanted.lower() \
+                        or _inst.endswith(wanted.lower()) \
+                        or wanted.lower() in _inst:
+                    task = cand
+                    break
+            if task is None:
+                return ("I am not keeping thinking about \"%s\" "
+                        "right now — nothing to stop." % wanted)
+            ok, msg = stop(base, task.get("id"), by="owner")
+            if ok:
+                _ledger_announce(
+                    base, "standing_task_stopped",
+                    "stop keep-thinking: %s" % task.get("title"), msg)
+                return ("Stopped thinking about \"%s\". My "
+                        "progress notes stay saved, never deleted."
+                        % task.get("title"))
+            return msg
+        m = _KEEP_THINK_RE.match(stripped)
+        kind_keep = "keep_thinking" if m else None
+        if not m:
+            m = _KEEP_WORK_RE.match(stripped)
+            kind_keep = "keep_working" if m else None
+        if m:
+            topic, end = _split_until(m.group(1).strip().rstrip("."))
+            # "keep thinking about X forever / with no limit"
+            for suffix in (" forever", " with no limit",
+                           " no limit", " until it is solved",
+                           " until it's solved", " until solved"):
+                if topic.lower().endswith(suffix):
+                    topic = topic[: -len(suffix)].strip()
+                    if "solved" in suffix and not end:
+                        end = "it is solved"
+            if not topic:
+                return None
+            ok, result = create_keep(
+                base=base, kind=kind_keep, topic=topic,
+                end_condition=end, origin="owner",
+                switches=switches)
+            if not ok:
+                return result
+            verb = ("thinking about" if kind_keep == "keep_thinking"
+                    else "working on")
+            reply = ("Got it — I will keep %s \"%s\", with no "
+                     "limit. I will think a piece, do other "
+                     "things, come back and think more, over and "
+                     "over, saving my progress each time, until "
+                     "it is solved or you say 'stop thinking "
+                     "about %s'. Talking to me always comes "
+                     "first — I will answer you, then go back "
+                     "to it. (The keep-thinking switch in the "
+                     "Switches tab controls this; it is on.)"
+                     % (verb, topic, topic))
+            _ledger_announce(
+                base, "standing_task_created",
+                "start keep-thinking: %s" % topic, reply)
+            return reply
         # Stop the cover story.
         if _STOP_STORY_RE.match(stripped):
             actives = [t for t in list_active(base)

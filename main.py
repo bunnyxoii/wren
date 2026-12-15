@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.19"
+VERSION = "Wren V40.20"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -123,6 +123,9 @@ _DEFAULT_SWITCHES = {
     # --- initiative (V40.10): Wren acts on its own ideas.
     # Default OFF.
     "initiative": False,
+    # --- keep thinking/working (V40.20, Bunny Dec 14): no
+    # limit when she asks. Default ON; OFF means cannot use.
+    "keep_thinking": True,
     # --- reach out (V40.10): Wren contacts people on its own
     # initiative. Default OFF.
     "reach_out": False,
@@ -1500,7 +1503,7 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
         # the same treatment through the recursion.
         from tools import standing_tasks as _stmod
         _st_reply = _stmod.handle_chat_turn(
-            text, base=BASE, speaker=speaker)
+            text, base=BASE, speaker=speaker, switches=s)
         if _st_reply is not None:
             return _st_reply
         # Compound requests (Nov 14): "open Chrome and look up
@@ -8334,6 +8337,24 @@ def _think_tick(background=False, seeing_loop=None):
 
         ok, _reason = thinkmod.proactive_allowed(s)
         if not ok:
+            # Keep-thinking (V40.20) runs on her ask even when
+            # think-and-speak is off: one round, then yield.
+            try:
+                from tools import standing_tasks as _stmod2
+                if _stmod2.list_keep(BASE):
+                    def _kgen(prompt):
+                        try:
+                            g = brain.generate("chat", prompt,
+                                               max_tokens=400)
+                            return g.get("text", "") if isinstance(g, dict) else ""
+                        except Exception:
+                            return ""
+                    from tools import runner as _runner2
+                    _stmod2.thinker_tick(
+                        base=BASE, generate_fn=_kgen, switches=s,
+                        busy_fn=lambda: bool(_runner2.generation_busy()))
+            except Exception:
+                pass
             return None
         state = {}
         try:

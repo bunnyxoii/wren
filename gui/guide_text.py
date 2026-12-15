@@ -268,11 +268,28 @@ happened. "Stop" stops it. Buying, posting, sending, logging
 in, and private data never run silently: they stay "needs you".
 
 A task can have a plan. Press "Plan steps" and the brain drafts
-3-7 steps, each naming its tool, and the plan is shown to you
-first - nothing runs until you press Go. Steps run one at a
-time, each verified by reading the world back; a failed step
-gets one workaround try, then the plan is re-drafted at most
-twice, then Wren stops and reports. At most 10 steps per task.
+as many steps as the task needs, each naming its tool - there
+is NO step limit. Steps run one at a time, each verified by
+reading the world back; a failed step gets one workaround try,
+then the plan is re-drafted a different way, as many times as
+it takes. If Wren truly has no new approach, that one step is
+parked for you with a plain note and the rest keeps going -
+nothing is silently dropped.
+
+Keep thinking / keep working: say "keep thinking about ..." or
+"keep working on ..." and Wren thinks a piece, does other
+things, comes back and thinks more, over and over with no
+limit on rounds or time, saving its progress (figured out /
+still to figure out / next step) after every round, until it
+is solved or you say "stop thinking about ...". Several topics
+at once rotate. Talking to Wren always comes first - it
+answers you, then goes back to thinking. "What are you still
+thinking about?" lists each topic with its progress. Switch:
+keep thinking, default ON (your asking is the permission);
+off means it cannot run. Master OFF stops it. It never moves
+money, sends, shares, logs in, or deletes from a thinking
+task - those park and ask you plainly. The PC must be on and
+Wren running for rounds to happen.
 State is saved after every step, and a run report goes to
 runs/tasks-<date>.md. A half-finished job found on reopen waits
 for you to press "Carry on". Steps live under their task in

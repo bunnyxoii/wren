@@ -115,9 +115,8 @@ BASE = Path(__file__).resolve().parent.parent
 PROCEDURES_DIR = BASE / "procedures"
 SWITCHES_FILE = BASE / "self" / "switches.json"
 
-# A recording with more steps than this is refused — a runaway
-# listener must not fill the disk with one procedure.
-MAX_STEPS = 500
+# No step cap (Bunny, Dec 14): a long recording is saved whole,
+# never silently cut off.
 # A pause between two recorded events becomes the next step's
 # delay_before. Replayed pauses are capped, and pauses under
 # this long are not slept at all (they are typing rhythm, not
@@ -314,9 +313,6 @@ def _validate_steps(steps):
     """Plain reason a step list cannot be saved, or None."""
     if not isinstance(steps, list) or not steps:
         return "a procedure needs at least one step."
-    if len(steps) > MAX_STEPS:
-        return ("that is %d steps — over the %d-step limit, so it "
-                "was not saved." % (len(steps), MAX_STEPS))
     known = {"click", "type", "key", "wait", "open", "scroll"}
     for i, step in enumerate(steps):
         if not isinstance(step, dict) or step.get("action") not in known:
@@ -800,8 +796,6 @@ class RecordingSession:
         return round(max(0.0, now - self._last_time), 2)
 
     def _add_step(self, step, now):
-        if len(self.steps) >= MAX_STEPS:
-            return False
         step = dict(step)
         step["delay_before"] = self._delay(now)
         window = self._window_now()
@@ -862,13 +856,11 @@ class RecordingSession:
                 self._typed.pop()
                 self._last_time = now
                 return True, ""
-            if not self._flush_typed(now):
-                return False, "Too many steps — watching stopped."
+            self._flush_typed(now)
             if self._held:
                 combo = "+".join(sorted(self._held) + [key])
                 step = {"action": "key", "key": combo}
-            if not self._add_step(step, now):
-                return False, "Too many steps — watching stopped."
+            self._add_step(step, now)
             return True, ""
         if step["action"] == "type":
             # Typed-as-one-step text joins the buffer, so a paste
@@ -876,10 +868,8 @@ class RecordingSession:
             self._typed.extend(list(step["text"]))
             self._last_time = now
             return True, ""
-        if not self._flush_typed(now):
-            return False, "Too many steps — watching stopped."
-        if not self._add_step(step, now):
-            return False, "Too many steps — watching stopped."
+        self._flush_typed(now)
+        self._add_step(step, now)
         return True, ""
 
     def note_step_text(self, text, now=None):
@@ -894,10 +884,8 @@ class RecordingSession:
                            "as 'click 400,300', 'type hello', 'press "
                            "enter', 'wait 3', or 'open notepad'. "
                            "Nothing was recorded.")
-        if not self._flush_typed(now):
-            return False, "Too many steps — watching stopped."
-        if not self._add_step(step, now):
-            return False, "Too many steps — watching stopped."
+        self._flush_typed(now)
+        self._add_step(step, now)
         return True, "Recorded: %s" % describe_step(step)
 
     def stop(self):

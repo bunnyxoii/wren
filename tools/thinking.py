@@ -12,8 +12,9 @@ The loop:
 - Thought (1-2 sentences, private) -> one Action (one JSON
   tool call against the narrow tool set below — never an
   invented tool) -> Observation (the truncated tool result)
-  -> think again, step cap 8, then it asks or summarises
-  instead of looping forever.
+  -> think again, with NO step limit (Bunny, Dec 14), until
+  done, needing her yes, or truly stuck repeating itself —
+  then it asks or summarises plainly.
 - Executor validation: every call is schema-checked in code
   (unknown tool, missing or mistyped arg, path outside the
   allowlist), and a bad call comes back as a typed error
@@ -26,7 +27,7 @@ The loop:
   all — the loop cannot reach them.
 
 Cost on a small local PC: retrieval returns the top few
-only; tool results are truncated; the step cap is enforced;
+only; tool results are truncated; there is no step cap;
 memory extraction (tools/memory_extract.py) runs after the
 reply, never in the reply path.
 
@@ -42,12 +43,9 @@ import re
 import time
 from pathlib import Path
 
-# ReAct loop (research report §1, TinyAgent pattern): a bound,
-# not a behaviour cap — it exists so a failing loop stops
-# instead of running forever. Eight steps is enough for a
-# small local task to earn its keep; after that the loop
-# summarises where things stand and asks.
-MAX_STEPS = 8
+# No step cap (Bunny, Dec 14: no caps at all). The loop ends
+# when done, needing confirmation, or repeating the same
+# failing call — never at a count.
 
 # A tool result is truncated to this — the model sees the
 # shape of what happened, not a whole file dumped into its
@@ -795,9 +793,9 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
               screen_caption=None, embedder=None, files_db=None,
               people=None):
     """Run one task through the ReAct loop: Thought -> one
-    Action -> Observation -> think again, step cap
-    ``max_steps`` (8), then it asks or summarises instead of
-    looping forever. ``generate_fn`` is the brain (a prompt
+    Action -> Observation -> think again, NO step limit
+    (``max_steps`` accepted for old callers, ignored), until
+    done / needs her yes / stuck repeating itself. ``generate_fn`` is the brain (a prompt
     string in, {"ok", "text"} or a plain string out).
     ``confirm_fn(tool, args)`` says yes to a destructive
     action; without it nothing destructive ever runs.
@@ -808,7 +806,7 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
     Returns {"ok", "answer", "steps", "stopped", "question"}:
     "steps" is the per-step trace ([{"thought", "tool",
     "args", "observation", "ok"}]); "stopped" is None on a
-    clean finish, else "step_cap", "parse", "confirmation",
+    clean finish, else "stuck", "parse", "confirmation",
     or "error"; "question" is the ask when the loop stopped
     to ask the owner. Never raises."""
     task = (task or "").strip()
@@ -819,11 +817,7 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
         return {"ok": False,
                 "answer": "There was no brain to think with.",
                 "steps": [], "stopped": "error", "question": None}
-    max_steps = max_steps if max_steps is not None else MAX_STEPS
-    try:
-        max_steps = max(1, min(int(max_steps), 20))
-    except Exception:
-        max_steps = MAX_STEPS
+    # max_steps ignored: no cap (Bunny, Dec 14).
     ctx = dict(ctx or {})
     if base is not None:
         ctx.setdefault("base", base)
@@ -855,7 +849,8 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
         history = []
         parse_failures = 0
         awaiting_confirmation = None
-        for _step_no in range(max_steps):
+        _seen_calls = set()
+        while True:
             prompt = system
             if context:
                 prompt += "\n\nContext:\n" + context
@@ -917,6 +912,23 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
                                if isinstance(result, dict)
                                else "The tool failed.")
                 ok = False
+            _sig = (tool, json.dumps(args, sort_keys=True, default=str),
+                    observation)
+            if _sig in _seen_calls:
+                steps.append({"thought": thought, "tool": tool,
+                              "args": args, "observation": observation,
+                              "ok": False})
+                return {"ok": False,
+                        "answer": _summary_from_steps(task, steps)
+                        + " I tried the same way twice and it "
+                          "with the same result both times, so I "
+                          "stopped there "
+                          "instead of looping — tell me another "
+                          "way or say keep going and I will think "
+                          "of a different approach.",
+                        "steps": steps, "stopped": "stuck",
+                        "question": None}
+            _seen_calls.add(_sig)
             steps.append({"thought": thought, "tool": tool,
                           "args": args, "observation": observation,
                           "ok": bool(ok)})
@@ -924,24 +936,6 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
                 "Thought: %s\nAction: %s(%s)\nObservation: %s"
                 % (thought, tool,
                    json.dumps(args)[:300], observation))
-        # Step cap: one last brain attempt at a summary, else
-        # the plain summary from the steps themselves.
-        summary = ""
-        try:
-            summary = _call_brain(
-                generate_fn,
-                "You ran out of steps on this task: %s\n\n"
-                "So far:\n%s\n\n"
-                "Summarise where things stand in plain words, "
-                "and say what is still missing — do not start "
-                "another tool call." % (task, "\n".join(history)))
-        except Exception:
-            summary = ""
-        if not (summary or "").strip():
-            summary = _summary_from_steps(task, steps)
-        return {"ok": False, "answer": summary.strip(),
-                "steps": steps, "stopped": "step_cap",
-                "question": None}
     except Exception as e:
         return {"ok": False,
                 "answer": "The thinking loop hit a problem (%s) "

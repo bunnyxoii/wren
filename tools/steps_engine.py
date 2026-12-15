@@ -2,7 +2,7 @@
 
 A task with a plan is worked as steps, not as one opaque run:
 
-- the brain drafts 3-7 steps, each naming its tool;
+- the brain drafts as many steps as the task needs, each naming its tool;
 - the plan is SHOWN to the owner first — she can read it and
   edit or delete steps before it runs. Wren plans it out on
   its own first, then does it: the plan itself is the
@@ -17,18 +17,16 @@ A task with a plan is worked as steps, not as one opaque run:
   (grounding.click_picked re-grounds once and retries the
   click). A step with no verified effect is a FAILED step;
 - on failure: re-ground once (ground steps), one workaround
-  try, then a re-plan (at most twice per job — the day runner
-  passes max_replans=1 for one re-plan per item), then stop
-  and report plainly, with one plain-language lesson written
-  to the corrections store;
-- hard step budget: 10 steps per task per run, then stop and
-  ask. The budget resets per item (per job run —
-  reset_step_budget): a resumed job gets a fresh 10 for its
-  remaining steps, or a carry-on dies on arrival (the V34
-  wart — steps_used accumulated across resumes and killed a
-  job at item two). The lifetime total is kept separately in
-  steps_used_total, so the reset never hides how much a job
-  really used.
+  try, then a re-plan with a DIFFERENT approach (two-strike:
+  never repeat the same failing way). There is no limit on
+  replans or steps (Bunny, Dec 14: no caps — she decides when
+  enough is enough). If a re-plan offers nothing new, that one
+  step is parked as needs-you with a plain note and the rest
+  of the job keeps going — never a tight loop, never silently
+  dropped;
+- NO step limit: a job keeps going step after step until it is
+  done, blocked needing Bunny, or she says stop. steps_used /
+  steps_used_total are kept only as an honest count.
 
 State is written to disk after EVERY step (``self/steps_jobs/
 <job-id>.json``) and mirrored into the task's step list in
@@ -78,12 +76,9 @@ JOBS_DIR = BASE / "self" / "steps_jobs"
 RUNS_DIR = BASE / "runs"
 SWITCHES_FILE = BASE / "self" / "switches.json"
 
-# The plan shape, from the design pass (Stage 1).
-PLAN_MIN_STEPS = 3
-PLAN_MAX_STEPS = 7
-MAX_STEPS_PER_TASK = 10
-MAX_REPLANS = 2
-MAX_WORKAROUNDS = 1
+# The plan shape: as many steps as the task needs. There is
+# deliberately NO maximum (Bunny, Dec 14 — no caps at all).
+PLAN_MIN_STEPS = 1
 
 # Tools that touch another app, and the switch each one needs.
 BROWSER_TOOLS = ("open", "browser")
@@ -226,23 +221,11 @@ def new_job(project, task_index, task_text, steps, today=None,
 
 
 def reset_step_budget(job):
-    """Reset the step budget for one item (one job). The
-    per-run count (steps_used) goes back to 0; the lifetime
-    total (steps_used_total) is kept, so the reset never
-    hides how much the job really used. The day runner calls
-    this before running each item's job, and run_job calls it
-    at the start of every run — a resumed job gets a fresh 10
-    steps for its remaining steps instead of dying on arrival
-    with the old count (the V34 wart). Returns the job.
-    Never raises."""
+    """Kept for callers: there is no step budget any more
+    (Bunny, Dec 14). This only zeroes the per-run step COUNT;
+    the lifetime total is kept. Nothing stops at any count.
+    Returns the job. Never raises."""
     try:
-        # The total is incremented per executed step in
-        # run_job, so it already holds the old count — adding
-        # steps_used again here would count it twice (a job
-        # resumed with 9 used and 9 total came back as 20
-        # after 2 more steps). Only carry the larger of the
-        # two forward, for jobs saved before the total
-        # existed, then zero the per-run count.
         total = int(job.get("steps_used_total") or 0)
         used = int(job.get("steps_used") or 0)
         job["steps_used_total"] = max(total, used)
@@ -460,9 +443,9 @@ def parse_plan_text(text):
     classifier, or from an invented name normalised to "brain",
     is not explicit. The tool-call verification test reads that
     flag: it proves the model picked the tool, not the
-    classifier. Returns (steps, trimmed): ``trimmed`` is True
-    when the draft had more than PLAN_MAX_STEPS steps and was cut
-    to fit."""
+    classifier. Returns (steps, trimmed): ``trimmed`` is always
+    False — no plan is ever cut to fit a cap (Bunny, Dec 14).
+    Kept in the return shape for callers."""
     from tools import task_steps as stepsmod
     steps, trimmed = [], False
     for line in (text or "").splitlines():
@@ -503,9 +486,6 @@ def parse_plan_text(text):
         steps.append({"text": body, "tool": tool, "status": "open",
                       "note": None, "date": None, "verified": False,
                       "explicit": explicit})
-    if len(steps) > PLAN_MAX_STEPS:
-        steps = steps[:PLAN_MAX_STEPS]
-        trimmed = True
     return steps, trimmed
 
 
@@ -639,7 +619,7 @@ def draft_plan(task_text, draft_fn=None, switches=None, project="plan",
             return None, blocked
         lo = (PLAN_MIN_STEPS if min_steps is None
               else max(1, int(min_steps)))
-        prompt = ("Break this task into %d to %d steps, one step per "
+        prompt = ("Break this task into as many steps as it needs (at least %d, no upper limit — never leave work out to make the plan shorter), one step per "
                   "line, numbered. Each step names the tool it uses, "
                   "like this: \"Search for <what the task asks about> "
                   "(tool: search)\". "
@@ -724,7 +704,7 @@ def draft_plan(task_text, draft_fn=None, switches=None, project="plan",
                   "control is on — the switch is the gate, not an "
                   "approval: the plan is drafted on its own, then "
                   "runs on its own. The task is: %s"
-                  % (lo, PLAN_MAX_STEPS, task_text))
+                  % (lo, task_text))
         try:
             g = None
             for _grammar in (PLAN_STEPS_GRAMMAR, None):
@@ -732,7 +712,7 @@ def draft_plan(task_text, draft_fn=None, switches=None, project="plan",
                 # (like note extraction) — the plan runs on its own
                 # once drafted, so the same task drafts the same
                 # plan, every time.
-                g = brain.generate("draft", prompt, max_tokens=400,
+                g = brain.generate("draft", prompt, max_tokens=2000,
                                    models_dir=models_dir,
                                    grammar=_grammar, temperature=0.0)
                 if g.get("ok"):
@@ -767,10 +747,6 @@ def draft_plan(task_text, draft_fn=None, switches=None, project="plan",
     # The plan itself is the go-ahead (Bunny, Nov 17): a drafted
     # plan comes back approved and runnable, no separate grant.
     job["status"] = "approved"
-    if trimmed:
-        job["still_to_figure_out"] = (
-            "the draft had more than %d steps and was cut to fit — "
-            "say if the missing steps matter" % PLAN_MAX_STEPS)
     return job, None
 
 
@@ -810,7 +786,7 @@ def format_plan(job):
 
 def apply_plan_edits(job, steps):
     """The owner's edits to a plan: replace the step list (edit /
-    delete steps, or add up to the step budget). A drafted plan
+    delete steps, or add as many steps as needed — no limit). A drafted plan
     already carries approved status, so a drafted plan can still
     be edited — until a step has run: once a step is done,
     waiting, or failed, the plan is already going and its steps
@@ -838,9 +814,6 @@ def apply_plan_edits(job, steps):
                       "verified": bool(s.get("verified"))})
     if not clean:
         return job, "A plan with no steps is not a plan — add a step first."
-    if len(clean) > MAX_STEPS_PER_TASK:
-        return job, ("That plan has %d steps — the most a task gets "
-                     "is %d." % (len(clean), MAX_STEPS_PER_TASK))
     job["steps"] = clean
     return job, None
 
@@ -1731,9 +1704,11 @@ def _verify_job_outcome(job, counts, report_error, switches,
         from tools import self_guide as _guide
         status = job.get("status")
         failed = [s for s in job.get("steps") or []
-                  if s.get("status") == "failed"]
+                  if s.get("status") == "failed"
+                  or (s.get("status") == "needs_you"
+                      and (s.get("note") or "").startswith("stuck:"))]
         step = failed[0] if failed else None
-        if status == "failed" and step is not None:
+        if step is not None:
             # The most specific "asked" is the step that did not
             # get done, and the most specific blocker is its
             # note — that is the lesson the next run needs.
@@ -1743,7 +1718,8 @@ def _verify_job_outcome(job, counts, report_error, switches,
         else:
             asked = job.get("task_text") or ""
             error = (job.get("stop_reason") or report_error or ""
-                     if status == "failed" else "")
+                     if status in ("failed", "needs_you") and failed
+                     else "")
         outcome = {
             "ok": status == "done",
             "needs_you": bool(counts.get("needs_you")),
@@ -1813,14 +1789,11 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
     recorded; the job stops there.
 
     A plan that was never approved does not run. A failed step
-    gets one workaround try, then a re-plan (at most twice by
-    default — ``max_replans=1`` is the day runner's one
-    re-plan per item), then the job stops and reports plainly,
-    with one plain-language lesson written to the corrections
-    store. The 10-step budget stops the job and asks, never
-    silently drops work — and the budget resets per run
-    (reset_step_budget), so a resumed job gets a fresh 10 for
-    its remaining steps instead of dying on the old count.
+    gets one workaround try, then re-plans with different
+    approaches, with NO limit on steps or replans (Bunny,
+    Dec 14). ``max_replans`` is accepted for old callers and
+    ignored — there is no cap. A step whose re-plan offers
+    nothing new is parked needs-you and other steps continue.
     """
     from tools import brain, tasks as tasksmod
     day = today or date.today().isoformat()
@@ -1858,10 +1831,8 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                        runs_dir=runs_dir, jobs_dir=jobs_dir,
                        permissions_base=permissions_base)
     job["status"] = "running"
-    # Per-item budget reset (V36, the V34 wart): a resumed job
-    # gets a fresh 10 steps for its remaining steps — the old
-    # count never kills a carry-on at item two. The lifetime
-    # total moves into steps_used_total, so nothing is hidden.
+    # Per-run step count reset (counting only — no budget,
+    # no cap; Bunny, Dec 14).
     reset_step_budget(job)
     # Session grants (V36): the plan itself is the go-ahead, so
     # an approved job's safe file-work steps run instead of
@@ -1931,15 +1902,11 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
             job["stop_reason"] = stop_reason
             _save()
             break
-        if job.get("steps_used", 0) >= MAX_STEPS_PER_TASK:
-            stopped = True
-            stop_reason = ("step budget reached (%d steps for one "
-                           "task) — stopping to ask, nothing dropped."
-                           % MAX_STEPS_PER_TASK)
-            job["status"] = "needs_you"
-            job["stop_reason"] = stop_reason
-            _save()
-            break
+        # No step limit (Bunny, Dec 14): keep going until done,
+        # blocked needing Bunny, or she says stop. Yield briefly
+        # between steps so chat/voice are never starved — a
+        # kindness pause that resumes by itself, not a cap.
+        time.sleep(0.01)
         step = remaining[0]
         started_at = time.time()
         # --- Safety floor, dry-run (Stage 3 S3-0) ----------------
@@ -2198,52 +2165,32 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                       "status": "failed",
                       "tool": result.get("tool"), "note": note})
         _save()
-        replan_cap = MAX_REPLANS if max_replans is None \
-            else max(0, int(max_replans))
-        if job.get("replans", 0) >= replan_cap:
-            job["status"] = "failed"
-            if replan_cap == 2:
-                # The wording the doer tests read for.
-                job["stop_reason"] = ("that step failed twice and "
-                                      "the plan has already been "
-                                      "re-planned twice — stopping "
-                                      "to report, nothing dropped.")
-            elif replan_cap == 1:
-                job["stop_reason"] = ("that step failed and the "
-                                      "plan has already been "
-                                      "re-planned once — stopping "
-                                      "to report, nothing dropped.")
-            else:
-                job["stop_reason"] = ("that step failed and the "
-                                      "plan has already been "
-                                      "re-planned %d times — "
-                                      "stopping to report, nothing "
-                                      "dropped." % replan_cap)
-            _save()
-            break
-        room = MAX_STEPS_PER_TASK - len(job.get("steps") or [])
-        if room <= 0:
-            # No room for replacement steps — but the steps still
-            # open behind this one can run (a granted download,
-            # say). Stopping here would waste the owner's yes:
-            # the resume would die on its first failing step
-            # without reaching them (doer test, Nov 17 — the job
-            # had hit 10 steps through a re-plan, the open step
-            # failed again on the missing browser, and the
-            # granted download behind it never ran). So record
-            # the budget, and carry on to the next open step.
-            # The budget still holds: no replacement steps are
-            # added, and a failed step never runs twice in one
-            # pass without its workaround try.
+        # Same failure twice = stuck, not capped: if re-plans
+        # keep hitting the identical error, park this step
+        # plainly and carry on with other work (two-strike).
+        _sig = " ".join((note or "").lower().split())[:200]
+        _sigs = job.setdefault("failure_signatures", {})
+        _sigs[_sig] = int(_sigs.get(_sig) or 0) + 1
+        if _sigs[_sig] >= 2:
+            step.update({"status": "needs_you",
+                         "note": _one_line(
+                             "stuck: %s — the same failure twice "
+                             "even after re-planning a different "
+                             "way; parked for you, nothing dropped"
+                             % note),
+                         "date": day})
+            counts["needs_you"] += 1
             job["still_to_figure_out"] = (
-                "step %r failed (%s) and the %d-step budget is "
-                "used up, so no replacement steps were drafted — "
-                "the step stays failed."
-                % (step.get("text") or "", note, MAX_STEPS_PER_TASK))
+                "step %r is parked needing you (%s); the rest of "
+                "the job carried on" % (step.get("text") or "", note))
             _save()
             remaining = [st for st in job.get("steps") or []
                          if st.get("status") == "open"]
             continue
+        # No replan cap. Two-strike: the re-plan must change
+        # approach; identical replacement steps are filtered
+        # below, and if nothing new is offered the step parks
+        # needs-you while the rest of the job continues.
         still = [st.get("text") or "" for st in job.get("steps") or []
                  if st.get("status") == "open"]
         replan_prompt = ("The plan for %r failed at this step: %r "
@@ -2280,7 +2227,7 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
             if draft_fn is not None:
                 new_text = draft_fn(replan_prompt)
             else:
-                g = brain.generate("draft", replan_prompt, max_tokens=300)
+                g = brain.generate("draft", replan_prompt, max_tokens=2000)
                 new_text = g.get("text") if g.get("ok") else ""
         except Exception:
             new_text = ""
@@ -2289,25 +2236,36 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
         # paraphrases the address away gets the task's one
         # address, so the replacement can run too.
         _fill_step_addresses(new_steps, job.get("task_text") or "")
+        _seen = {" ".join((s.get("text") or "").lower().split())
+                 for s in job.get("steps") or []}
         new_steps = [ns for ns in new_steps
-                     if ns.get("status") == "open"][:room]
+                     if ns.get("status") == "open"
+                     and " ".join((ns.get("text") or "").lower().split())
+                     not in _seen]
         if not new_steps:
-            job["status"] = "failed"
-            job["stop_reason"] = ("that step failed and I could not "
-                                  "draft a replacement plan — stopping "
-                                  "to report.")
+            # Park this one step plainly; other work continues.
+            step.update({"status": "needs_you",
+                         "note": _one_line(
+                             "stuck: %s — I tried a different way "
+                             "and have no new approach yet; parked "
+                             "for you, nothing dropped" % note),
+                         "date": day})
+            counts["needs_you"] += 1
+            job["still_to_figure_out"] = (
+                "step %r is parked needing you (%s); the rest of "
+                "the job carried on" % (step.get("text") or "", note))
             _save()
-            break
+            remaining = [st for st in job.get("steps") or []
+                         if st.get("status") == "open"]
+            continue
         # The failed step stays open with its failure note (never
         # silently dropped); the new steps join the plan after it.
         job["steps"].extend(new_steps)
         job["replans"] = job.get("replans", 0) + 1
-        replan_cap = MAX_REPLANS if max_replans is None \
-            else max(0, int(max_replans))
         job["still_to_figure_out"] = (
-            "step %r failed (%s) — re-planned, try %d of %d"
-            % (step.get("text") or "", note, job["replans"],
-               replan_cap))
+            "step %r failed (%s) — re-planned a different way "
+            "(re-plan %d, no limit)"
+            % (step.get("text") or "", note, job["replans"]))
         _save()
         remaining = [st for st in job.get("steps") or []
                      if st.get("status") == "open"]

@@ -25,8 +25,7 @@ here so nobody "fixes" them away:
    asked, it needs no switch. (Master OFF
    still blocks it: nothing is written then. The files switch
    OFF blocks it too, because the draft is a file.)
-2. ``run_job`` caps a task at 10 steps. A book is more than
-   10 steps. The writing runner has no step budget — the
+2. A book is many steps. The writing runner has no step limit — the
    outline is the budget, and the owner approved it.
 3. The automation poll loop picks jobs up out of
    ``self/steps_jobs/`` and runs them through the generic
@@ -1348,7 +1347,7 @@ def run_writing_job(job, generate_fn=None, models_dir=None,
 
     This is the writing runner, not steps_engine.run_job: the
     automation switch does not gate it, and there is no
-    10-step budget (a book is more than 10 steps). See the
+    step limit (there is none). See the
     module docstring for why."""
     from tools import brain
     report = {"ok": False, "job_id": job.get("id"),

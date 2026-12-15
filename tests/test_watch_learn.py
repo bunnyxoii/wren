@@ -361,16 +361,16 @@ def test_recording_finish_saves_and_empty_saves_nothing(tmp_path):
     assert not ok and proc is None and "Nothing was recorded" in msg
 
 
-def test_recording_max_steps(tmp_path):
+def test_recording_no_step_cap(tmp_path):
+    # No cap (Bunny, Dec 14): past the old 500, steps keep
+    # recording and save whole.
     session = wl.RecordingSession("demo", "goal")
-    for i in range(wl.MAX_STEPS):
+    for i in range(600):
         ok, _ = session.note_event(
             {"kind": "click", "x": i, "y": i, "pressed": True},
             now=1000.0 + i)
         assert ok
-    ok, msg = session.note_event(
-        {"kind": "click", "x": 0, "y": 0, "pressed": True}, now=9999.0)
-    assert not ok and "Too many steps" in msg
+    assert len(session.steps) == 600
 
 
 # --- the gates ----------------------------------------------------------

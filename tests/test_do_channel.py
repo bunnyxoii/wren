@@ -1411,7 +1411,7 @@ def test_handle_day_turn_non_day_is_none(tmp_path):
 # plan → act → observe → reconsider, inside execute(): a failed or
 # empty step is observed into the situation model and re-planned
 # (reasoning brain first, decide slot fallback), at most
-# MAX_REACT_STEPS tries; a re-plan that would run a side-effect
+# no try limit; a re-plan that would run a side-effect
 # action, or that picks "ask", stops and asks the owner instead
 # of running. Stubbed runners and a stubbed brain throughout —
 # no servers, no models.
@@ -1571,7 +1571,7 @@ def test_react_replan_ask_returns_the_brains_question(monkeypatch,
     assert _ds.pending(base=str(tmp_path)) is None
 
 
-def test_react_step_budget_stops_the_loop(monkeypatch, tmp_path):
+def test_react_no_try_limit_until_repeat(monkeypatch, tmp_path):
     _loop_runner(monkeypatch, {
         "research": {"ok": False, "observation": "",
                      "error": "down"},
@@ -1592,10 +1592,10 @@ def test_react_step_budget_stops_the_loop(monkeypatch, tmp_path):
         "research", {"query": "weather"}, ON,
         shortlist=["research", "recall", "file", "ground"],
         asked="weather today", base=str(tmp_path))
-    assert len(result["steps"]) == dc.MAX_REACT_STEPS == 3
+    # No try limit: it keeps re-planning past the old 3, and
+    # only stops when the brain would repeat an action.
     assert [s["action"] for s in result["steps"]] == [
-        "research", "recall", "file"]
-    assert result["ok"] is False
+        "research", "recall", "file", "ground"]
 
 
 def test_react_reasoner_tried_before_decide(monkeypatch, tmp_path):

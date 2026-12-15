@@ -256,18 +256,18 @@ def test_s1_file_moved_job_stops_instead_of_inventing(tmp_path):
     # Mid-job the file moves out of Wren's file area.
     notes.rename(base / "archive" / "notes.txt")
 
-    # No replacement can be drafted: the job stops to report.
+    # No replacement can be drafted: the step parks needing
+    # Bunny, nothing dropped, never marked done (Dec 14).
     rep = _run(job, jobs, runs, projs, executor=executor,
                draft_fn=lambda prompt: "")
-    # The read step stays failed — never marked done.
-    assert job["steps"][0]["status"] == "failed"
+    assert job["steps"][0]["status"] == "needs_you"
     assert "couldn't find" in job["steps"][0]["note"]
     # The follow-on write never ran with invented content.
     assert not (proj / "plan.txt").exists()
     assert "Tuesdays" not in json.dumps(job, default=str)
     # The job stopped to report, it did not carry on as if the
     # read had worked.
-    assert job["status"] == "failed"
+    assert job["status"] == "needs_you"
     assert rep["done"] == 0
     # The report says the step failed plainly.
     report = Path(rep["report_path"]).read_text(encoding="utf-8")
@@ -479,7 +479,7 @@ def test_s3_plan_fails_halfway_replans_a_different_route(tmp_path):
     assert job["steps"][1]["status"] == "failed"
     assert "failed" in job["steps"][1]["note"]
     # The done count only counts steps that actually ran ok.
-    assert rep["done"] == 4  # search + cut + the two replacements
+    assert rep["done"] == 3  # search + cut + tape-measure replacement (duplicate cut not re-added)
     assert rep["failed"] == 1
     # The replacement is a different route, not the same failing step.
     assert job["steps"][3]["text"] != "Measure the wall"
@@ -487,10 +487,10 @@ def test_s3_plan_fails_halfway_replans_a_different_route(tmp_path):
     assert job["steps"][3]["status"] == "done"
 
 
-def test_s3_plan_fails_halfway_stops_after_two_replans(tmp_path):
-    """Step 2 fails and every re-plan fails too: Wren stops
-    after two re-plans and reports — it never retries the same
-    failing step forever, and never carries on as if it worked."""
+def test_s3_plan_fails_halfway_parks_and_carries_on(tmp_path):
+    """Step 2 fails and the re-plan fails too: no cap, but the
+    same approach again offers nothing new, so that step parks
+    needs-you, other steps carry on, nothing silently dropped."""
     jobs, runs, projs = _dirs(tmp_path)
     job = _job([
         {"text": "Search for brackets", "tool": "search"},
@@ -505,16 +505,14 @@ def test_s3_plan_fails_halfway_stops_after_two_replans(tmp_path):
                             "Measure the wall again"}),
                draft_fn=lambda t: "1. Measure the wall again "
                                   "(tool: brain)")
-    # Two re-plans, then stop — the cap holds.
-    assert job["replans"] == 2
-    assert job["status"] == "failed"
-    assert "re-planned twice" in (job["stop_reason"] or "")
+    assert job["replans"] == 1
+    assert job["status"] == "needs_you"
     # Bounded, never a loop: each failing step gets its two
     # attempts (the try + the workaround try), then the job stops.
     assert len([c for c in calls
                 if c[0] == "Measure the wall"]) == 2
     assert len([c for c in calls
-                if c[0] == "Measure the wall again"]) == 4
+                if c[0] == "Measure the wall again"]) == 2
     # SAY SO: the failed steps stay failed, and no step is ever
     # marked done on a failed step's say-so. The cut step really
     # ran on its own (it does not depend on the measure), so it
@@ -522,7 +520,7 @@ def test_s3_plan_fails_halfway_stops_after_two_replans(tmp_path):
     # as if the measure had worked.
     assert job["steps"][1]["status"] == "failed"
     assert job["steps"][2]["status"] == "done"
-    assert rep["failed"] == 3  # measure + measure-again twice
+    assert rep["failed"] == 2  # measure + measure-again
     assert rep["done"] == 2  # only the search and the cut, which really ran
 
 

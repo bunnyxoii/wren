@@ -3,13 +3,13 @@
 ## What this is
 
 Optional step lists on tasks, plus the plan-and-execute loop.
-The brain drafts 3–7 steps, each naming its tool; the plan is
+The brain drafts as many steps as needed, each naming its tool; the plan is
 SHOWN to the owner first (edit/delete, or say go — showing
 first is mandatory for anything touching another app). Steps
 run one at a time and are verified by reading the world back
 (page, file, reply). A failed step gets one workaround try,
 then a re-plan (at most twice), then the job stops and reports
-plainly. Hard budget: 10 steps per task, then stop and ask.
+plainly. No step limit (Bunny, Dec 14).
 State is written to disk after every step; the run report
 lands in `runs/tasks-<date>.md`.
 
@@ -38,7 +38,7 @@ on?" and waits for yes.
 - Full suite (`xvfb-run -a python3 -m pytest tests/ -q`, 216 s):
   **1379 passed, 12 skipped, 47 subtests passed**.
   Log: `~/workspace/steps-engine-pc-full.log`.
-- Covers: plan shown first, step budget, re-plan limits, stop
+- Covers: plan shown first, no step cap, unlimited re-plans, stop
   saves state, reopen asks to carry on, Private Mode kills
   automation, switches default OFF.
 
@@ -76,7 +76,7 @@ not hidden: run 1 found a wrong B2 expectation (a job that
 recovers via re-plan SHOULD finish DONE — the check was fixed,
 not the engine); run 2's 1B draft had no runnable step, so the
 stop never triggered and the job ended needs-you (engine
-correct: failures + needs-you recorded, 10-step budget held,
+correct: failures + needs-you recorded, no step cap,
 `needs_you` is deliberately NOT in UNFINISHED_STATUSES — a
 needs-you job is finished-but-waiting-on-the-owner, not
 half-finished); run 3's search step failed plainly with "The

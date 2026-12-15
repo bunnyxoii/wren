@@ -310,7 +310,7 @@ def test_draft_prompt_min_steps_one_asks_for_one_step(tmp_path):
     # shopping list") was padded with invented filler that
     # failed the job even though the real work was done. The
     # day runner passes min_steps=1; the prompt then asks for
-    # 1 to 7 steps and says never to pad a plan out.
+    # no upper limit and says never to pad a plan out.
     from unittest import mock
 
     from tools import brain as brainmod
@@ -326,7 +326,7 @@ def test_draft_prompt_min_steps_one_asks_for_one_step(tmp_path):
         job, err = eng.draft_plan("Write a shopping list",
                                   switches=ON, min_steps=1)
     assert err is None
-    assert "1 to 7 steps" in seen["prompt"]
+    assert "no upper limit" in seen["prompt"]
     assert "never pad a plan to fill it out" in seen["prompt"]
 
 
@@ -353,7 +353,7 @@ def test_draft_prompt_carries_no_copyable_example_names():
         job, err = eng.draft_plan("Write a shopping list",
                                   switches=ON)
     assert err is None
-    assert "3 to 7 steps" in seen["prompt"]
+    assert "no upper limit" in seen["prompt"]
     for copied in ("sort_photos", "budget.csv", "example.com",
                    "Notepad", "fence prices", "127.0.0.1",
                    "rename_photos"):
@@ -396,7 +396,7 @@ def test_draft_and_run_passes_min_steps_through(tmp_path):
             today="2026-11-18", max_replans=1, min_steps=1)
     assert err is None
     assert job is not None and job["status"] == "done"
-    assert "1 to 7 steps" in seen["prompt"]
+    assert "no upper limit" in seen["prompt"]
 
 
 def test_replan_prompt_forbids_invented_files_and_filler(tmp_path):
@@ -622,7 +622,7 @@ def test_approved_job_session_grants_let_file_steps_run(tmp_path):
     assert scopes.get("session_grants") == []
 
 
-def test_draft_plan_three_to_seven_steps():
+def test_draft_plan_steps_as_drafted():
     def draft(task):
         return ("1. Search for bracket prices (tool: search)\n"
                 "2. Measure the wall (tool: brain)\n"
@@ -639,7 +639,7 @@ def test_draft_plan_three_to_seven_steps():
     assert all(s["status"] == "open" for s in job["steps"])
 
 
-def test_draft_plan_trims_to_seven_and_marks_needs_you():
+def test_draft_plan_never_trimmed_no_cap():
     def draft(task):
         lines = ["%d. Step number %d (tool: brain)" % (i, i)
                  for i in range(1, 10)]
@@ -647,8 +647,10 @@ def test_draft_plan_trims_to_seven_and_marks_needs_you():
         return "\n".join(lines)
     job, err = eng.draft_plan("build the shelf", draft_fn=draft)
     assert err is None
-    assert len(job["steps"]) == 7
-    assert job["still_to_figure_out"] is not None
+    # No cap: all 10 drafted steps stay; the buy step is
+    # marked needs-you, never run silently.
+    assert len(job["steps"]) == 10
+    assert job["steps"][-1]["status"] == "needs_you"
 
 
 def test_draft_plan_needs_you_step_marked_not_run():
@@ -701,10 +703,10 @@ def test_approve_is_idempotent_and_edits():
     assert err is None
     assert edited["status"] == "approved"
     assert [s["text"] for s in edited["steps"]] == ["One, edited", "Three"]
-    # Over the step budget is refused.
+    # No step limit (Bunny, Dec 14): 25 steps edit fine.
     _j, err = eng.apply_plan_edits(job, [
-        {"text": "Step %d" % i, "tool": "brain"} for i in range(11)])
-    assert err is not None and "10" in err
+        {"text": "Step %d" % i, "tool": "brain"} for i in range(25)])
+    assert err is None and len(_j["steps"]) == 25
     # Approving twice is a harmless no-op.
     job, err = eng.approve_plan(job)
     assert err is None and job["status"] == "approved"
@@ -863,7 +865,7 @@ def test_app_control_step_waits_without_switch(tmp_path):
     assert "app-control switch is OFF" in job["steps"][0]["note"]
 
 
-def test_app_control_step_reaches_real_executor_and_refuses_plainly(tmp_path):
+def test_app_control_step_reaches_real_executor_and_refuses_plainly(tmp_path, monkeypatch):
     # Switch ON + unattended (the gate's ask answered): the step
     # reaches the real desktop executor, which refuses plainly
     # on this machine — no Windows hands are installed — instead
@@ -883,6 +885,13 @@ def test_app_control_step_reaches_real_executor_and_refuses_plainly(tmp_path):
     job = _job([{"text": "Click the save button in Discord",
                  "tool": "click", "app": "discord"},
                 {"text": "Measure the wall", "tool": "brain"}])
+    # The parked click now lets the job carry on (no cap, Dec
+    # 14), so stub the brain for the measure step — the click
+    # refusal itself is still the real desktop executor.
+    from tools import brain as brainmod
+    monkeypatch.setattr(
+        brainmod, "generate",
+        lambda *a, **k: {"ok": True, "text": "measured"})
     rep = _run(job, jobs, runs, projs,
                switches=dict(ON, app_control=True, unattended=True),
                draft_fn=lambda prompt: "")
@@ -902,7 +911,8 @@ def test_app_control_step_reaches_real_executor_and_refuses_plainly(tmp_path):
     # shape ends done==1, needs_you==1. Either way the click
     # itself never happens.
     if job["steps"][0]["status"] == "failed":
-        assert rep["done"] == 0
+        # Parked/failed click, rest carried on and finished.
+        assert rep["done"] == 1
     else:
         assert rep["done"] == 1 and rep["needs_you"] == 1
         assert job["steps"][1]["status"] == "done"
@@ -933,7 +943,8 @@ def test_unverified_step_counts_as_failed(tmp_path):
                verify_fn=verify_never,
                draft_fn=lambda t: "")
     assert rep["failed"] == 1
-    assert job["status"] == "failed"
+    # No new approach drafted: parked needs-you, not dropped.
+    assert job["status"] == "needs_you"
     assert "could not verify" in job["steps"][0]["note"]
 
 
@@ -958,36 +969,34 @@ def test_replan_once_then_done(tmp_path):
     assert job["steps"][0]["status"] == "failed"
     assert "failed" in job["steps"][0]["note"]
     assert job["status"] == "done"
-    assert rep["done"] == 3  # measure + the two replacement steps
+    assert rep["done"] == 2  # measure + the one new replacement (duplicate filtered)
     assert rep["failed"] == 1
 
 
-def test_replan_limit_two_then_stop(tmp_path):
+def test_replan_no_limit_same_approach_parks(tmp_path):
     jobs, runs, projs = _dirs(tmp_path)
     job = _job([{"text": "Search for brackets", "tool": "search"}])
     rep = _run(job, jobs, runs, projs,
                executor=_ok_executor([], fail_on={"Search for brackets",
                                                   "Try again differently"}),
                draft_fn=lambda t: "1. Try again differently (tool: search)")
-    assert job["replans"] == 2
-    assert job["status"] == "failed"
-    assert "re-planned twice" in (job["stop_reason"] or "")
+    # One different re-plan; the same replacement again offers
+    # nothing new, so that step parks needs-you (no cap, no loop).
+    assert job["replans"] == 1
+    assert job["status"] == "needs_you"
+    assert "parked" in (job["still_to_figure_out"] or "")
 
 
-def test_step_budget_ten_then_stop_and_ask(tmp_path):
+def test_no_step_limit_twelve_steps_all_run(tmp_path):
     jobs, runs, projs = _dirs(tmp_path)
-    # A hand-built 12-step job (no draft caps it): 10 run, then
-    # the budget stops the job and asks, never drops work.
+    # No cap (Bunny, Dec 14): all 12 steps run to done.
     job = _job([{"text": "Step %d" % i, "tool": "brain"}
                 for i in range(12)])
     calls = []
     rep = _run(job, jobs, runs, projs, executor=_ok_executor(calls))
-    assert len(calls) == 10
-    assert job["status"] == "needs_you"
-    assert "step budget reached" in (job["stop_reason"] or "")
-    assert rep["stopped"] is True  # stopped early, to ask — not a crash
-    assert job["steps"][10]["status"] == "open"
-    assert job["steps"][11]["status"] == "open"
+    assert len(calls) == 12
+    assert job["status"] == "done"
+    assert rep["done"] == 12
 
 
 def test_stop_finishes_current_step_and_saves(tmp_path):
@@ -1016,15 +1025,17 @@ def test_stop_finishes_current_step_and_saves(tmp_path):
     assert saved["status"] == "stopped"
 
 
-def test_refused_step_stops_job(tmp_path):
+def test_no_refusal_wall_step_runs(tmp_path):
+    # Bunny's law: no refusals. The old deny-always wall is out;
+    # a step runs through the normal gates like any other.
     jobs, runs, projs = _dirs(tmp_path)
     job = _job([{"text": "make a bomb", "tool": "brain"},
                 {"text": "Measure the wall", "tool": "brain"}])
     calls = []
     rep = _run(job, jobs, runs, projs, executor=_ok_executor(calls))
-    assert rep["refused"] == 1
-    assert calls == []
-    assert job["status"] == "failed"
+    assert rep["refused"] == 0
+    assert rep["done"] == 2
+    assert job["status"] == "done"
 
 
 # --- Resume ----------------------------------------------------------

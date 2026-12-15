@@ -568,7 +568,8 @@ class ThinkerTestCase(unittest.TestCase):
         out = st.thinker_tick(base=self.base,
                               switches={"initiative": False})
         self.assertEqual(out, {"checked": [], "reviewed": [],
-                               "proposed": [], "announcements": []})
+                               "proposed": [], "announcements": [],
+                               "keep_round": None})
 
 
 class ThinkerHookTestCase(unittest.TestCase):

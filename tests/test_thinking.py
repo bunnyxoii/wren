@@ -87,9 +87,10 @@ def test_loop_runs_thought_action_observation_final(tmp_path):
     assert "espresso" in step["observation"].lower()
 
 
-def test_step_cap_stops_the_loop_and_summarises(tmp_path):
-    """A brain that never finishes gets stopped at the cap —
-    it summarises instead of looping forever."""
+def test_no_step_cap_same_call_same_result_is_stuck(tmp_path):
+    """No cap (Bunny, Dec 14): a brain repeating the same call
+    with the same result is stuck, not capped — it summarises
+    plainly instead of looping forever."""
     store = _store_with(["User likes espresso."])
     brain = _scripted_brain([
         {"thought": "Still looking.",
@@ -99,8 +100,8 @@ def test_step_cap_stops_the_loop_and_summarises(tmp_path):
     result = thinking.run_react(
         "What coffee do they like?", brain,
         ctx=_ctx(tmp_path, store), store=store, max_steps=3)
-    assert result["stopped"] == "step_cap"
-    assert len(result["steps"]) == 3
+    assert result["stopped"] == "stuck"
+    assert len(result["steps"]) == 2
     assert result["answer"]  # a summary, not an empty reply
 
 

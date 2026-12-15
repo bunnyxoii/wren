@@ -110,13 +110,9 @@ EMBED_MIN_SIM = 0.15
 DECISION_MAX_TOKENS = 200
 OBSERVATION_MAX_CHARS = 3000
 FILE_READ_MAX_BYTES = 100 * 1024
-# ReAct loop (Nov 21, 2026 — deeper understanding, direction
-# 2): the step budget for one turn's plan → act → observe →
-# reconsider loop. A bound, not a behaviour cap — it exists
-# so a failing loop stops instead of running forever. Three
-# tries is enough for a re-plan to earn its keep; after that
-# the failure is reported plainly and the owner decides.
-MAX_REACT_STEPS = 3
+# ReAct re-planning: NO try limit (Bunny, Dec 14). It ends
+# when a step works, the brain asks/replies, a side-effect
+# re-plan needs her yes, or the same action would repeat.
 
 # --- The registry: the do-channel's shortlist source -----------------
 # Never the whole capability catalogue. Each entry: name, one-line
@@ -1435,14 +1431,14 @@ def _run_think(args, ctx):
     """The "think" action (V40.7 Slice 3, item H): a task
     that needs working through step by step runs through the
     unified ReAct loop (tools/thinking.py) — Thought -> one
-    tool call -> Observation -> think again, step cap 8.
+    tool call -> Observation -> think again, no step limit.
     The loop's answer rides back as the observation, so the
     talk brain reports it in its own words; a loop that
     stopped to ask (a destructive action needing a yes, or
     something missing) comes back as a successful observation
     carrying the question — the question is what the owner
     needs to hear, not a failure to re-plan. A loop that hit
-    the step cap comes back not-ok with its summary, and the
+    a stuck loop comes back not-ok with its summary, and the
     harness's re-plan may try something else once. Never
     raises."""
     task = (args.get("task") or "").strip()
@@ -1842,8 +1838,7 @@ def execute(action, args, switches, decision=None, decision_prompt=None,
     "via_bigger_brain", "lessons", "verification", "steps",
     "question"}. ReAct loop (Nov 21): a failed or empty step is
     observed into the situation model and re-planned (reasoning
-    brain first, decide slot fallback), at most MAX_REACT_STEPS
-    tries; a re-plan that would run a side-effect action, or a
+    brain first, decide slot fallback), with no try limit; a re-plan that would run a side-effect action, or a
     re-plan that picks "ask", returns action "ask" with the
     question instead of running. "steps" is the per-step trace
     ([{"action", "ok", "observation", "error"}]); "question"
@@ -1913,10 +1908,9 @@ def execute(action, args, switches, decision=None, decision_prompt=None,
                     "error": None, "via_bigger_brain": via_bigger,
                     "lessons": "", "verification": None, "steps": [],
                     "question": None}
-        # ReAct loop (Nov 21, deeper understanding, direction
-        # 2): run, observe, re-plan on failure — at most
-        # MAX_REACT_STEPS tries, then the failure is reported
-        # plainly. The first action runs under the TRY rule
+        # ReAct loop: run, observe, re-plan on failure — no
+        # try limit (Bunny, Dec 14); ends on success, ask,
+        # reply, side-effect yes, or a repeated action. The first action runs under the TRY rule
         # exactly as before (a guess runs and says so); only a
         # RE-PLAN that would run a side-effect action stops and
         # asks the owner instead. A refused or never-run action
@@ -1926,7 +1920,9 @@ def execute(action, args, switches, decision=None, decision_prompt=None,
         outcome, observation, verification, lessons = (
             None, "", None, "")
         current_action, current_args = action, args
-        for _step_no in range(MAX_REACT_STEPS):
+        _tried_actions = set()
+        while True:
+            _tried_actions.add(current_action)
             outcome, observation, verification, lessons = \
                 _run_one_step(current_action, current_args,
                               switches, base, asked, store=store,
@@ -1938,8 +1934,6 @@ def execute(action, args, switches, decision=None, decision_prompt=None,
                           "error": outcome.get("error") or ""})
             if outcome.get("ok") and \
                     (outcome.get("observation") or "").strip():
-                break
-            if _step_no >= MAX_REACT_STEPS - 1:
                 break
             replan = _replan_decision(
                 asked, current_action, outcome.get("error") or "",
@@ -1960,7 +1954,7 @@ def execute(action, args, switches, decision=None, decision_prompt=None,
                         "lessons": lessons,
                         "verification": verification, "steps": steps}
             pick = replan["action"]
-            if pick == current_action or pick not in allowed \
+            if pick in _tried_actions or pick not in allowed \
                     or pick not in _ACTION_BY_NAME:
                 break
             pick_entry = _ACTION_BY_NAME[pick]

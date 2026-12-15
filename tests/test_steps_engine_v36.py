@@ -89,7 +89,7 @@ def test_reset_step_budget_repairs_a_legacy_job(tmp_path):
     assert job["steps_used_total"] == 9
 
 
-def test_resumed_job_gets_a_fresh_budget_for_remaining_steps(tmp_path):
+def test_resumed_job_runs_remaining_steps_no_cap(tmp_path):
     # The V34 wart: a job resumed with steps_used=9 died on
     # arrival. Now the remaining steps run, and the lifetime
     # total still counts everything the job really used.
@@ -106,15 +106,14 @@ def test_resumed_job_gets_a_fresh_budget_for_remaining_steps(tmp_path):
     assert job["steps_used_total"] == 11
 
 
-def test_budget_still_stops_a_single_run_at_ten(tmp_path):
+def test_no_budget_single_run_past_ten(tmp_path):
     jobs, runs, projs = _dirs(tmp_path)
     job = _job([{"text": "Step %d" % i, "tool": "brain"}
                 for i in range(12)])
     calls = []
     rep = _run(job, jobs, runs, projs, executor=_ok_executor(calls))
-    assert len(calls) == 10
-    assert job["status"] == "needs_you"
-    assert "step budget reached" in (job["stop_reason"] or "")
+    assert len(calls) == 12
+    assert job["status"] == "done"
 
 
 # --- Verify after every step --------------------------------------------
@@ -213,13 +212,13 @@ def test_unverified_step_in_a_run_counts_as_failed(tmp_path):
                verify_fn=None, draft_fn=lambda t: "",
                switches=dict(ON, unattended=True))
     assert rep["failed"] == 1
-    assert job["steps"][0]["status"] == "failed"
+    assert job["steps"][0]["status"] == "needs_you"
     assert "could not verify" in job["steps"][0]["note"]
 
 
-# --- Fail small: one re-plan per item, one lesson -------------------------
+# --- Fail small: parked step, one lesson -------------------------
 
-def test_day_runner_gets_one_replan_per_item(tmp_path):
+def test_day_runner_max_replans_ignored_no_cap(tmp_path):
     jobs, runs, projs = _dirs(tmp_path)
     job = _job([{"text": "Search for brackets", "tool": "search"}])
 
@@ -231,9 +230,10 @@ def test_day_runner_gets_one_replan_per_item(tmp_path):
                draft_fn=lambda t: "1. Try again differently "
                                   "(tool: search)",
                max_replans=1)
+    # max_replans ignored (no cap): one different re-plan,
+    # then the same approach parks the step needs-you.
     assert job["replans"] == 1
-    assert job["status"] == "failed"
-    assert "re-planned once" in (job["stop_reason"] or "")
+    assert job["status"] == "needs_you"
 
 
 def test_failed_job_writes_one_lesson(tmp_path):
@@ -246,7 +246,7 @@ def test_failed_job_writes_one_lesson(tmp_path):
 
     _run(job, jobs, runs, projs, executor=fail_exec,
          draft_fn=lambda t: "")
-    assert job["status"] == "failed"
+    assert job["status"] == "needs_you"  # parked, lesson still written
     from tools import corrections as corr
     lessons = corr.lessons_for("steps-steps-test-shelf",
                                base=jobs.parent)
@@ -268,7 +268,7 @@ def test_verify_is_the_single_lesson_writer(tmp_path):
 
     _run(job, jobs, runs, projs, executor=fail_exec,
          draft_fn=lambda t: "")
-    assert job["status"] == "failed"
+    assert job["status"] == "needs_you"  # parked, lesson still written
     assert job.get("verify") is not None
     assert job["verify"].get("checked") is True
     assert job["verify"].get("verified") is False
@@ -294,7 +294,7 @@ def test_lessons_shown_before_next_run_and_in_replan(tmp_path):
 
     _run(job1, jobs, runs, projs, executor=fail_exec,
          draft_fn=lambda t: "")
-    assert job1["status"] == "failed"
+    assert job1["status"] == "needs_you"
 
     prompts = []
     calls = {"n": 0}
@@ -372,9 +372,9 @@ def test_needs_you_job_writes_no_lesson(tmp_path):
                            base=jobs.parent)["status"] == "ok"
 
 
-def test_default_replan_cap_is_still_two(tmp_path):
-    # The engine's tested contract is unchanged; the day
-    # runner opts into one via max_replans=1.
+def test_no_replan_cap_same_approach_parks(tmp_path):
+    # No cap (Bunny, Dec 14); max_replans is ignored. The same
+    # replacement offered twice parks the step, never loops.
     jobs, runs, projs = _dirs(tmp_path)
     job = _job([{"text": "Search for brackets", "tool": "search"}])
 
@@ -384,5 +384,5 @@ def test_default_replan_cap_is_still_two(tmp_path):
 
     _run(job, jobs, runs, projs, executor=fail_exec,
          draft_fn=lambda t: "1. Try again differently (tool: search)")
-    assert job["replans"] == 2
-    assert "re-planned twice" in (job["stop_reason"] or "")
+    assert job["replans"] == 1
+    assert job["status"] == "needs_you"

@@ -2692,6 +2692,32 @@ class WrenGui:
             sw = switches_info.read_switches()
             ok, _reason = thinkmod.proactive_allowed(sw)
             if not ok:
+                # Keep-thinking (V40.20): her ask runs even
+                # when think-and-speak is off. One round per
+                # tick, never while busy chatting.
+                try:
+                    from tools import standing_tasks as _stmod2
+                    if _stmod2.list_keep(BASE) and not runnermod.generation_busy():
+                        def _kgen(prompt):
+                            try:
+                                g = brain.generate("chat", prompt, max_tokens=400)
+                                return g.get("text", "") if isinstance(g, dict) else ""
+                            except Exception:
+                                return ""
+                        _res = _stmod2.thinker_tick(
+                            base=BASE, generate_fn=_kgen, switches=sw,
+                            busy_fn=lambda: bool(runnermod.generation_busy()))
+                        for _note in (_res or {}).get("announcements") or []:
+                            try:
+                                from tools import thought_tray as _tray
+                                _tray.park({"text": _note, "topic": _note[:40],
+                                            "is_question": False,
+                                            "source": "keep thinking",
+                                            "kind": "standing-task"})
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
                 return
         except Exception:
             return

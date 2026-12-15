@@ -162,7 +162,7 @@ FEATURES = {
             "'Stop' stops it. Buying, posting, sending, logging "
             "in, and private data never run silently — they stay "
             "'needs you'. A task can have a plan: press 'Plan "
-            "steps' and the brain drafts 3-7 steps, shown to you "
+            "steps' and the brain drafts as many steps as needed (no step limit), shown to you "
             "first, and nothing runs until you press Go. The "
             "automation switch must be on (default OFF). The "
             "day's work is separate: a tasks file on the Desktop, "

@@ -63,6 +63,7 @@ _DEFAULTS = {
     # --- initiative (V40.10): Wren acts on its own ideas.
     # Default OFF.
     "initiative": False,
+    "keep_thinking": True,
     # --- reach out (V40.10): Wren contacts people on its own
     # initiative. Default OFF.
     "reach_out": False,
@@ -388,6 +389,9 @@ SWITCHES = (
     {"key": "initiative",
      "label": "Initiative (act on its own ideas)",
      "explanation": "Lets Wren act on its own ideas, not only when you ask — starting something it thinks of, then telling you plainly what it did. Unsafe ideas go to the review list instead of running, and anything it does on its own is written in its action record. Money is never moved on its own — that only ever happens when you ask. You can always brush an idea off, and a brushed-off idea never comes back. Off means Wren only ever acts when you ask. The Master switch still stops it."},
+    {"key": "keep_thinking",
+     "label": "Keep thinking / keep working (no limit)",
+     "explanation": "When you say 'keep thinking about ...' or 'keep working on ...', Wren thinks a piece, does other things, comes back and thinks more, over and over with no limit on rounds or time, saving its progress each time, until it is solved or you say stop. Talking to Wren always comes first. On by default because your asking is the permission. Off means Wren cannot keep thinking in the background at all. The Master switch still stops it."},
     {"key": "reach_out",
      "label": "Reach out (contact people on its own)",
      "explanation": "Lets Wren contact people on its own initiative — sending a message to someone you have named and trust, when it has something real to tell them. It never guesses a person, never contacts a stranger, and every message it sends is written down and announced to you plainly. If it decides not to reach out, it remembers why. Off means Wren never sends a message unless you tell it to. The Master switch still stops it."},
@@ -451,7 +455,7 @@ SWITCHES = (
     {"key": "automation",
      "label": "Automation (steps engine)",
      "explanation": "Lets Wren work a task as a plan of steps — "
-                    "the brain drafts 3–7 steps on its own first, "
+                    "the brain drafts as many steps as the task needs on its own first — no step limit, "
                     "then Wren runs the plan on its own, no waiting "
                     "on you to say yes to the plan. Off means no "
                     "step plan runs at all. The Master switch still stops it."},

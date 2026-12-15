@@ -24,9 +24,9 @@ work the best you can", she can change any of these later):
    says so.
 
 Shape (from the research): a day is a LOOP over small jobs,
-not one big plan — the 10-step budget forbids one big plan.
+not one big plan — small checkable items, no step limit (Bunny, Dec 14).
 Each item is one small job (its own steps-engine job, with
-its own step budget — see steps_engine.reset_step_budget).
+its own step count — no cap; see steps_engine).
 The day-state is a FILE ON DISK (durable, re-readable,
 survives restarts and crashes): the original instruction in
 her words, the canonical intent, constraints, and the
