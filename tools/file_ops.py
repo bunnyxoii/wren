@@ -194,7 +194,10 @@ def _find_file(name, base=None):
             if direct.is_file() and direct not in found:
                 found.append(direct)
         if found:
-            return found
+            # Deterministic order (Dec 19 GPU test: rglob /
+            # root order flipped garden/kitchen between
+            # machines) — sorted by path, same every time.
+            return sorted(found, key=lambda p: str(p))
         # A bare name in a subfolder ("notes.txt" under
         # projects/<folder>/) — the direct check only looks at
         # the top of each root, so it was invisible. A bare stem
@@ -223,7 +226,11 @@ def _find_file(name, base=None):
                 continue
             if len(exact) + len(stem) >= 20:
                 break
-        return exact + stem
+        # Exact matches first, each group sorted by path so
+        # the order (and the which-one question built from
+        # it) is the same on every machine.
+        return (sorted(exact, key=lambda p: str(p))
+                + sorted(stem, key=lambda p: str(p)))
     except Exception:
         return []
 

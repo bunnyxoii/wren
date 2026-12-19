@@ -302,7 +302,7 @@ def test_always_listening_refuses_when_hearing_cannot_start(monkeypatch):
 
 # --- docs ----------------------------------------------------------
 
-def test_features_heading_count_stays_96():
+def test_features_heading_count_stays_98():
     """The Learned voice section (Nov 16, V28, item 8) adds one
     ### heading, the Self-summary section (Nov 16, V28, item 9)
     adds one, and the Watch-and-listen section (Nov 16, V28,
@@ -314,13 +314,16 @@ def test_features_heading_count_stays_96():
     Robot Body section, so the count moves 95 -> 96. Before that, 91 once the
     Pictures and files in chat section (Nov 15, V26) added its
     heading on top of the Trust section (Nov 15) and the
-    Machine learning section (Nov 15, Stage 2)."""
+    Machine learning section (Nov 15, Stage 2). V40.20 adds
+    the Keep thinking section (96 -> 97) and the Dec 19 fix
+    round adds the Voice — real-time (voice_native) section
+    (97 -> 98)."""
     text = (BASE / "SWITCHES_AND_FEATURES.md").read_text(
         encoding="utf-8")
     headings = [line for line in text.splitlines()
                 if line.startswith("### ")]
-    assert len(headings) == 96, (
-        "features file has %d ### headings, expected 96"
+    assert len(headings) == 98, (
+        "features file has %d ### headings, expected 98"
         % len(headings))
     assert "Always-listening voice mode" in text
     assert "best with headphones" in text.lower()

@@ -759,6 +759,8 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
         tasks.sort(key=lambda t: (float(t.get("last_round_at") or 0),
                                   int(t.get("id") or 0)))
         task = tasks[0]
+        import time as _round_time
+        _round_started = _round_time.monotonic()
         if task.get("origin") == "self" and not (switches or {}).get("initiative", False):
             return None
         import time as _time
@@ -768,6 +770,8 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
         # replan (new next step) / ask (park) / stop. Conversation
         # already won above via busy_fn.
         _change_note = ""
+        _change_lesson_id = ""
+        _change_verdict = {}
         if change_fn is not None:
             try:
                 _raw = change_fn(task)
@@ -776,27 +780,81 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
             from tools import change_watch as _cw
             _signals = _cw.normalize_signals(_raw)
             if _signals:
+                # Change-why learning: recall held possibilities
+                # / outcomes from similar changes first, remember
+                # this change's thinking after.
+                _goal = (task.get("instruction")
+                         or task.get("title") or "")
+                _past = _cw.recall_similar(
+                    base, _signals, goal=_goal, switches=switches)
+                _topics = _cw.recall_conversation_topics(
+                    base, _signals, goal=_goal,
+                    switches=switches)
                 _verdict = _cw.reassess(
-                    _signals,
-                    goal=task.get("instruction") or task.get("title"),
+                    _signals, goal=_goal,
                     done=list(task.get("figured_out") or []),
                     remaining=list(
                         task.get("still_to_figure_out") or []),
                     next_step=task.get("next_step") or "",
-                    generate_fn=generate_fn, switches=switches)
+                    generate_fn=generate_fn, switches=switches,
+                    past_lessons=_past,
+                    conversation_topics=_topics)
+                _change_verdict = _verdict
+                _lesson = _cw.remember_change(
+                    base, _signals, _verdict, goal=_goal,
+                    context="keep task %s" % task.get("id"),
+                    switches=switches,
+                    conversation_topics=_topics)
+                _change_lesson_id = (_lesson or {}).get("id") or ""
                 _cw.record_event(base, _signals,
                                  _verdict["decision"],
                                  context="keep task %s"
-                                 % task.get("id"))
+                                 % task.get("id"),
+                                 lesson_id=_change_lesson_id,
+                                 verdict=_verdict)
+                _held = ""
+                if _verdict.get("possibilities"):
+                    _held += (" Possibilities: %s."
+                              % " | ".join(
+                                  _verdict["possibilities"]))
+                if _verdict.get("actions_necessary"):
+                    _held += (" Actions necessary: %s."
+                              % " | ".join(
+                                  _verdict["actions_necessary"]))
+                if _verdict.get("lesson"):
+                    _held += (" Lesson held: %s."
+                              % _verdict["lesson"])
+                if _change_lesson_id:
+                    _held += (" (change lesson %s)"
+                              % _change_lesson_id)
                 note_done(base, task["id"],
-                          "Change noticed: %s"
-                          % _verdict["announcement"][:200])
+                          "Change noticed: %s%s"
+                          % (_verdict["announcement"][:200],
+                             _held[:600]))
                 if _verdict["decision"] == "stop":
                     stop(base, task["id"], by="change noticed")
+                    if _change_lesson_id:
+                        _cw.record_outcome(
+                            base, _change_lesson_id,
+                            "keep task stopped after the change "
+                            "was noticed", worked=None,
+                            switches=switches,
+                            duration_s=_round_time.monotonic()
+                            - _round_started)
                     return {"task": task,
                             "rounds": int(task.get("rounds") or 0),
                             "status": "stopped", "figured": "",
                             "next": "",
+                            "change_lesson_id": _change_lesson_id,
+                            "possibilities": list(
+                                _verdict.get("possibilities")
+                                or []),
+                            "actions_necessary": list(
+                                _verdict.get("actions_necessary")
+                                or []),
+                            "lesson": _verdict.get("lesson") or "",
+                            "suggestion": _verdict.get(
+                                "suggestion") or "",
                             "announcement": _verdict["announcement"]}
                 if _verdict["decision"] == "ask":
                     _update_keep(
@@ -805,12 +863,33 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
                         or _verdict["announcement"],
                         last_round_at=_time.time(),
                         last_done=_now())
+                    if _change_lesson_id:
+                        _cw.record_outcome(
+                            base, _change_lesson_id,
+                            "keep task parked to ask Bunny: %s"
+                            % (_verdict.get("question") or ""),
+                            worked=None, switches=switches,
+                            duration_s=_round_time.monotonic()
+                            - _round_started)
                     return {"task": task,
                             "rounds": int(task.get("rounds") or 0),
                             "status": "needs_you", "figured": "",
                             "next": task.get("next_step") or "",
+                            "change_lesson_id": _change_lesson_id,
+                            "possibilities": list(
+                                _verdict.get("possibilities")
+                                or []),
+                            "actions_necessary": list(
+                                _verdict.get("actions_necessary")
+                                or []),
+                            "lesson": _verdict.get("lesson") or "",
+                            "suggestion": _verdict.get(
+                                "suggestion") or "",
                             "announcement": _verdict["announcement"]}
                 if _verdict["decision"] == "replan":
+                    # Only steps/why become the next step —
+                    # actions_necessary is held information, a
+                    # forbidden action there never becomes work.
                     _new_next = (_verdict.get("steps_text") or
                                  _verdict.get("why") or "").strip()
                     if _new_next:
@@ -838,6 +917,14 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
             _update_keep(base, task["id"], parked_reason=parked,
                          last_round_at=_time.time(),
                          last_done=_now())
+            if _change_lesson_id:
+                from tools import change_watch as _cw_out
+                _cw_out.record_outcome(
+                    base, _change_lesson_id,
+                    "round parked: brain gave no answer after "
+                    "the change", worked=None, switches=switches,
+                    duration_s=_round_time.monotonic()
+                    - _round_started)
             note_done(base, task["id"],
                       "Thinking round parked: no brain answer.")
             return {"task": task,
@@ -860,6 +947,13 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
                   "still_to_figure_out": still,
                   "next_step": parsed["next"] or task.get("next_step") or "",
                   "last_round_at": _time.time(),
+                  "last_round_duration_s": round(
+                      _round_time.monotonic() - _round_started, 3),
+                  "total_round_duration_s": round(
+                      float(task.get("total_round_duration_s")
+                            or 0)
+                      + _round_time.monotonic()
+                      - _round_started, 3),
                   "last_done": _now()}
         announcement = ""
         status = parsed["status"]
@@ -906,9 +1000,30 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
             _update_keep(base, task["id"], **fields)
         note_done(base, task["id"],
                   "Thinking round %d: %s" % (rounds, parsed["figured"][:160]))
+        if _change_lesson_id:
+            from tools import change_watch as _cw_out
+            _cw_out.record_outcome(
+                base, _change_lesson_id,
+                "thinking round after the change finished "
+                "with status %s" % status,
+                worked=True if status == "solved" else None,
+                switches=switches,
+                duration_s=_round_time.monotonic()
+                - _round_started)
         return {"task": task, "rounds": rounds, "status": status,
                 "figured": parsed["figured"],
                 "next": fields["next_step"],
+                "change_lesson_id": _change_lesson_id,
+                "possibilities": list(
+                    _change_verdict.get("possibilities") or []),
+                "actions_necessary": list(
+                    _change_verdict.get("actions_necessary")
+                    or []),
+                "lesson": _change_verdict.get("lesson") or "",
+                "suggestion": _change_verdict.get(
+                    "suggestion") or "",
+                "duration_s": round(
+                    _round_time.monotonic() - _round_started, 3),
                 "announcement": announcement}
     except Exception:
         return None
@@ -1110,18 +1225,32 @@ def thinker_tick(base=None, generate_fn=None, check_fn=None,
 # ------------------------------------------------------------------
 
 _PROPOSAL_PROMPT = (
-    "Looking at my active standing tasks and what I have been "
-    "doing, is there anything that needs ongoing doing — "
-    "something I should keep doing on my own until told to "
-    "stop? Reply with exactly one line: 'PROPOSE: <short "
-    "title> | <what to do, in plain words> | <why, in my own "
-    "words>' — or reply 'NONE' when nothing needs ongoing "
-    "doing. Only propose something small, safe, and clearly "
-    "useful; never money, never anything that sends, buys, "
-    "or deletes.")
+    "Think in your own words, Wren. Looking at my active "
+    "standing tasks, what Bunny and I talked about, changes "
+    "I noticed before (possibilities I held, how long things "
+    "took, what worked and what did not), and what I have "
+    "been doing: is there anything that needs ongoing doing "
+    "— something I should keep doing on my own until told "
+    "to stop — or one suggestion of your own you want to "
+    "offer Bunny? Reply with exactly one line: "
+    "'PROPOSE: <short title> | <what to do, in plain words> "
+    "| <why, in my own words>' for ongoing doing, or "
+    "'SUGGEST: <your own idea> | <why, in my own words>' "
+    "for a one-off suggestion — or reply 'NONE' when you "
+    "genuinely have nothing. A suggestion is only an idea "
+    "for Bunny's yes or no; it never runs anything. Only "
+    "propose something small, safe, and clearly useful; "
+    "never money, never anything that sends, buys, shares, "
+    "logs in, or deletes on your own — if an idea touches "
+    "those, it is a SUGGEST for her yes first, never a "
+    "PROPOSE. Do not invent talk, changes, or durations "
+    "that are not written below.")
 
 _PROPOSAL_RE = re.compile(
     r"^\s*PROPOSE\s*:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*$",
+    re.I | re.M)
+_SUGGEST_RE = re.compile(
+    r"^\s*SUGGEST\s*:\s*(.+?)\s*\|\s*(.+?)\s*$",
     re.I | re.M)
 
 
@@ -1156,7 +1285,8 @@ def review_proposals(base=None, generate_fn=None, switches=None):
         if generate_fn is None:
             return out
         switches = switches or {}
-        if not switches.get("initiative", False):
+        if switches.get("master") is False \
+                or not switches.get("initiative", False):
             return out
         data = load(base)
         last = str(data.get("last_proposal_asked") or "")
@@ -1173,12 +1303,41 @@ def review_proposals(base=None, generate_fn=None, switches=None):
                                    % (t.get("title"),
                                       t.get("instruction"))
                                    for t in active))
+        # Think with what was talked about and what changes
+        # taught (possibilities, durations, outcomes) — door
+        # retrieval only, brain decides. Best effort.
+        try:
+            from tools import change_watch as _cw_own
+            _topics = _cw_own.recall_conversation_topics(
+                base, goal=" ".join(
+                    str(t.get("title") or "") for t in active),
+                n=5, switches=switches)
+            if _topics:
+                prompt += _cw_own._conversation_block(_topics)
+            _lessons = _cw_own.recent_change_lessons(
+                base, n=5, switches=switches)
+            if _lessons:
+                prompt += _cw_own._past_lessons_block(_lessons)
+        except Exception:
+            pass
         try:
             text = generate_fn(prompt)
         except Exception:
             return out
         text = (text or "").strip()
         if not text:
+            return out
+        suggest = _SUGGEST_RE.search(text)
+        if suggest:
+            from tools import change_watch as _cw_sug
+            made = _cw_sug.make_own_suggestion(
+                base, suggest.group(1).strip(),
+                why=suggest.group(2).strip(),
+                switches=switches, context="own thinking")
+            if made:
+                out.append({"task": None, "suggestion": made,
+                            "announcement":
+                            made["announcement"]})
             return out
         match = _PROPOSAL_RE.search(text)
         if not match:
@@ -1194,6 +1353,7 @@ def review_proposals(base=None, generate_fn=None, switches=None):
         if not ok:
             return out
         announcement = (
+            "My own idea — not something you asked for. "
             "I started a standing task on my own: \"%s\" — %s. "
             "Say 'stop %s' any time to end it."
             % (result.get("title"), reason,

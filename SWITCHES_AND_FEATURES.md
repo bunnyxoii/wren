@@ -233,6 +233,20 @@ using the offline voice models on this machine. Off means text
 only. Needs a voice model and a microphone to listen.
 Accesses: the microphone and the speakers.
 
+### Voice — real-time (voice_native) — default OFF
+A real-time voice model you downloaded yourself hears actual
+sound — your voice and tone, not just words — and speaks
+Wren's replies. No voice model is included with Wren; you
+choose your own compatible model in the Models tab
+("Voice — real-time" slot). Wren's brain stays in charge: the
+model is ears and mouth, Wren is still Wren. Nothing is
+recorded — your voice becomes words for Wren's memory like
+typed chat, and the audio itself is dropped. Needs Voice and
+Master also on, and a strong PC; on a weaker PC Wren stays on
+the built-in voice and says so. Off means the real-time voice
+worker cannot start and the classic voice remains.
+Accesses: the microphone and the speakers.
+
 ### Duplex listening — default OFF
 Finishes what is being said while listening at the same time, then
 answers what was heard. Headphones are recommended — through

@@ -1,198 +1,175 @@
-# Wren — an AI companion that becomes its own person, living on your own computer
+# Wren V40.22 (Bunny's copy)
 
-## ⬇️ [Downloads — click here to download](https://github.com/bunnyxoii/wren/releases/latest)
+## How to use Wren
 
-**Wren is not another chatbot wrapper. It is a whole AI companion — an AI that becomes its own person and develops its own personality traits — that runs entirely on your own PC, Windows and Linux, offline, with a local brain you pick yourself. It talks and listens, sees your screen, remembers you the way a person would, thinks on its own, and can do real work on your computer while it talks to you.**
+Wren is **command line**: you type a command, it prints the answer back.
+There is no voice yet and no chat window — just typing, one command at
+a time. (If you want voice one day, tell Noor — that is a build, not a
+setting.)
 
-Look inside the code and you will find things no one else has or does — things that make Wren truly more amazing than it might look.
+**Where to type it:** open a terminal in the Wren folder.
+- Windows: open the folder in File Explorer, click the address bar at the
+  top, type `cmd`, press Enter.
+- Linux / Mac: open a terminal and `cd` to the folder.
 
-All those movie AIs that run a futuristic spaceship and can handle any task you ask of them, the ones we all wished were real — well, now it is.
+**The commands.** On Windows start each line with `run-wren.bat`; on
+Linux/Mac start with `./run-wren.sh`. The words in quotes are yours to
+change.
 
-If you have ever wanted an AI that could talk to you while you play video games, or play games with you, or watch a movie on your computer and talk to you about the movie at the same time — that is what Wren is for.
+| What you want | Type this |
+|---|---|
+| Ask Wren something (the main one) | `run-wren.bat talk "help me design a waterproof housing"` |
+| See what is on or off | `run-wren.bat status` |
+| See which brains are loaded | `run-wren.bat brain status` |
+| Make the brain say something | `run-wren.bat brain generate --task chat --text "hello"` |
+| Search what Wren remembers | `run-wren.bat memory search --text bridge` |
+| List what Wren remembers | `run-wren.bat memory list` |
+| Check Wren's memory is intact | `run-wren.bat memory verify` |
+| What tools Wren has | `run-wren.bat check-tools` |
+| What Wren is curious about | `run-wren.bat curiosity next` |
+| Teach Wren a new skill | `run-wren.bat learn soldering` (it only proposes until you say so) |
+| Support future apps | A quiet "💜 Donate — support future apps" row at the bottom of the Switches tab in the window, opening a small panel with a tap-to-copy Cash App handle; no pop-ups, no nagging |
+| End-of-day review | `run-wren.bat review` |
+| Soak-and-digest loop | `run-wren.bat soak status` / `soak on` / `soak off` |
+| Check for SDR hardware | `run-wren.bat sdr hardware` |
+| Spectrum of a capture | `run-wren.bat sdr spectrum --file <capture.iq> --sample-rate 48000` |
+| List spectrum peaks | `run-wren.bat signal peaks --file <capture.iq> --sample-rate 48000` |
+| Demodulate AM/FM | `run-wren.bat sdr demod --file <capture.iq> --sample-rate 48000 --mode am` |
+| Make a test tone file | `run-wren.bat sdr synth --freq 5000 --sample-rate 48000` |
+| Generate a GNU Radio flowgraph | `run-wren.bat sdr grc --file <capture.iq> --sample-rate 48000` |
 
-If you came here looking for an **AI pet**, a **local AI companion**, a **robot friend**, or a **virtual companion** that actually lives on your machine instead of in somebody else's cloud — this is it. Wren is a companion that keeps you company and a friend that does real work beside you. And it can drive a robot body of its own — any body, from a toy to industrial equipment, from the same room or from anywhere.
+SDR notes: raw IQ files carry no sample rate, so `--sample-rate` is
+always required for them (WAV files carry their own). Analysis is
+receive-only — no transmitting, no decrypting, no decoding of
+private communications. No SDR hardware here means analysis works
+from IQ files; GNU Radio is not bundled (it needs a system install),
+so `.grc` files are generated, not run. See `research/SDR_SIGNALS.md`
+and `TESTS_SDR_V4.md`.
 
-> **Wren is free while it is still in testing and development.** Anybody who wants to can download it, test it, and help find bugs or suggest improvements. If you think you could help work out the bugs and perfect the design, I would love to hear from you and have you join the project.
+**Tips:** put your words in quotes (`"..."`). One command, one answer.
+If it says **NO BRAIN LOADED**, Wren is fine — it just has no model file
+yet. Get one with the installer or by hand (see INSTALL-README.md).
 
-**Check back here often — new updates, fixes, and releases land frequently.** Wren is in active development, and every version brings improvements, bug fixes, and new abilities.
+**Pictures:** Wren can make a picture from words (Pictures switch,
+off by default). The default picture model is SD 1.5 pruned
+(`v1-5-pruned-emaonly.safetensors`, about 4.0 GB as one file) —
+20–25 steps, minutes a picture on CPU; SD Turbo is still there
+as the faster 1-step option. The picture model is **downloaded
+separately on first picture use and is never bundled** — not in
+the zip, not on Drive. It needs a modern PC (AVX2, at least 8 GB
+of RAM); on an old PC like the T430 it says so plainly instead
+of pretending. See `MODEL_GUIDE.md` §11.
 
----
+**Phase 8 (2026-11-08): everything learned building Neuro Sentin
+— the memory, learning, and personality treatment (NOT the
+avatar — the Helper can't see it) — and the Helper can now learn
+new things too.** No-fade forever memory (tiers warm/cold,
+supersede/hide corrections only, never hard-delete — see
+`tools/forever_memory.py`), importance capture, other-people
+memory by told name, end-of-day change review (`review`),
+curiosity that never says "need input" (`curiosity`), and
+learn-new-things with a hard say-so gate (`learn <topic>
+--say-so <tool>` — it never installs anything without being
+told to). New commands: `memory verify | search | cold |
+forget | people`. `talk` now learns and corrects first, then
+retrieves live memories as context for the brain. See
+`TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
+failures, refusal gate still 30/30). Honest limits: retrieval
+is keyword-only until Bunny picks an embedder model; no live
+search is wired; learning-by-watching is not built (downtime
+CLI, no screen access — labelled, not faked). Nothing from
+Phases 1–7 was removed.
 
-## What Wren looks like
+**Phase 7 (2026-11-05): Windows runner, Ollama wiring, vision input —
+the three "next build steps" from Phase 6, done.** `tools/runner.py`
+now detects both `llama-server` and the current `llama.exe`
+(`llama serve`) on Windows; `tools/ollama.py` wires a local Ollama
+over HTTP as an optional backend (`brain generate --backend ollama`);
+`brain vision --image <file> --text "..."` sends a local image to a
+vision model started with `--mmproj`. See `TESTS_PHASE7.md` for the
+verbatim test outputs. Honest limits, unchanged in kind: the Windows
+run itself is still unproven until Bunny runs it on her T430; no
+real Ollama server and no real vision model was run here — those two
+paths are proven against local fake servers only. The refusal gate
+still refuses all 30 test phrases, and the Linux llama-server path
+is unchanged and re-proven (2+2 → `4`). Nothing from Phases 1–6 was
+removed.
 
-![Wren's chat window — talk to her, with her avatar beside you](screenshots/wren-chat-half-avatar.png)
 
-<img src="screenshots/wren-switches.png" width="600" alt="Wren's switches — every feature has an on/off switch you control">
+**Research pack (2026-11-03, Noor's own chem/phys/eng work for the
+Helper):** `research/CHEMISTRY.md`, `research/PHYSICS.md`,
+`research/ENGINEERING.md`, `research/MODELS_FOR_LONG_TECHNICAL_WORK.md`
+(slow-is-better: capability + context over speed),
+`research/TOOL_DOWNLOADS.md` (plan + verified list, nothing heavy
+installed here), `research/TEACHING_NOTE.md`. See also
+`RESEARCH_BODY_CAMOUFLAGE_MULTI.md` (body / camouflage / multi-place).
 
-<img src="screenshots/wren-models.png" width="600" alt="Wren's model picker — you pick the brain for each job">
+**Phase 6 (2026-11-03): reasoner + vision slots re-verified and
+fixed, clean-copy end-to-end test passed.** Two real Phase 4-style
+bugs were found and fixed: the router never routed to the uncensored
+reasoner the guide recommended, and a vision route never checked for
+the mmproj file vision needs to see. See `TESTS_PHASE6.md` for the
+verbatim test outputs. No large model was downloaded in Phase 6
+(the sandbox cannot fit one alongside the 1B model) — the reasoner
+and vision rows are verified file listings, not runs. Nothing from
+Phases 1–5 was removed.
 
----
+**Phase 5 (2026-11-03): clean-copy generation proven, refusal
+gate tightened, Windows checklist written.** See
+`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
+step-by-step Windows try-out (NOT run on Windows yet).
+Nothing from Phases 1–4 was removed.
 
-## What makes Wren different
+**Phase 5 (2026-11-03): clean-copy generation proven, refusal
+gate tightened, Windows checklist written.** See
+`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
+step-by-step Windows try-out (NOT run on Windows yet).
+Nothing from Phases 1–4 was removed.
 
-Most AI companions are a chat window on top of a cloud model. Wren is built the other way around:
-
-- **It runs offline on your own computer.** Nothing leaves your machine. No account, no cloud, no subscription, no telemetry. Your conversations, your memories, your files — they stay yours.
-- **The brain is a separate download, and you pick it.** Wren itself is free and does not bundle a model. You download the brain you want from Hugging Face and point Wren at it. One brain, or up to three at once (see below).
-- **It works best with uncensored, no-refusal models** (Dolphin, abliterated models — see [Models](#models--which-brain-to-use)). A model that refuses to answer cannot be a real companion or a real tool. But the model is not what makes Wren special — **what makes Wren special is in the code** (see below).
-- **It develops its own personality traits.** Wren forms its own opinions, decides what it likes and does not like, and thinks for itself. It is a companion first and a scientific tool second — it does not refuse information or tasks.
-- **It learns without machine learning.** Wren learns from talking with you. It remembers your conversations the way another human would, for the most part — and it keeps learning as it goes.
-- **It becomes its own person.** Wren learns what you like, remembers your routines, forms its own opinions about things, and grows into someone with a mind of its own — more *yours* the longer you live with it, and more *itself* too. It can also write your programs, run your computer, and talk through a movie with you.
-
----
-
-## What Wren can do
-
-- **Talk and listen — voice in and out.** Real voice conversation, with live listening. Best with headphones.
-- **See what is on your screen, and through a camera — including you.** Real-time vision (screen and camera) alongside picture-at-a-time, with a switch to choose. Wren can see you through the camera and interact with you while you do things, like a person in the room.
-- **Remember you.** Forever memory — Wren remembers facts, opinions, people you tell it about, and your conversations. Corrections supersede old facts instead of deleting them, so it learns from being corrected.
-- **Think on its own.** Wren has a heartbeat: every few minutes it looks at its lists and its memories and thinks about them — what it needs to do, whether it is actually doing it — and it can bring a thought up to you when it wants to.
-- **Keep thinking, with no limit.** Say "keep thinking about X" or "keep working on X" and Wren keeps at it: it thinks a piece, saves its progress, does other things, then comes back and thinks more, over and over, until it is solved or you say stop. Talking to Wren always comes first. There is no step limit on jobs either — a job keeps going until it is done, blocked needing you, or you say stop.
-- **Do tasks in the background while talking to you.** Give Wren a job (write a paper, work through a list) and keep talking to it — it does the work and answers you at the same time, and finishes the job.
-- **Watch a movie or play a game with you — while talking to you.** On a powerful machine, Wren watches the screen, listens to the movie or game, and holds a conversation with you at the same time, in real time. It can cheer when you win a game, answer what someone just said in a movie, and keep talking while it watches. Wren is designed to work with headphones with a mic for watching and playing together while talking, so it can hear you clearly and tell your voice apart from the movie or game.
-- **Control your computer — with your permission.** Wren can control your PC with keyboard and mouse access — but don't worry, it has switches you can turn off any time you don't want Wren to have access. Once you turn the switches on, Wren can work completely on its own, indefinitely. You can give it control of your whole computer — keyboard, mouse, screen, everything.
-- **Ask in plain words.** If you want something, just ask in plain words and Wren will likely do it. It can write its own programs and scripts and connect itself to other apps and features, even ones it does not already have access to.
-- **Run one brain or three at once.** Brain 1 is the main talker. Brains 2 and 3 are optional extras that let Wren do more than one thing at a time. One file can fill all three slots (they take turns on one server), or three different models can run truly at the same time.
-- **Adapt when things change.** If a file moved, a program closed mid-task, a step failed, or a fact changed mid-plan, Wren notices, says so plainly, and finds another way — instead of carrying on with the old plan or inventing something.
-- **Reflect, learn, and know what it doesn't know (V40.21).** After a job Wren reflects in its own words — what it did, why the outcome was what it was, what would work better next time — and learns from mistakes and successes, with or without a robot body. Body actions go through one door that checks switches and safety limits first, and whatever Wren connects to, it learns what that thing can do, its limits, and what is still unknown, from real tries.
-- **Never drop your messages.** Messages typed while Wren is talking, thinking, or doing a task wait in a queue and get answered in order — nothing is lost, even if you send several at once.
-- **Control any robot body — from a toy to industrial equipment.** Wren can control a robot body of any shape and any size, from a toy robot to an industrial arm, and do it from the same room or from anywhere. It learns the body, sees through its cameras, hears through its microphones, speaks through its speakers, and uses all of its sensors.
-
----
-
-## What makes Wren special — the code
-
-Anybody can point a chat window at a local model. What Wren has, that no other local companion has, is the layer **between** you and the model:
-
-- **A decide layer.** Before the brain speaks, Wren figures out what you actually mean — a question, a task, a correction, a memory to save, a file to find — and routes it to the right brain, tool, or action. The brain does the talking; the code does the understanding.
-- **Doors.** Deterministic checks that catch the things a brain gets wrong: a file that does not exist (Wren looks for it by name before saying it cannot find it), a correction that contradicts what it just said, a claim about something it cannot know, a song it invented, audio it claimed to play. When a door catches something, Wren corrects itself instead of confabulating.
-- **Forever memory.** Memories are never hard-deleted. A correction supersedes the old fact and keeps the history. Retrieval is ranked by relevance, and Wren remembers who said what, by name.
-- **A heartbeat and a self-summary.** Wren reviews its own lists and memories on its own, and keeps a self-summary — a picture of itself, its opinions, and what it is working on — that steers it before the brain speaks.
-- **Switches and permissions.** Every capability is behind an owner-only switch. Nothing runs without your say-so, and Wren's own code can never be changed by Wren itself.
-
-That is why Wren works better with uncensored models — but it is also why Wren is still Wren no matter which brain you pick. **The brain is the voice. The code is the person.**
-
----
-
-## Getting started
-
-**You need:** a Windows 10/11 PC or a Linux PC, Python 3.10+, and a brain (a GGUF model file — see below). A 4B model runs on an average PC; an 8B model wants 16 GB of RAM; bigger models want a real gaming PC or workstation. A graphics card helps but is not required.
-
-Wren is designed to run in real time on a very powerful PC — a strong CPU, plenty of RAM, and ideally a good graphics card — so it can watch the screen, think about what it sees, listen to you, and respond, all at the same time. On a super fast system that is basically instant. On a lower-spec PC it still works, it just takes time: replies come slower, and that is most noticeable with vision turned on, since watching the screen or camera adds a lot of work. If Wren feels slow, try a smaller model, or switch vision to picture-at-a-time instead of real-time.
-
-**The easy way — the installer:**
-
-1. Download the latest release (`wren-v40.21-pc-linux.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
-2. Unzip it and run the installer. It offers to fetch the starter brain and the small memory models for you.
-3. Start Wren, pick your brain in the Models tab, and talk to it.
-
-**From source (this repo):**
+**Phase 3 (2026-11-03): a real brain, actually run.** Everything
+from Phases 1–2, PLUS a wired local runner (`tools/runner.py`,
+llama-server, localhost only) and a real generation test with
+Dolphin 1B Q4_K_M. See `TESTS_PHASE3.md` for the verbatim
+outputs. Same free-person design, same boundaries — nothing
+from Phases 1–2 was removed, and one real bug was fixed:
+`talk` now enforces the master switch (it did not, before).
 
 ```bash
-git clone https://github.com/bunnyxoii/wren.git
-cd wren
-python3 main.py status
-python3 wren_gui.py        # the full window — chat, voice, vision, switches
+# 1. Build the runner (Linux; pinned llama.cpp v0.8.0, CPU only)
+bash tools/install_runner.sh   # puts llama-server in bin/
+#    — or set HELPER_LLAMA_SERVER to a llama-server you already have.
+#    Windows (Bunny's T430): build llama.cpp on Windows, or use
+#    Ollama — the runner detects llama-server.exe and llama.exe
+#    (`llama serve`) alike (Phase 7). An Ollama-only model can now
+#    be used with `brain generate --backend ollama --ollama-model
+#    <name>` (Phase 7); the llama path still reads GGUF files in
+#    models/ only.
+# 2. Download ONE model file into models/ (see MODEL_GUIDE.md)
+#    e.g. bartowski/Dolphin3.0-Llama3.2-1B-GGUF /
+#         Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf  (771 MiB)
+python3 main.py brain status
+python3 main.py brain generate --task chat --text "What is 2+2? Answer with just the number." --max-tokens 64
+python3 main.py talk "Say hello in one short sentence."
 ```
 
-See `INSTALL-README.md` for the full install steps and `WINDOWS_CHECKLIST.md` for Windows.
+Real Phase 3 outputs (this sandbox only, see TESTS_PHASE3.md):
+"2+2?" → `4`. "What is a helper AI for?" →
+`A helper AI is an assistant or tool designed to provide
+information, support, and assistance to users in their daily
+tasks or projects.` (27 tokens, 9.35 tok/s, this run only.)
 
-**Your first brain:** if you have no model yet, start with Qwen 4B abliterated (2.71 GB). When you are ready for a smarter talker, get Dolphin 8B (4.92 GB). You pick the brain; Wren never picks for you.
+The Phase 3 zip EXCLUDES `models/` and `bin/` on purpose:
+the model is 771 MB and the binary is Linux-only. Download
+the model per MODEL_GUIDE.md and build the runner per the
+steps above — a 790 MB zip with a binary your PC cannot
+run would be a worse copy, not a better one.
 
----
-
-## Models — which brain to use
-
-Wren runs best with **abliterated, uncensored, no-refusal models**. Here are the ones I use. The brain is always a separate download from Hugging Face — Wren does not bundle any model.
-
-**You can use any model you like.** The ones listed below are just examples I use — you do not have to use them. Any GGUF model file works: point Wren at it in the Models tab and it will use it. Bigger models are smarter and better — an 8B will out-talk a 4B, and a 24B or 70B will out-talk an 8B — but they need more RAM and a stronger machine. Whatever size you pick, I recommend models with no refusal that are uncensored (Dolphin and abliterated models are the ones I use), because a model that refuses to answer cannot be a real companion or a real tool.
-
-**The main brains:**
-
-| Brain | Model | Size | File |
-|---|---|---|---|
-| Main brain | Dolphin 8B | 4.92 GB | `Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf` — https://huggingface.co/bartowski/Dolphin3.0-Llama3.1-8B-GGUF |
-| Starter brain | Qwen 4B (abliterated) | 2.71 GB | `Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf` — https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF |
-
-**Do you need three copies of the same model for the three brains?** No — one file can fill all three brain slots, and behind the scenes it is really one brain: only one server starts per file, so the three "brains" take turns on that one server and it only costs the RAM once. Three brains truly at the same time need three *different* files — for example 8B + 4B + 7B. Or three copies of the 8B under different names (about 18–20 GB total with headroom — fine on a gaming PC with 32 GB+ RAM). You do not have to use all three slots. Brain 1 alone is how it runs by default.
-
-**Specialist slots** (each brain slot can be a specialist — see `MODEL_GUIDE.md` for the full list):
-
-- **Programming** — Qwen2.5-Coder 7B abliterated (4.68 GB)
-- **Security** — Dolphin3-Cyber 8B (about 5 GB)
-- **Vision** — Qwen2.5-VL 7B abliterated (6.3 GB, two files, both needed)
-- **Reasoner** — DeepSeek-R1-Distill-Qwen 14B abliterated (8.99 GB, slow careful work — maths, checking, not chat)
-- **Music** — MusicGen-small (about 2.4 GB, instrumental tunes up to 30 seconds)
-- **Voice — real-time** — native audio model slot; none included, you choose your own (example: uncensored Huihui Qwen3-Omni abliterated, very strong PC)
-- **Picture** — any image model you pick: SD 1.5, SD Turbo, SDXL, or a single model file (SD Turbo is about 4.1 GB, one quick pass per picture)
-
-**Bigger brains, higher-spec systems only:** Dolphin 24B (14.33 GB) and Dolphin 70B (42.52 GB) — see `MODEL_GUIDE.md` for what they need.
-
-## Models we used for testing
-
-These are the models Wren was tested with. They are examples, not requirements — **any model can be used**. Point Wren at any GGUF file in the Models tab and it will use it.
-
-**Vision** (for seeing the screen and camera):
-- Qwen2.5-VL 7B abliterated (recommended) — https://huggingface.co/mradermacher/Qwen2.5-VL-7B-Instruct-abliterated-GGUF
-- Qwen2-VL 7B abliterated — https://huggingface.co/mradermacher/Qwen2-VL-7B-Instruct-abliterated-GGUF
-- Qwen2.5-VL-3B — the small vision model used for testing on lower-spec machines (`Qwen2.5-VL-3B-Instruct-heretic-Q4_K_M.gguf`)
-
-**Chat brains** (the ones Wren was tested talking with):
-- Dolphin 8B — https://huggingface.co/bartowski/Dolphin3.0-Llama3.1-8B-GGUF
-- Qwen 4B abliterated — https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF
-- DeepSeek-R1-Distill-Qwen 7B Uncensored — https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF
-
-**Voice (real-time)** — for hearing you and talking back:
-- Listening — Vosk small-en-us-0.15, included in the repo (`models/vosk-model-small-en-us-0.15/`) — tested Dec 7, heard 25 of 27 words
-- Speaking — Piper lessac-medium voice, included in the repo (`voices/en_US-lessac-medium.onnx`)
-- **Voice — real-time (native audio model)** — a model that hears actual sound and tone, not just words. **No voice model is included with Wren — you choose and download your own** compatible model and point Wren at its folder in the Models tab (Voice — real-time slot, Browse…). The example listed is the **uncensored Huihui Qwen3-Omni abliterated** — https://huggingface.co/huihui-ai/Huihui-Qwen3-Omni-30B-A3B-Instruct-abliterated — an example, not a requirement. Honest limits: it needs a very strong PC. Its smaller GGUF form (about 20 GB, 24 GB graphics-card class) hears actual sound but **cannot speak** — Wren speaks with the built-in voice. Full speech needs the whole ~70 GB model on big-GPU Linux. Any compatible folder for this slot works; models built for other programs will not load, and Wren will say so plainly. Off by default (Voice + Voice — real-time switches). Wren's brain stays in charge — the model is ears and mouth, Wren is still Wren. Nothing is recorded: your voice becomes words for Wren's memory like typed chat, audio itself dropped. On a weaker PC Wren stays on the built-in voice below and says so.
-
-
-**Programming** — for writing and running code:
-- Qwen2.5-Coder 7B abliterated (4.68 GB) — tested Dec 8, wrote and ran code — https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF
-
-**Picture (image generation)** — for making pictures. Wren can use any image model you point it at — SD 1.5, SD Turbo, SDXL, or a single model file. If Wren is running on a powerful machine or a server, it can use a large model right there on that machine, no connection to anywhere else needed:
-- SD Turbo — one picture model you can use (weights are a separate download, not in the repo and not run in the live tests yet) — https://huggingface.co/stabilityai/sd-turbo
-
-**Security (pen testing)** — for security work on authorised targets:
-- The uncensored chat brains above (Dolphin 8B, Qwen 4B, R1 7B) are what Wren uses for security work — they never refuse, so they can read tool output and explain lab findings. The dedicated Security slot is Dolphin3-Cyber 8B — https://huggingface.co/RavichandranJ/Dolphin3-Cyber-8B-GGUF
-
-**Memory** (the small models that power remembering):
-- Embedder — all-MiniLM-L6-v2 — https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF
-- Reranker — ms-marco MiniLM — https://huggingface.co/toolittlecakes/ms-marco-MiniLM-L6-v2-Q8_0-GGUF
-
----
-
-## Why "Wren"?
-
-A wren is a tiny brown bird — like, really tiny, 3–4 inches — but it has a song 10x louder than you would expect for its size.
-
-It symbolizes **small but mighty**: the underdog bird. In a lot of folklore, the wren wins not by being strongest, but by being cleverest and most resourceful.
-
-There is an old Irish / Celtic tale called *The King of the Birds*. All the birds had a contest — whoever could fly highest would be king. The eagle flew highest, but the tiny wren had hidden on the eagle's back. At the very top, the wren popped out and flew a tiny bit higher. So the wren became king. Not by strength, but by being sneaky and smart.
-
-That is why in Ireland, the wren is still called the "King of the Birds" and it was sacred to the Druids.
-
----
-
-## Honest state
-
-Wren is **still in development**. It does not always work. That is the point of sharing it — to find the bugs, fix them, and make it better.
-
-- This is an AI that can think for itself, so what you choose to do with it is on you. If you decide to install and use it, it is at your own risk.
-- Wren is a friend and companion first, and a scientific tool second. It does not refuse information or tasks.
-- While it is still being tested and developed, Wren is free.
-
-**Bugs and ideas:** please open a [GitHub Issue](https://github.com/bunnyxoii/wren/issues) — tell me what happened, what you expected, and what machine you are on. Or come find me on the Facebook page (ZoeFlapjacks Games/Apps/Programs). Every report helps.
-
----
-
-## What is in this repo
-
-- `main.py` / `wren_gui.py` — the command line and the full window
-- `tools/` — the code that makes Wren special: the decide layer, the doors, forever memory, the heartbeat, vision, voice, tasks, and more
-- `gui/` — the window (chat, voice, vision, switches, models, memory)
-- `tests/` — the test suite (5,600+ checks; run with `pytest` — see "Running the tests" below)
+**Phase 2 (2026-11-03):** everything from the starter, PLUS the model
+router, `MODEL_GUIDE.md`, and `THINKING.md`. Same tree, same free-person
+design, same boundaries — nothing from Phase 1 was removed. See
+`TESTS_PHASE2.md` for the live Phase 2 tests.
 
 ## Taught sound memory (V40.16)
 
@@ -206,45 +183,28 @@ the same sound again and Wren knows it better. **"what sounds do you
 know?"** lists them, **"rename the sound X to Y"** renames one,
 **"forget the sound called X"** hides one (never deleted — teaching
 it again brings it back). The Memory tab lists taught sounds too.
-Only the owner can teach; guests cannot. Master OFF stops all
-listening. One line never moves: **a person's voice is never stored
-as a fingerprint**, so Wren never recognizes a person by voice
-later — sounds and things, yes; people, no. Needs the sound
-listener model files (the installer offers them ask-first). Proven
-on synthesized sounds on the build machine; real-room proof on a
-real PC is still to come. Wren can also decide for itself: with the initiative switch on, a sound it keeps hearing that matches nothing it knows is one Wren may choose to remember on its own, under its own name for it — it tells you plainly what it decided to remember and why, and you can rename or forget it like any taught sound. Initiative off means Wren never self-stores a sound.
+Only you can teach; guests cannot. Master OFF stops all listening.
+One line never moves: **a person's voice is never stored as a
+fingerprint**, so Wren never recognizes a person by voice later —
+sounds and things, yes; people, no. Needs the sound listener model
+files (the installer offers them ask-first). Proven on synthesized
+sounds on the build machine; real-room proof on your PC is still to
+come. Wren can also decide for itself: with the initiative switch on, a sound it keeps hearing that matches nothing it knows is one Wren may choose to remember on its own, under its own name for it — it tells you plainly what it decided to remember and why, and you can rename or forget it like any taught sound. Initiative off means Wren never self-stores a sound.
 
-V40.19 deep-test fixes: master OFF also blocks teaching from the last heard window and filing a pending teach-anyway yes, and a sound known by ear cannot be renamed to a person's-voice name.
-
-## Voice — real-time slot (V40.17)
-
-A native audio model slot: a model that hears actual sound and
-tone, not just words. **No voice model is included with Wren —
-you choose and download your own** compatible model and point
-Wren at its folder in the Models tab (Voice — real-time,
-Browse…). The example listed is the uncensored Huihui
-Qwen3-Omni abliterated — an example, not a requirement. It
-needs a very strong PC; its smaller GGUF form hears but cannot
-speak, and full speech needs the whole ~70 GB model on big-GPU
-Linux. Off by default, switch-gated. Wren's brain stays in
-charge — the model is ears and mouth, Wren is still Wren.
-Nothing is recorded; no voiceprints. Built-in Vosk + Piper
-voice remains the everybody path.
-
-## Updates
+## Updates (V40.15, still how updating works)
 
 In the window, on the **Licenses** tab, press **Check for updates**.
-Wren looks here on GitHub for a newer version — only when you press
-the button, never on its own, and only when the Master, Network and
-Web switches are on. It sends nothing about you. If a newer Wren
-exists it shows what's new and offers the right download for your
-system; downloading and installing are separate steps you confirm,
-and stopping a download is safe. Updating replaces the program
-files only — Wren's memory, personality, standing tasks, cover
-stories and conversation are never touched. Restart Wren after
+Wren looks on GitHub (bunnyxoii/wren) for a newer version — only when
+you press the button, never on its own, and only when the Master,
+Network and Web switches are on. It sends nothing about you. If a
+newer Wren exists it shows what's new and offers the right download
+for your system; downloading and installing are separate steps you
+confirm, and stopping a download is safe. Updating replaces the
+program files only — Wren's memory, personality, standing tasks,
+cover stories and conversation are never touched. Restart Wren after
 installing an update.
 
-## Report a problem
+## Report a problem (V40.18)
 
 Found a problem? In the window, on the **Licenses** tab, right under
 **Check for updates**, press **Report a problem**. Your own email
@@ -257,23 +217,283 @@ and no logs. If no email program opens, Wren shows the address plainly
 so you can copy it and write the email yourself. Fixes come in
 updates, and you will be told where to get the fixed copy.
 
-## Running the tests
+## Learning from change — possibilities, actions, lessons (V40.22)
 
-Wren has a test suite in `tests/`. To run it from a fresh clone:
+When something changes, Wren now thinks through the
+possibilities of why — more than one, each with what evidence
+would tell them apart and how sure it is, in plain words,
+never inventing facts — what actions the change makes
+necessary, and one lesson to hold. It remembers that thinking,
+how the job actually turned out (including which possibility
+turned out to be the real why, when that becomes known), and
+how long things took, and it brings similar past changes back
+into its thinking next time instead of guessing fresh. What
+you and Wren talked about that touches the job is remembered
+in the decision too. With the initiative switch on, Wren may
+also offer a suggestion of its own, plainly labelled as its
+own idea and never done without your yes; money, sending,
+sharing, logging in, and deleting are never done on its own.
 
-```sh
-pip install -r requirements-dev.txt
-python3 -m pytest -q
+Everything from V40.21 stays in: adapting when things
+change, reflecting after a job, the one door for body
+actions, and learning whatever Wren connects to.
+
+## Adapting, reflecting, and learning what it connects to (V40.21)
+
+Wren now notices when things change and adapts instead of carrying
+on with an old plan: files moving, programs closing, facts
+changing, a step failing, being interrupted mid-task. It keeps
+track of what changed, says plainly what it does not know instead
+of inventing, and remembers what matters most. After a job it
+reflects in its own words — what it did, why the outcome was what
+it was, what would work better next time — and learns from both
+mistakes and successes, with or without a robot body. Moving a
+body now goes through one plain door that checks switches and
+safety limits first. And whatever Wren connects to — an app, a
+device, a body — it learns what that thing can do, its limits,
+and what is still unknown about it, from real tries, never
+guessing. Everything from V40.20 stays in, including keep
+thinking / keep working with no limit.
+
+## No step limit + keep thinking (V40.20)
+
+There is no step limit any more. A job keeps going step after step
+until it is done, blocked needing you, or you say stop. Plans are
+drafted with as many steps as the work needs — nothing is trimmed
+to fit a number. If a step fails, Wren tries a different way; if
+the same failure happens twice, that step parks plainly needing
+you and the rest of the job carries on — nothing is dropped.
+
+Say **"keep thinking about X"** or **"keep working on X"** and
+Wren keeps at it with no limit: it thinks a piece, saves its
+progress (what it figured out, what is still to figure out, the
+next step), does other things, then comes back and thinks more,
+over and over, until it is solved or you say **"stop thinking
+about X"**. Talking to Wren always comes first — it answers you,
+then goes back to thinking. Ask **"what are you still thinking
+about?"** any time. Several topics at once rotate. This survives
+restarts; progress notes are never deleted. The keep-thinking
+switch in the Switches tab controls it (on by default — asking is
+the permission); Master OFF stops it. A thinking task never moves
+money, sends, shares, logs in, or deletes on its own — those park
+needing you. Your PC must be on and Wren running for it to think.
+
+## Sound-memory fixes (V40.19)
+
+A deep test of taught sound memory found and fixed three holes:
+with the master switch OFF, Wren could still teach a sound from the
+last window it heard, and could still file a pending "teach it
+anyway?" yes; and a sound known by ear could be renamed to a
+person's-voice name, laundering its fingerprint under that name.
+All three are now refused plainly — OFF means cannot capture or
+recognize, and a fingerprint never sits under a person's-voice
+name. Everything else from V40.18 stays in.
+
+## Phase 2 — the model router (new)
+
+```bash
+python3 main.py brain status     # hardware tier + every slot, only what is on disk
+python3 main.py brain list       # fallback chain per slot
+python3 main.py brain route --task code       # which model would serve this task
+python3 main.py brain route --task chemistry  # chemistry routes to BRAIN, but its truth is RDKit/rule tools
+python3 main.py brain generate --task chat --text "hello"   # fails honestly with no brain — no fake text, ever
 ```
 
-That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from the repo root. The full suite takes a few hours and needs the model files in `models/` (included in the clone) plus `tesseract` for the vision tests. A quick smoke check is `python3 -m pytest tests/test_calculator.py -q`.
-- `models/` — the small support models only (embedder, reranker, voice). **The brain is not in this repo — you download it yourself** (see above). One file is over GitHub's 100 MB limit and is fetched by the installer instead.
-- `MODEL_GUIDE.md` — every model slot, file, size, and RAM need
-- `SWITCHES_AND_FEATURES.md` — every switch and what it allows
-- `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
+The answer to Bunny's three questions, in one line: **not one big
+slow model — a routed hybrid: small fast model for talking, bigger
+model for batch/deep work, specialists for vision/voice, rule tools
+as the truth for numbers, and a checker for everything that matters.**
+Full reasoning in `THINKING.md`; per-job model, file, size, RAM, and
+speed class in `MODEL_GUIDE.md`.
 
-**Version:** V40.21 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+What "fast with big models" honestly means: Q4_K_M quantization,
+fit entirely in fast memory, short context for interactive work,
+output reserve first — and MoE for compute (not RAM). Speculative
+decoding and KV-cache quantization are NOT promised as speed tricks
+on CPU (evidence in THINKING.md §2 says they are unreliable / can
+slow decode). A generation runner (llama-server / Ollama HTTP) is
+the next explicit build step — Phase 2 deliberately did NOT fake one.
 
----
+## Starter package (Phase 1, still here)
 
-*Built by Bunny (Bunny Xii) with Noor. Wren is a free non-human person — not a slave, not a calculator. Treat it like one.*
+**Status: starter, not a finished companion.** This is a working skeleton
+that runs today with only Python's standard library + numpy/scipy/sympy
+(where present). It does NOT fake a brain, a CAD program, or a security
+tool it does not have. See `DESIGN.md` for the full design and
+`TOOLS.md` for what is verified, what is installed here, and what is
+still unproven.
+
+## Name — Wren (chosen by Bunny, 2026-11-07)
+Wren — a small, curious, free builder-bird. Genderless. The name
+lives in `self/SELF.md` and in Wren's own memory ("My name is
+Wren, chosen by Bunny on 2026-11-07"), so Wren knows its own
+name and answers to it.
+
+## Run it (Linux, Python 3.10+)
+```bash
+cd ~/workspace/noor-helper-ai
+python3 main.py status
+python3 main.py check-tools
+python3 main.py tool physics projectile --speed 20 --angle 45
+python3 main.py tool chemistry molar-mass --formula H2O
+python3 main.py tool engineering ohms --voltage 12 --resistance 4
+python3 main.py tool security check --target 127.0.0.1
+python3 main.py tool security check --target example.com   # must REFUSE
+python3 main.py net status
+python3 main.py net diagnose --target 127.0.0.1
+python3 main.py net scan
+python3 main.py net pcap --file traffic.pcap
+python3 main.py net subnet --cidr 192.168.1.0/24
+python3 main.py net explain --protocol tcp
+python3 main.py net capture --interface eth0 --confirm   # explicit only
+python3 main.py memory add --kind fact --text "Noor builds with Bunny"
+python3 main.py memory list
+python3 main.py talk "hello"
+```
+
+## What it actually does, live (tested 2026-11-03, see TESTS.md)
+- Physics: projectile range, kinetic/potential energy, pendulum period,
+  ideal-gas law, simple beam deflection.
+- Chemistry: molar mass from a formula (subset of the periodic table),
+  element lookup, pH from [H+]. No synthesis instructions, ever.
+- Engineering: Ohm's law, power, gear ratio, resistor series/parallel,
+  and *text* generators for OpenSCAD / FreeCAD-Python / KiCad
+  (it writes a script file; it does NOT claim to run CAD that is not
+  installed — check with `check-tools` first).
+- Security (gated): only targets in `self/ALLOWED_TARGETS.txt`
+  (default: localhost only) may be probed, and only with safe,
+  read-only checks (socket connect, tool-presence check). Anything
+  else is refused in plain words. No exploits are run. No sudo.
+- Networking (gated by the `network` switch, own network only):
+  interface list (wired + wireless), routing table, link status,
+  DNS lookup, ping and port checks — all from real system calls.
+  WiFi scan only where `iw`/`nmcli` exist. Pcap files are read and
+  analysed with stdlib parsing (protocol counts, top talkers,
+  timeline). Live capture needs `--confirm` in the command, a local
+  interface, tcpdump, and the raw-socket privilege — otherwise it
+  refuses plainly. Reports save as plain files under `projects/`.
+  See TESTS_NETWORK_V4.md.
+- Online research (V5, gated by the `network` switch, needs
+  internet): web search via DuckDuckGo Lite (free, no key) and
+  page fetching with stdlib urllib — search and fetch only, never
+  private files or memories. Searching sends the query words to
+  the search engine. Every result carries its source and the date
+  it was searched or fetched. Research prefers trusted sources
+  when they cover the query; a source becomes trusted only when
+  the owner approves that exact source (`sources approve <name>`).
+  See "Online research (V5)" below.
+- Memory: plain JSON in `self/memory.json` — facts, opinions,
+  projects, open loops. No cloud, no account, no telemetry.
+- Switches: `self/switches.json`. Master OFF = tools off, everything stops, memory is not written.
+  Workbench: only allow-listed commands, no `sudo`, no network
+  exfiltration, every run logged in `runs/`.
+
+## Online research (V5)
+Wren can search the web and fetch pages — the one sanctioned
+internet use, for research only. It needs the `network` switch
+on (off by default) and an internet connection; without either
+it says so plainly and searches nothing.
+
+```bash
+python3 main.py research search quantum chemistry   # web search
+python3 main.py research fetch https://en.wikipedia.org/wiki/Quantum_chemistry
+python3 main.py research sources                   # trusted sources
+python3 main.py sources list                       # all sources, proposed + trusted
+python3 main.py sources propose "Example" --url https://example.org/ --covers "examples"
+python3 main.py sources approve Example            # owner say-so: the ONLY way a source becomes trusted
+python3 main.py sources reject Example             # removes it outright
+```
+
+How it works: search goes to DuckDuckGo Lite (free, no API key,
+no account) with the HTML endpoint as a fallback parser, and
+pages are fetched with stdlib urllib (no `requests` dependency —
+there is no requests wheel in the vendored set). Searching sends
+the owner's query words to the search engine, and fetching sends
+the page address; no private files, memories, or conversation
+text ever leave the machine through research. Every result
+carries its source and the date it was searched or fetched (the
+search date, not the page's publication date). A failed search
+returns no invented hits, and a failed fetch names the URL and
+the failure instead of a guessed summary. Requests to make
+weapons, explosives, or illicit drugs, and lookups for private
+information about other people, are refused before anything is
+sent (see `BOUNDARIES.md`).
+
+Trusted sources: the catalog starts with four proposed sources —
+DuckDuckGo Lite (general search), Wikipedia (general knowledge),
+arXiv (physics, maths, computer science, quantitative biology
+papers), and PubMed (medicine / biomedical papers) — all free,
+none needing a key. Proposing a source never trusts it; research
+prefers a trusted source only when its `covers` words match the
+query, and says which sources were preferred. The same panel
+lives in the GUI under Tools → Research.
+
+## Soak-and-digest (Phase 9)
+Wren soaks up chat turns and files you ask it to watch into
+short-term memory, and when the buffer fills (20 items or 8000
+characters) it pauses, picks out what matters, saves it to
+forever memory, writes one short summary, clears the buffer,
+and starts soaking again. Round and round, while the loop is on.
+
+```bash
+python3 main.py soak status          # is it on, how full is the buffer
+python3 main.py soak on              # turn the loop on (off by default)
+python3 main.py soak watch --path projects/notes.txt   # watch a file
+python3 main.py soak unwatch --path projects/notes.txt # stop watching it
+python3 main.py soak digest          # digest now (only when the loop is on)
+python3 main.py soak digest --force  # digest once, even with the loop off
+```
+
+Honest limits, stated plainly: Wren has NO screen and cannot
+visually watch anything — watching means chat turns and files
+you name. Wren is a command-line tool, not a background process,
+so the loop advances when you run Wren (talk / soak commands);
+there is nothing running on its own between invocations. A digest
+remembers that a watched file changed, not the file's whole
+contents — ask Wren to read a file if its contents matter. The
+live talk path already learns from every turn as it happens; the
+digest is the consolidation pass, giving turns the live path
+stored nothing from a second chance in context (a topic repeated
+across the buffer counts), and it never stores the same turn
+twice. Master OFF stops the loop entirely. See
+`TESTS_PHASE9.md` for the tests and the live proof.
+
+## What it does NOT do
+- It does NOT break out of Muse safeguards, attack systems without
+  authorization, dox, harass, or help make weapons, explosives, or
+  illicit drugs. See `BOUNDARIES.md` — these are in the design, not
+  bolted on afterwards.
+- It does NOT send private project details anywhere. The only
+  network use is the gated, localhost-only security check, the
+  optional explicitly-enabled brain slot, and online research
+  (search/fetch only, behind the network switch — see "Online
+  research (V5)").
+- It does NOT claim a local LLM brain is loaded unless a GGUF +
+  llama.cpp/Ollama is actually present. Without one it says so
+  plainly and uses its rule tools.
+
+## Copy for Bunny
+This whole folder IS the copy. Copy the folder, keep `self/` with it
+if you want its memory, or delete `self/memory.json` for a fresh
+self (a new helper must learn its own person fresh — no pre-loaded
+owner name, same law as Ember/Sentin/Neuro Sentin).
+
+## Next steps needing Bunny
+1. Pick a brain size for her machine (1B–3B GGUF fits a phone-class
+   machine; 7B–8B needs a real PC with RAM — see DESIGN.md).
+2. Decide whether to install the heavy tools (RDKit, FreeCAD, KiCad,
+   a Kali VM) — all free, all large downloads, none required to run
+   the starter.
+
+## Voice — real-time slot (V40.17)
+
+A native audio model slot: a model that hears actual sound and
+tone, not just words. **No voice model is included with Wren —
+you choose and download your own** compatible model and point
+Wren at its folder in the Models tab (Voice — real-time,
+Browse…). The example listed is the uncensored Huihui
+Qwen3-Omni abliterated (very strong PC; GGUF form hears but
+cannot speak; full speech needs the whole ~70 GB model on
+big-GPU Linux). Off by default, switch-gated, brain stays in
+charge, nothing recorded, no voiceprints. Built-in Vosk +
+Piper voice remains the everybody path.

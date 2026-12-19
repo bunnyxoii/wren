@@ -87,22 +87,86 @@ def test_loop_runs_thought_action_observation_final(tmp_path):
     assert "espresso" in step["observation"].lower()
 
 
-def test_no_step_cap_same_call_same_result_is_stuck(tmp_path):
-    """No cap (Bunny, Dec 14): a brain repeating the same call
-    with the same result is stuck, not capped — it summarises
-    plainly instead of looping forever."""
-    store = _store_with(["User likes espresso."])
+def test_no_step_cap_same_failing_call_is_stuck(tmp_path):
+    """No cap (Bunny, Dec 14): a brain repeating the same
+    FAILING call is genuinely stuck, not capped — the repeat
+    is never executed again, it is nudged once, and a further
+    repeat summarises plainly instead of looping forever."""
     brain = _scripted_brain([
         {"thought": "Still looking.",
-         "action": {"tool": "search_memory",
-                    "args": {"query": "coffee"}}},
+         "action": {"tool": "read_file",
+                    "args": {"path": "nope.txt"}}},
     ])
     result = thinking.run_react(
-        "What coffee do they like?", brain,
-        ctx=_ctx(tmp_path, store), store=store, max_steps=3)
+        "Read nope.txt.", brain,
+        ctx=_ctx(tmp_path), max_steps=3)
+    assert result["ok"] is False
     assert result["stopped"] == "stuck"
-    assert len(result["steps"]) == 2
-    assert result["answer"]  # a summary, not an empty reply
+    # Executed once, nudged once, then stopped — the failing
+    # call itself only ever ran the first time.
+    assert len(result["steps"]) == 3
+    assert result["steps"][0].get("duplicate") is None
+    assert result["steps"][1]["duplicate"] is True
+    assert "Already tried" in result["steps"][1]["observation"]
+    assert "came back with the same result" in result["answer"]
+
+
+def test_repeated_successful_call_runs_once_and_finishes_done(
+        tmp_path):
+    """Dec 19 GPU test: the real 8B brain repeated an identical
+    successful call and it was executed again (a duplicate
+    calendar event) before the loop called itself stuck. A
+    duplicate is now never re-executed: the brain is told it
+    is already done, and if it repeats again anyway the loop
+    finishes ok with a plain done summary."""
+    brain = _scripted_brain([
+        {"thought": "Add the task.",
+         "action": {"tool": "create_task",
+                    "args": {"text": "Call mum"}}},
+    ])
+    result = thinking.run_react(
+        "Add 'Call mum' to my tasks.", brain,
+        ctx=_ctx(tmp_path))
+    assert result["ok"] is True
+    assert result["stopped"] is None
+    assert result["answer"].startswith("Done")
+    assert "Stopped partway" not in result["answer"]
+    # The side effect landed exactly once.
+    text = (tmp_path / "desktop" / "tasks.md").read_text(
+        encoding="utf-8")
+    assert text.count("Call mum") == 1
+    executed = [s for s in result["steps"]
+                if not s.get("duplicate")]
+    assert len(executed) == 1
+    assert "Already done" in result["steps"][1]["observation"]
+
+
+def test_repeated_calendar_event_is_not_created_twice(tmp_path):
+    """The exact GPU-test shape: create_calendar_event, the
+    same call again, then final after the nudge — one event,
+    and the brain's own final answer is what comes back."""
+    event = {"thought": "Put lunch on the calendar.",
+             "action": {"tool": "create_calendar_event",
+                        "args": {"summary": "Lunch with Violet",
+                                 "start": "2026-12-20 12:00"}}}
+    brain = _scripted_brain([
+        event, dict(event),
+        {"thought": "Already done, so finish.",
+         "action": {"tool": "final",
+                    "args": {"answer": "Lunch is on the "
+                                       "calendar."}}},
+    ])
+    result = thinking.run_react(
+        "Put lunch with Violet on the calendar.", brain,
+        ctx=_ctx(tmp_path))
+    assert result["ok"] is True
+    assert result["stopped"] is None
+    assert result["answer"] == "Lunch is on the calendar."
+    from tools import home as _home
+    events = _home.list_events(
+        str(tmp_path / "self" / "calendar" / "events.json"))
+    assert len(events) == 1
+    assert events[0]["summary"] == "Lunch with Violet"
 
 
 def test_invalid_tool_call_is_rejected_and_returned_as_observation(

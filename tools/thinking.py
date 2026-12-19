@@ -701,7 +701,10 @@ _SYSTEM = (
     '{"thought": "...", "action": {"tool": "final", '
     '"args": {"answer": "..."}}}\n'
     "Rules: use only the tools listed — never invent one. One "
-    "tool call per turn. If a tool call comes back as an error, "
+    "tool call per turn. Never repeat a tool call you already "
+    "made with the same arguments: if it succeeded, that part "
+    "is already done — do the next different part, or finish "
+    "with the final tool. If a tool call comes back as an error, "
     "fix it once or finish with what you have. If an action "
     "needs confirmation, do not run it again — finish by asking "
     "the owner. Answer in plain words, never as a report."
@@ -788,6 +791,24 @@ def _summary_from_steps(task, steps):
         return "Stopped partway through the task."
 
 
+def _done_summary_from_steps(steps):
+    """A plain done summary from the successful steps — used
+    when the brain keeps repeating a call that already
+    succeeded instead of finishing. Built from the steps
+    themselves, no model call. Never raises."""
+    try:
+        done = [s for s in steps
+                if s.get("ok") and not s.get("duplicate")]
+        observations = [(s.get("observation") or "").strip()
+                        for s in done]
+        observations = [o for o in observations if o]
+        if observations:
+            return "Done — %s" % "; ".join(observations)
+        return "Done."
+    except Exception:
+        return "Done."
+
+
 def run_react(task, generate_fn, ctx=None, max_steps=None,
               confirm_fn=None, store=None, base=None,
               screen_caption=None, embedder=None, files_db=None,
@@ -849,7 +870,16 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
         history = []
         parse_failures = 0
         awaiting_confirmation = None
-        _seen_calls = set()
+        # Identical tool+args already executed in this run:
+        # sig -> {"ok", "observation", "nudged"}. A duplicate
+        # is NEVER executed again (Dec 19 GPU test: the 8B
+        # brain repeated a successful calendar call and a
+        # second event was created before the old stuck check
+        # noticed). The brain is told it is already done; if
+        # it repeats again after that, a prior success finishes
+        # plainly as done and a prior failure is genuinely
+        # stuck.
+        _seen_calls = {}
         while True:
             prompt = system
             if context:
@@ -883,7 +913,10 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
             if tool == "final":
                 answer = (args.get("answer") or "").strip()
                 if not answer:
-                    answer = _summary_from_steps(task, steps)
+                    if any(s.get("ok") for s in steps):
+                        answer = _done_summary_from_steps(steps)
+                    else:
+                        answer = _summary_from_steps(task, steps)
                 return {"ok": True, "answer": answer,
                         "steps": steps, "stopped": None,
                         "question": None}
@@ -897,6 +930,77 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
                 return {"ok": False, "answer": question,
                         "steps": steps, "stopped": "confirmation",
                         "question": question}
+            _sig = (tool,
+                    json.dumps(args, sort_keys=True, default=str))
+            _prior = _seen_calls.get(_sig)
+            if _prior is not None:
+                # Identical call already executed — do NOT run
+                # it again, whatever it is (a repeated write,
+                # calendar event, or task would land twice).
+                if _prior["nudged"]:
+                    if _prior["ok"]:
+                        observation = (
+                            "That exact %s call already ran and "
+                            "succeeded — it was not run again. "
+                            "Result: %s"
+                            % (tool, _prior["observation"]))
+                        steps.append(
+                            {"thought": thought, "tool": tool,
+                             "args": args,
+                             "observation": observation,
+                             "ok": True, "duplicate": True})
+                        return {"ok": True,
+                                "answer": _done_summary_from_steps(
+                                    steps),
+                                "steps": steps, "stopped": None,
+                                "question": None}
+                    observation = (
+                        "That exact %s call already ran and "
+                        "failed — it was not run again. "
+                        "Result: %s"
+                        % (tool, _prior["observation"]))
+                    steps.append({"thought": thought, "tool": tool,
+                                  "args": args,
+                                  "observation": observation,
+                                  "ok": False, "duplicate": True})
+                    return {"ok": False,
+                            "answer": _summary_from_steps(task, steps)
+                            + " I tried the same way twice and it "
+                              "came back with the same result both "
+                              "times, so I stopped there instead "
+                              "of looping — tell me another way "
+                              "or say keep going and I will think "
+                              "of a different approach.",
+                            "steps": steps, "stopped": "stuck",
+                            "question": None}
+                _prior["nudged"] = True
+                if _prior["ok"]:
+                    observation = (
+                        "Already done: that exact %s call already "
+                        "ran and succeeded, so it was NOT run "
+                        "again. Result: %s Do not repeat it. If "
+                        "the task is finished, finish now with "
+                        "the final tool; otherwise do the next "
+                        "different part of the task."
+                        % (tool, _prior["observation"]))
+                else:
+                    observation = (
+                        "Already tried: that exact %s call "
+                        "already ran and failed, so it was NOT "
+                        "run again. Result: %s Do not repeat it "
+                        "unchanged — change the arguments, try a "
+                        "different way, or finish with what you "
+                        "have." % (tool, _prior["observation"]))
+                steps.append({"thought": thought, "tool": tool,
+                              "args": args,
+                              "observation": observation,
+                              "ok": bool(_prior["ok"]),
+                              "duplicate": True})
+                history.append(
+                    "Thought: %s\nAction: %s(%s)\nObservation: %s"
+                    % (thought, tool,
+                       json.dumps(args)[:300], observation))
+                continue
             result = execute_tool(tool, args, ctx)
             if isinstance(result, dict) \
                     and result.get("needs_confirmation"):
@@ -912,23 +1016,9 @@ def run_react(task, generate_fn, ctx=None, max_steps=None,
                                if isinstance(result, dict)
                                else "The tool failed.")
                 ok = False
-            _sig = (tool, json.dumps(args, sort_keys=True, default=str),
-                    observation)
-            if _sig in _seen_calls:
-                steps.append({"thought": thought, "tool": tool,
-                              "args": args, "observation": observation,
-                              "ok": False})
-                return {"ok": False,
-                        "answer": _summary_from_steps(task, steps)
-                        + " I tried the same way twice and it "
-                          "with the same result both times, so I "
-                          "stopped there "
-                          "instead of looping — tell me another "
-                          "way or say keep going and I will think "
-                          "of a different approach.",
-                        "steps": steps, "stopped": "stuck",
-                        "question": None}
-            _seen_calls.add(_sig)
+            _seen_calls[_sig] = {"ok": bool(ok),
+                                 "observation": observation,
+                                 "nudged": False}
             steps.append({"thought": thought, "tool": tool,
                           "args": args, "observation": observation,
                           "ok": bool(ok)})

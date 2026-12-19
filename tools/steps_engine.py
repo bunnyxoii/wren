@@ -1838,6 +1838,8 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
     # Counts are for THIS run only — a resumed job's earlier
     # steps live in the job JSON, not in this pass's report.
     counts = {"done": 0, "needs_you": 0, "failed": 0, "refused": 0}
+    _run_started = time.monotonic()
+    job["started_at"] = time.time()
     lines = []
     report_error = None
     stopped = False
@@ -1916,18 +1918,50 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
         remaining = [st.get("text") or ""
                      for st in job.get("steps") or []
                      if st.get("status") == "open"]
+        # Change-why learning: recall similar held changes
+        # (possibilities/actions/outcomes) before thinking, so
+        # the brain uses what it learned instead of guessing
+        # fresh; remember this change's thinking after.
+        _base = _verify_base(jobs_dir, permissions_base)
+        _past = _cw.recall_similar(
+            _base, signals, goal=job.get("task_text") or "",
+            switches=s)
+        _topics = _cw.recall_conversation_topics(
+            _base, signals, goal=job.get("task_text") or "",
+            switches=s)
         verdict = _cw.reassess(
             signals, goal=job.get("task_text") or "", done=done,
             remaining=remaining,
             next_step=(step or {}).get("text") or "",
-            generate_fn=_brain_text, switches=s)
+            generate_fn=_brain_text, switches=s,
+            past_lessons=_past, conversation_topics=_topics)
         decision = verdict["decision"]
+        _lesson = _cw.remember_change(
+            _base, signals, verdict,
+            goal=job.get("task_text") or "",
+            context="job %s %s" % (job.get("id"), phase),
+            switches=s, conversation_topics=_topics)
+        _lesson_id = (_lesson or {}).get("id") or ""
         event = {"at": day, "phase": phase,
                  "signals": [{k: sig.get(k) for k in
                               ("kind", "what", "detail", "severity")}
                              for sig in signals],
                  "decision": decision,
                  "why": verdict.get("why") or "",
+                 "possibilities": list(
+                     verdict.get("possibilities") or []),
+                 "actions_necessary": list(
+                     verdict.get("actions_necessary") or []),
+                 "lesson": verdict.get("lesson") or "",
+                 "suggestion": verdict.get("suggestion") or "",
+                 "conversation_topics": [
+                     row.get("topic") for row in _topics
+                     if row.get("topic")],
+                 "elapsed_at_change_s": round(
+                     time.monotonic() - _run_started, 3),
+                 "lesson_id": _lesson_id,
+                 "past_lesson_ids": [row.get("id") for row in _past
+                                     if row.get("id")],
                  "guarded": verdict.get("guarded") or "",
                  "announcement": verdict.get("announcement") or ""}
         job.setdefault("change_events", []).append(event)
@@ -1936,9 +1970,9 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
         lines.append({"text": (step or {}).get("text") or "",
                       "status": "changed", "tool": "change watch",
                       "note": _one_line(event["announcement"], 300)})
-        _cw.record_event(_verify_base(jobs_dir, permissions_base),
-                         signals, decision,
-                         context="job %s" % job.get("id"))
+        _cw.record_event(_base, signals, decision,
+                         context="job %s" % job.get("id"),
+                         lesson_id=_lesson_id, verdict=verdict)
         # Own mistake: file the lesson so it is not repeated —
         # the corrections store, shown back before the next run.
         if any(sig.get("kind") == "mistake" for sig in signals):
@@ -1962,6 +1996,9 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
             except Exception:
                 pass
         if decision == "replan":
+            # Only STEPS become steps. Possibilities /
+            # actions_necessary / lesson are held information —
+            # a forbidden action named there never runs.
             new_steps, _t = parse_plan_text(
                 verdict.get("steps_text") or "")
             _fill_step_addresses(new_steps,
@@ -1977,6 +2014,12 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
             if not new_steps:
                 decision = "ask"
                 event["decision"] = "ask"
+                if _lesson_id:
+                    _cw.record_outcome(
+                        _base, _lesson_id,
+                        "replan had no usable new steps, so the "
+                        "job paused to ask instead",
+                        worked=None, switches=s)
                 verdict["question"] = verdict.get("question") or (
                     "Things changed and I have no new plan yet — "
                     "how should I go on?")
@@ -2590,6 +2633,18 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                     for st in job.get("steps") or []]
             _facts = [ev.get("announcement") or ""
                       for ev in job.get("change_events") or []]
+            for _ev in job.get("change_events") or []:
+                if _ev.get("possibilities"):
+                    _facts.append(
+                        "possibilities held: %s"
+                        % " | ".join(_ev["possibilities"]))
+                if _ev.get("actions_necessary"):
+                    _facts.append(
+                        "actions thought necessary: %s"
+                        % " | ".join(_ev["actions_necessary"]))
+                if _ev.get("lesson"):
+                    _facts.append("lesson held: %s"
+                                  % _ev["lesson"])
             if job.get("stop_reason"):
                 _facts.append(job["stop_reason"])
             _gen = None
@@ -2612,6 +2667,46 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                 switches=s)
         except Exception:
             job["reflection"] = None
+    # Change-why learning, outcome half: how the job actually
+    # ended is recorded back on every change lesson it held, so
+    # the possibilities/actions are judged by what happened.
+    # done = it worked; failed = it did not; needs_you/stopped
+    # are honest unknowns (asking/stopping may have been exactly
+    # right), never dressed up as success or failure. A resumed
+    # job records its new ending too; the same ending twice is
+    # recorded once. The actual why is left blank — the engine
+    # does not know it, and never invents it.
+    try:
+        from tools import change_watch as _cw_out
+        _status = job.get("status") or ""
+        _worked = (True if _status == "done" else
+                   False if _status == "failed" else None)
+        _outcome = ("job ended %s (%d done, %d needs-you, "
+                    "%d failed)%s"
+                    % (_status or "unknown", counts["done"],
+                       counts["needs_you"], counts["failed"],
+                       (": " + job["stop_reason"])
+                       if job.get("stop_reason") else ""))
+        _duration = round(time.monotonic() - _run_started, 3)
+        job["duration_s"] = _duration
+        job["duration_total_s"] = round(
+            float(job.get("duration_total_s") or 0) + _duration, 3)
+        job["finished_at"] = time.time()
+        _seen_ids = set()
+        for _ev in job.get("change_events") or []:
+            _lid = _ev.get("lesson_id")
+            if not _lid or _lid in _seen_ids:
+                continue
+            _seen_ids.add(_lid)
+            if _ev.get("outcome_recorded") == _outcome:
+                continue
+            if _cw_out.record_outcome(
+                    _verify_base(jobs_dir, permissions_base),
+                    _lid, _outcome, worked=_worked,
+                    switches=s, duration_s=_duration) is not None:
+                _ev["outcome_recorded"] = _outcome
+    except Exception:
+        pass
     return _finish(job, counts, lines, day, report_error,
                    stopped=stopped, stop_reason=stop_reason,
                    runs_dir=runs_dir, jobs_dir=jobs_dir,

@@ -312,6 +312,7 @@ def test_no_new_switch():
     assert "write_and_test" not in keys
     # 58, not 57: the Machine learning switch (Nov 15, Stage 2)
     # added one since this count was written. V40.11 adds two
-    # more (body_control, body_learning): 62 -> 64.
-    assert len(switches_info.SWITCHES) == 64
+    # more (body_control, body_learning): 62 -> 64. V40.20
+    # adds two more (keep_thinking, voice_native): 64 -> 66.
+    assert len(switches_info.SWITCHES) == 66
     assert "write_and_test" in eng.KNOWN_TOOLS

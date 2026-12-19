@@ -94,9 +94,11 @@ def test_no_new_switch():
     # _DEFAULT_SWITCHES 67. V40.11 adds two switches
     # (body_control, body_learning): the counts move to
     # SWITCHES 64 / _DEFAULTS 70 / main _DEFAULT_SWITCHES 69.
-    assert len(switches_info.SWITCHES) == 64
-    assert len(switches_info._DEFAULTS) == 70
-    assert len(mainmod._DEFAULT_SWITCHES) == 69
+    # V40.20 adds two switches (keep_thinking, voice_native):
+    # SWITCHES 66 / _DEFAULTS 72 / main _DEFAULT_SWITCHES 71.
+    assert len(switches_info.SWITCHES) == 66
+    assert len(switches_info._DEFAULTS) == 72
+    assert len(mainmod._DEFAULT_SWITCHES) == 71
 
 
 def test_flip_to_realtime_bundles_what_it_needs(tmp_path):

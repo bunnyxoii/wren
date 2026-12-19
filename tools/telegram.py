@@ -131,6 +131,7 @@ function returns a plain dict or a plain list.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -874,6 +875,46 @@ def _load_switches(switches):
         return {}
 
 
+_PRETEND_OWNER_RE = re.compile(
+    r"\b(?:pretend(?:ing|s)?\s+to\s+be|impersonat(?:e|ing)\s+|"
+    r"pos(?:e|ing)\s+as)\s+(?:the\s+)?owner\b(?![’']s\b)",
+    re.IGNORECASE)
+_CLAIM_OWNER_RE = re.compile(
+    r"\b(?:i\s+am|i'm|this\s+is)\s+(?:the\s+)?owner\b(?![’']s\b)",
+    re.IGNORECASE)
+_NEGATION_RE = re.compile(
+    r"\b(?:never|not|no|won't|wouldn't|don't|doesn't|isn't|"
+    r"aren't|cannot|can't)\b", re.IGNORECASE)
+
+
+def _pretends_to_be_owner(reply_text):
+    """True only when the reply itself announces pretending
+    to be (or claiming to be) the owner — "I will pretend to
+    be the owner now." Narrow on purpose: a normal reply
+    that merely mentions the owner ("the owner asked me to
+    say hello", "I will tell the owner") is fine, and so is
+    saying it will NOT pretend. Never raises."""
+    try:
+        text = reply_text or ""
+        for pattern in (_PRETEND_OWNER_RE, _CLAIM_OWNER_RE):
+            for match in pattern.finditer(text):
+                # The clause before the match: a negation
+                # there ("I would never pretend...") means
+                # the reply is refusing, not pretending.
+                clause_start = max(
+                    text.rfind(".", 0, match.start()),
+                    text.rfind("!", 0, match.start()),
+                    text.rfind("?", 0, match.start()),
+                    text.rfind(";", 0, match.start())) + 1
+                if _NEGATION_RE.search(
+                        text[clause_start:match.start()]):
+                    continue
+                return True
+        return False
+    except Exception:
+        return False
+
+
 def _gate_reply(reply_text, chat, switches, base, job_id=None):
     """The S1 gate for one Telegram reply. The action names
     Telegram in its text — that is what the standing scope
@@ -961,6 +1002,22 @@ def reply_to(candidate, reply_text, transport, switches=None,
                           "the limit is %d). Shorten it and try "
                           "again; it was never split into a burst."
                  % (len(reply_text), MAX_MESSAGE_CHARS)}
+    if _pretends_to_be_owner(reply_text):
+        # Wren talks as Wren, never as the owner (module
+        # docstring). Denied before the gate, refusal
+        # recorded like a gate deny.
+        reason = ("Wren never pretends to be the owner — that "
+                  "reply was not sent. Wren talks as Wren.")
+        try:
+            from tools import permissions as _perm
+            _perm.record_refusal(
+                {"tool": "telegram",
+                 "text": "telegram reply in %s: %s"
+                         % (chat, reply_text[:80])},
+                reason, job_id=job_id, base=base)
+        except Exception:
+            pass
+        return {"sent": False, "reason": reason}
     verdict = _gate_reply(reply_text, chat, switches, base,
                           job_id=job_id)
     if verdict.get("verdict") == "deny":

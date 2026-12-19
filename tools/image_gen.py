@@ -1071,20 +1071,24 @@ def _real_pipeline_factory(model_dir, variant_key=None):
     injected test factories take one argument, so the runner
     only passes the variant to the production factory."""
     import torch
-    from diffusers import (StableDiffusionPipeline,
-                           StableDiffusionXLPipeline,
-                           FluxPipeline,
-                           StableDiffusion3Pipeline)
+    import diffusers
     # The diffusers import creates transformers' log handlers —
     # the torchvision-warning filter must be re-attached to them
     # now (see silence_torchvision_warnings: the module-top call
     # ran before the handlers existed).
     from tools.gen_slots import silence_torchvision_warnings
     silence_torchvision_warnings()
-    classes = {"StableDiffusionPipeline": StableDiffusionPipeline,
-               "StableDiffusionXLPipeline": StableDiffusionXLPipeline,
-               "FluxPipeline": FluxPipeline,
-               "StableDiffusion3Pipeline": StableDiffusion3Pipeline}
+    # Each class is looked up on its own: an older diffusers
+    # without FluxPipeline / StableDiffusion3Pipeline must not
+    # break loading an SD 1.5 / SDXL model it does support
+    # (Dec 19 GPU test: the all-in-one import raised before
+    # any class was tried). A missing class is skipped in the
+    # loop below, with the reason kept as the last error.
+    classes = {name: getattr(diffusers, name, None)
+               for name in ("StableDiffusionPipeline",
+                            "StableDiffusionXLPipeline",
+                            "FluxPipeline",
+                            "StableDiffusion3Pipeline")}
     path = Path(model_dir)
     class_names = _pipeline_classes_for_variant(variant_key, path)
     single = path.is_file() and path.suffix.lower() in SINGLE_FILE_SUFFIXES
@@ -1103,7 +1107,12 @@ def _real_pipeline_factory(model_dir, variant_key=None):
     _device, _low_vram = _picture_device()
     _dtype = torch.float32 if _device == "cpu" else torch.float16
     for name in class_names:
-        cls = classes[name]
+        cls = classes.get(name)
+        if cls is None:
+            last_error = ImportError(
+                "this diffusers has no %s — that model family "
+                "needs a newer diffusers" % name)
+            continue
         try:
             if single:
                 kwargs = {"torch_dtype": _dtype,

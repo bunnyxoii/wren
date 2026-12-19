@@ -746,9 +746,14 @@ def test_switch_trace_and_features_file():
     # body_learning) and one ### heading (Robot Body section):
     # main 67 -> 69, _DEFAULTS 68 -> 70, SWITCHES 62 -> 64,
     # headings 95 -> 96.
-    assert len(mainmod._DEFAULT_SWITCHES) == 69
-    assert len(switches_info._DEFAULTS) == 70
-    assert len(switches_info.SWITCHES) == 64
+    # V40.20 adds two switches (keep_thinking, voice_native):
+    # main 69 -> 71, _DEFAULTS 70 -> 72, SWITCHES 64 -> 66.
+    # The Keep thinking section took headings 96 -> 97; the
+    # Voice — real-time (voice_native) section (Dec 19 fix
+    # round) takes headings 97 -> 98.
+    assert len(mainmod._DEFAULT_SWITCHES) == 71
+    assert len(switches_info._DEFAULTS) == 72
+    assert len(switches_info.SWITCHES) == 66
     text = (BASE / "SWITCHES_AND_FEATURES.md").read_text(
         encoding="utf-8")
     assert "### Remote access — default OFF (Stage 5 S5)" in text
@@ -810,4 +815,4 @@ def test_switch_trace_and_features_file():
     assert "### Machine learning — default ON where the " \
         "machine can train, OFF where it cannot" in text
     assert "### Trust — who is safe and who is not" in text
-    assert text.count("### ") == 96
+    assert text.count("### ") == 98

@@ -172,6 +172,72 @@ def _run_step(link, step):
     return True, ""
 
 
+def _home_for_retry(link, profile=None):
+    """Home the body before a retry, in safe steps.
+
+    Home is a movement, not a bypass: when a joint sits more
+    than one safe step from home (elbow home 90, a try ending
+    at 60, step limit 15), the body rightly refuses a single
+    home jump. So: try home; if refused and the link reports
+    positions and a profile is known, walk each joint toward
+    its home angle in steps no bigger than the profile's
+    max_joint_step_deg — every step still goes through the
+    body's own safety door — then home again. Bounded; never
+    raises; a stub link with no positions keeps the old
+    single-home behaviour."""
+    try:
+        result = link.send_command({"kind": "home"})
+    except Exception:
+        return {"ok": False}
+    if not (isinstance(result, dict) and result.get("ok") is False):
+        return result
+    try:
+        prof = profile or getattr(link, "_profile", None) or {}
+        positions = link.positions()
+        if not isinstance(positions, dict) or not positions:
+            return result
+        max_step = ((prof.get("safety") or {})
+                    .get("max_joint_step_deg"))
+        if not isinstance(max_step, (int, float)) or max_step <= 0:
+            return result
+        home = prof.get("home") or {}
+        targets = {}
+        for section in ("limbs", "legs"):
+            for limb in prof.get(section) or []:
+                if not isinstance(limb, dict):
+                    continue
+                angles = home.get("%s_deg" % limb.get("name")) or []
+                for joint, angle in zip(limb.get("joints") or [],
+                                        angles):
+                    if isinstance(angle, (int, float)) and \
+                            joint.get("name") in positions:
+                        targets[joint["name"]] = angle
+        if not targets:
+            return result
+        for _round in range(64):
+            moved = False
+            for name, angle in targets.items():
+                where = link.positions().get(name)
+                if not isinstance(where, (int, float)):
+                    continue
+                gap = angle - where
+                if abs(gap) <= 1e-9:
+                    continue
+                step = max(-max_step, min(max_step, gap))
+                sent = link.send_command(
+                    {"kind": "joint", "joint": name,
+                     "target_deg": where + step})
+                if isinstance(sent, dict) and \
+                        sent.get("ok") is False:
+                    return sent
+                moved = True
+            if not moved:
+                break
+        return link.send_command({"kind": "home"})
+    except Exception:
+        return result
+
+
 def _save_skill(body, task, steps, attempts, detail, base=None):
     """Save the working steps as a learned skill under
     ``learned/skills/<task>/skill.json``, with a plain-words
@@ -303,6 +369,9 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
             pass
         current = [dict(s) if isinstance(s, dict) else {"note": str(s)}
                    for s in steps]
+        _learn_started = time.time()
+        _change_lesson_ids = []
+        _last_change = {}
         for attempt in range(1, max_attempts + 1):
             started = time.time()
             homed = None
@@ -312,7 +381,7 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                 # that fails does not stop the try — the steps
                 # may still work from where the body is.
                 try:
-                    homed = link.send_command({"kind": "home"})
+                    homed = _home_for_retry(link, profile)
                 except Exception:
                     homed = {"ok": False}
             step_failed = None
@@ -381,6 +450,13 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                 _signals = _uniq
                 if not _signals:
                     continue
+                # Change-why learning: recall held possibilities
+                # / durations / outcomes and what was talked
+                # about first; remember this thinking after.
+                _past = _cw.recall_similar(
+                    base, _signals, goal=str(task), switches=_sw)
+                _topics = _cw.recall_conversation_topics(
+                    base, _signals, goal=str(task), switches=_sw)
                 _verdict = _cw.reassess(
                     _signals, goal=str(task),
                     done=[x.get("note", "") for x in current[:_idx]],
@@ -388,11 +464,42 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                                for x in current[_idx:]],
                     next_step=(current[_idx].get("note", "")
                                if _idx < len(current) else ""),
-                    generate_fn=generate_fn, switches=_sw)
+                    generate_fn=generate_fn, switches=_sw,
+                    past_lessons=_past,
+                    conversation_topics=_topics)
+                _lesson = _cw.remember_change(
+                    base, _signals, _verdict, goal=str(task),
+                    context="body task %s attempt %d"
+                            % (task, attempt),
+                    switches=_sw, conversation_topics=_topics)
+                _lesson_id = (_lesson or {}).get("id") or ""
+                if _lesson_id and _lesson_id \
+                        not in _change_lesson_ids:
+                    _change_lesson_ids.append(_lesson_id)
+                _last_change = {
+                    "change_lesson_id": _lesson_id,
+                    "possibilities": list(
+                        _verdict.get("possibilities") or []),
+                    "actions_necessary": list(
+                        _verdict.get("actions_necessary") or []),
+                    "lesson": _verdict.get("lesson") or "",
+                    "suggestion": _verdict.get("suggestion") or ""}
                 _cw.record_event(base, _signals,
                                  _verdict["decision"],
-                                 context="body task %s" % task)
+                                 context="body task %s" % task,
+                                 lesson_id=_lesson_id,
+                                 verdict=_verdict)
+
+                def _decision_outcome(text, worked=None):
+                    if _lesson_id:
+                        _cw.record_outcome(
+                            base, _lesson_id, text,
+                            worked=worked, switches=_sw,
+                            duration_s=time.time() - started)
                 if _verdict["decision"] == "continue":
+                    _decision_outcome(
+                        "continued moving after the change "
+                        "was noticed")
                     continue
                 if _verdict["decision"] == "replan" and adjust \
                         is not None and callable(adjust):
@@ -403,9 +510,15 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                     except Exception:
                         _nxt = None
                     if isinstance(_nxt, list) and _nxt:
+                        # Only adjust's movements run — actions_
+                        # necessary / suggestion are held ideas,
+                        # never movements.
                         current = current[:_idx] + [
                             dict(x) if isinstance(x, dict)
                             else {"note": str(x)} for x in _nxt]
+                        _decision_outcome(
+                            "replanned the movements after "
+                            "the change")
                         continue
                 # ask / stop / replan with no way to change the
                 # movements: stop moving, say plainly, keep the
@@ -417,6 +530,9 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                         link.send_stop()
                     except Exception:
                         pass
+                _decision_outcome(
+                    "stopped moving after the change: "
+                    "decision %s" % _verdict["decision"])
                 change_stop = _verdict["announcement"]
                 if _verdict["decision"] == "ask":
                     change_stop += (" Paused — teach me or tell me "
@@ -445,6 +561,14 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                 "command": {"steps": [s.get("note", "")
                                       for s in current]},
                 "observed": {"detail": detail,
+                             "change_lesson_ids": list(
+                                 _change_lesson_ids),
+                             "possibilities": _last_change.get(
+                                 "possibilities") or [],
+                             "actions_necessary": _last_change.get(
+                                 "actions_necessary") or [],
+                             "lesson": _last_change.get(
+                                 "lesson") or "",
                              "homed_before_retry": (
                                  bool(homed and homed.get("ok"))
                                  if isinstance(homed, dict) else None)},
@@ -468,8 +592,25 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                             detail, base, switches, generate_fn),
                         "attempts": attempt, "tried": tried,
                         "paused_for_change": True,
+                        "change_lesson_ids": list(
+                            _change_lesson_ids),
+                        "duration_s": round(
+                            time.time() - _learn_started, 2),
+                        **_last_change,
                         "reason": change_stop}
             if success:
+                try:
+                    from tools import change_watch as _cw_done
+                    for _lid in _change_lesson_ids:
+                        _cw_done.record_outcome(
+                            base, _lid,
+                            "body task learned after the "
+                            "change", worked=True,
+                            switches=_switches(base, switches),
+                            duration_s=time.time()
+                            - _learn_started)
+                except Exception:
+                    pass
                 saved, where = _save_skill(body, task, current,
                                            attempt, detail, base)
                 if not saved:
@@ -477,6 +618,11 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                             "attempts": attempt, "tried": tried,
                             "reason": where}
                 return {"ok": True, "task": task,
+                        "change_lesson_ids": list(
+                            _change_lesson_ids),
+                        "duration_s": round(
+                            time.time() - _learn_started, 2),
+                        **_last_change,
                         "reflection": _reflect(
                             body, task, current, tried, True,
                             detail, base, switches, generate_fn),
@@ -500,8 +646,23 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                 if isinstance(nxt, list) and nxt:
                     current = [dict(s) if isinstance(s, dict)
                                else {"note": str(s)} for s in nxt]
+        try:
+            from tools import change_watch as _cw_fail
+            for _lid in _change_lesson_ids:
+                _cw_fail.record_outcome(
+                    base, _lid,
+                    "body task still not learned after %d "
+                    "tries" % len(tried), worked=False,
+                    switches=_switches(base, switches),
+                    duration_s=time.time() - _learn_started)
+        except Exception:
+            pass
         return {"ok": False, "task": task, "attempts": len(tried),
                 "tried": tried,
+                "change_lesson_ids": list(_change_lesson_ids),
+                "duration_s": round(
+                    time.time() - _learn_started, 2),
+                **_last_change,
                 "reason": ("I tried %d %s and still could not get it "
                            "right — last: %s. The tries are on file, "
                            "so teach me what to change and I will "
