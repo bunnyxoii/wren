@@ -656,3 +656,61 @@ def test_create_task_invented_project_uses_default_list(tmp_path):
     assert out["ok"]
     assert "- [ ] Call mum" in tasks.read_text(encoding="utf-8")
     assert not (tmp_path / "projects" / "Personal").exists()
+
+
+def test_remember_fact_preferred_over_phrasing(tmp_path):
+    """V40.24 GPU think.real t01: the real 8B phrased the
+    fact "coffee preferred over tea" (t11's canonical "User
+    prefers: tea over coffee" stored fine) — it must store
+    AS a preference, not a plain fact."""
+    for fact in ("coffee preferred over tea",
+                 "Coffee is preferred to tea.",
+                 "I prefer coffee over tea",
+                 "User preference: coffee over tea"):
+        store = fm.empty_store()
+        ctx = {"base": str(tmp_path), "store": store,
+               "store_path": str(tmp_path / "memories.json")}
+        out = thinking.execute_tool(
+            "remember_fact", {"fact": fact}, ctx)
+        assert out["ok"], fact
+        prefs = fm.get_preferences(store)
+        assert len(prefs) == 1, (fact, prefs)
+        assert prefs[0]["preferred"] == "coffee", fact
+        assert prefs[0]["dispreferred"] == "tea", fact
+    # A long clause merely containing the words is a plain
+    # fact, not a structured preference.
+    assert thinking._preference_pair(
+        "the committee said the longer bridge design was "
+        "preferred over the shorter one after the review "
+        "meeting last spring") is None
+
+
+def test_read_file_task_steered_to_real_note(tmp_path):
+    """V40.24 GPU think.real t04: "What does the note say
+    about the garden?" — the brain searched memory, then
+    invented "path/to/garden_note.txt". The empty-memory
+    observation must point at the files, and a failed read
+    must name the real files so the brain can pick
+    notes.txt next step."""
+    (tmp_path / "notes.txt").write_text(
+        "The garden needs watering every day.\n",
+        encoding="utf-8")
+    (tmp_path / "self").mkdir()
+    (tmp_path / "self" / "secret.txt").write_text(
+        "hidden\n", encoding="utf-8")
+    ctx = {"base": str(tmp_path), "store": fm.empty_store()}
+    out = thinking.execute_tool(
+        "search_memory", {"query": "note about the garden"},
+        ctx)
+    assert out["ok"] and "list_files" in out["text"]
+    out = thinking.execute_tool(
+        "read_file", {"path": "path/to/garden_note.txt"}, ctx)
+    assert not out["ok"]
+    assert "notes.txt" in out["error"]
+    assert "secret.txt" not in out["error"]
+    out = thinking.execute_tool(
+        "list_files", {"dir": "/home/user/Documents"}, ctx)
+    assert not out["ok"] and "notes.txt" in out["error"]
+    # The loop prompt carries the note/file rule too.
+    assert "list_files with dir '.'" in thinking._SYSTEM
+    assert "User prefers: X over Y" in thinking._SYSTEM

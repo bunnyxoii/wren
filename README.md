@@ -1,4 +1,4 @@
-# Wren V40.24 (Bunny's copy)
+# Wren V40.25 (Bunny's copy)
 
 ## How to use Wren
 
@@ -216,6 +216,18 @@ anything for you, and nothing is attached: no chat, no memory, no code
 and no logs. If no email program opens, Wren shows the address plainly
 so you can copy it and write the email yourself. Fixes come in
 updates, and you will be told where to get the fixed copy.
+
+## Hard-test fixes — honest unknowns, preferences, real files (V40.25)
+
+V40.25 fixes the three real failures the V40.24 hard GPU test
+found. Asked for something you plainly said you never told
+it, Wren now says it doesn't know instead of answering
+about a different topic. A preference phrased naturally
+("coffee preferred over tea") is stored as a preference.
+And when Wren goes looking for a file, a memory miss or a
+made-up path now steers it to the real files that are
+actually there instead of inventing one. Everything from
+V40.24 stays in.
 
 ## Hard-test fixes — finishing long answers, honest unknowns (V40.24)
 

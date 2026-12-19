@@ -348,3 +348,24 @@ def test_matched_turn_never_falls_through_on_broken_match(monkeypatch):
                                 generate_fn=failing)
     assert reply is not None, "a matched turn must not fall through"
     assert "could not answer" in reply
+
+
+def test_explicit_unknown_is_never_feature_help():
+    """V40.24 GPU hard8.unknown_said_plainly: "What is the
+    exact serial number ...? I never told you and it is not
+    in the project note." matched Tasks help (framing "what
+    is the" + bare "project"), so the brain explained the
+    Tasks screen and the explicit-unknown guard on the main
+    chat path never saw the turn. It must fall through."""
+    q = ("What is the exact serial number stamped on the "
+         "inside of the harbour office door hinge? I never "
+         "told you and it is not in the project note.")
+    assert fh.match_feature_help(q) is None
+    assert fh.handle_chat_turn(q) is None
+    # A project note is a document, not the Projects tab,
+    # even without the never-told words.
+    assert fh.match_feature_help(
+        "What is the label in the project note?") is None
+    # Real help questions still match.
+    assert fh.match_feature_help(
+        "Teach me how to use the Tasks screen") == "tasks"

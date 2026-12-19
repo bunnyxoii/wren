@@ -172,13 +172,72 @@ def tool_catalog():
 # A preference as the brain actually phrases it in
 # remember_fact: the canonical "User prefers: X over Y",
 # but also the natural paraphrases the real 8B produced in
-# the V40.23 GPU test ("The user prefers coffee over tea.",
-# "User prefers coffee over tea.") — those stored as plain
-# facts with no polarity, so get_preferences never saw them.
-_PREFER_RE = re.compile(
-    r"^(?:the\s+)?(?:user|owner)\s+prefers:?\s*(.+?)"
-    r"(?:\s+(?:over|instead of|rather than)\s+(.+?))?"
-    r"\s*[.!?]?$", re.I)
+# the GPU tests ("The user prefers coffee over tea.",
+# "User prefers coffee over tea." V40.23; "coffee preferred
+# over tea" V40.24 think.real t01 — while t11's canonical
+# "User prefers: tea over coffee" stored fine). Those stored
+# as plain facts with no polarity, so get_preferences never
+# saw them. Group 1 is the preferred thing, group 2 the
+# dispreferred alternative, in every pattern.
+_PREFER_RES = (
+    re.compile(
+        r"^(?:the\s+)?(?:user|owner)\s+prefers:?\s*(.+?)"
+        r"(?:\s+(?:over|instead of|rather than)\s+(.+?))?"
+        r"\s*[.!?]?$", re.I),
+    re.compile(
+        r"^(?:the\s+)?(?:user|owner)(?:'s)?\s+preference"
+        r"(?:\s+is)?\s*:?\s*(?:for\s+)?(.+?)"
+        r"(?:\s+(?:over|instead of|rather than)\s+(.+?))?"
+        r"\s*[.!?]?$", re.I),
+    re.compile(
+        r"^preference\s+for\s+(.+?)"
+        r"(?:\s+(?:over|instead of|rather than)\s+(.+?))?"
+        r"\s*[.!?]?$", re.I),
+    re.compile(
+        r"^(?:i\s+)?prefer\s+(.+?)"
+        r"(?:\s+(?:over|instead of|rather than)\s+(.+?))?"
+        r"\s*[.!?]?$", re.I),
+    # "coffee preferred over tea" / "coffee is preferred
+    # to tea" — the thing itself leads, no subject.
+    re.compile(
+        r"^(.+?)\s+(?:is\s+)?preferred\s+"
+        r"(?:over|to|instead of|rather than)\s+(.+?)"
+        r"\s*[.!?]?$", re.I),
+)
+
+
+def _preference_pair(fact):
+    """(preferred, dispreferred-or-None) when a remember_fact
+    fact states a preference in any of the brain's natural
+    phrasings, else None. Short noun phrases only: a long
+    clause that merely contains "preferred over" is a plain
+    fact, not a structured preference. Never raises."""
+    try:
+        text = re.sub(r"^(?:remember|note)\s*:\s*", "",
+                      (fact or "").strip(), flags=re.I)
+        for pattern in _PREFER_RES:
+            m = pattern.match(text)
+            if not m:
+                continue
+            preferred = (m.group(1) or "").strip().lower()
+            dispreferred = (m.group(2) or "").strip().lower() \
+                or None
+            # A trailing reason is not part of the thing:
+            # "tea because mornings" -> "tea".
+            if dispreferred:
+                dispreferred = re.split(
+                    r"\s+(?:because|since|as)\s+",
+                    dispreferred)[0].strip() or None
+            if not preferred or len(preferred.split()) > 8:
+                continue
+            if dispreferred and len(dispreferred.split()) > 8:
+                continue
+            if preferred == dispreferred:
+                continue
+            return preferred, dispreferred
+        return None
+    except Exception:
+        return None
 
 _SECRET_PARTS = (".env", "credentials")
 _SECRET_SUFFIXES = (".pem", ".key")
@@ -228,6 +287,36 @@ def _truncate(text, limit=OBSERVATION_MAX_CHARS):
 # store_path, jobs_dir, projects_dir, tasks_path, files_db,
 # screen_caption, and confirm_fn. Handlers never raise.
 
+def _root_listing_hint(ctx):
+    """The real names at the top of the tree, as a steering
+    hint for a file tool that just failed. V40.24 GPU
+    think.real t04: asked what the note says about the
+    garden, the brain searched memory, then invented
+    "path/to/garden_note.txt" and "/home/user/Documents"
+    instead of listing "." and reading the real notes.txt.
+    An error that names the files that DO exist lets the
+    brain pick the right one next step — door finds it,
+    brain reads it. Hidden entries and self/ (Wren's own
+    records) are never named. Never raises."""
+    try:
+        base = Path(ctx.get("base")).resolve() \
+            if ctx.get("base") else \
+            Path(__file__).resolve().parent.parent
+        names = sorted(
+            p.name + ("/" if p.is_dir() else "")
+            for p in base.iterdir()
+            if not p.name.startswith(".")
+            and p.name.lower() != "self")
+        if not names:
+            return ""
+        return (" The real files and folders here are: %s. "
+                "Use list_files to look inside a folder, "
+                "then read_file the exact name — never "
+                "invent a path." % ", ".join(names[:30]))
+    except Exception:
+        return ""
+
+
 def _h_search_memory(args, ctx):
     query = (args.get("query") or "").strip()
     if not query:
@@ -240,8 +329,16 @@ def _h_search_memory(args, ctx):
     except Exception:
         hits = []
     if not hits:
+        # t04: memory being empty does not mean the answer
+        # is nowhere — a note/file question is answered by
+        # reading the file, so say where to look next.
         return {"ok": True,
-                "text": "Nothing in memory about %r." % query}
+                "text": ("Nothing in memory about %r. If it "
+                         "might be written in a note or file "
+                         "instead, list_files with dir '.' "
+                         "to see the real file names, then "
+                         "read_file the one that fits."
+                         % query)}
     return {"ok": True, "text": format_retrieved(hits)}
 
 
@@ -252,10 +349,12 @@ def _h_read_file(args, ctx):
     target = _allowed_path(ctx.get("base"), path_text)
     if target is None:
         return {"ok": False,
-                "error": "That file is outside what I can read."}
+                "error": "That file is outside what I can "
+                         "read." + _root_listing_hint(ctx)}
     if not target.is_file():
         return {"ok": False,
-                "error": "There is no file at %r." % path_text}
+                "error": "There is no file at %r." % path_text
+                         + _root_listing_hint(ctx)}
     try:
         if target.stat().st_size > 100 * 1024:
             return {"ok": False,
@@ -274,10 +373,12 @@ def _h_list_files(args, ctx):
     target = _allowed_path(ctx.get("base"), dir_text)
     if target is None:
         return {"ok": False,
-                "error": "That folder is outside what I can list."}
+                "error": "That folder is outside what I can "
+                         "list." + _root_listing_hint(ctx)}
     if not target.is_dir():
         return {"ok": False,
-                "error": "There is no folder at %r." % dir_text}
+                "error": "There is no folder at %r." % dir_text
+                         + _root_listing_hint(ctx)}
     try:
         names = sorted(
             p.name for p in target.iterdir()
@@ -326,12 +427,12 @@ def _h_remember_fact(args, ctx):
         # contradicting preference supersedes it instead of
         # piling up beside it.
         extras = {}
-        m = _PREFER_RE.match(fact)
-        if m:
+        pair = _preference_pair(fact)
+        if pair:
             extras = {"polarity": "prefer",
-                      "preferred": m.group(1).strip().lower()}
-            if m.group(2):
-                extras["dispreferred"] = m.group(2).strip().lower()
+                      "preferred": pair[0]}
+            if pair[1]:
+                extras["dispreferred"] = pair[1]
         row = fm.store_row(
             store, fact, kind="semantic", importance=60,
             confidence=70, source="thinking loop",
@@ -744,6 +845,23 @@ _SYSTEM = (
     "never use remember_fact to confirm or re-store an "
     "answer. Use remember_fact only when the owner tells "
     "you something new or asks you to remember it. "
+    # V40.24 GPU think.real t04: "What does the note say
+    # about the garden?" — the brain searched memory, then
+    # invented paths, and never read the real notes.txt.
+    "If the task mentions a note, a file, or a document, "
+    "the answer is in a file: list_files with dir '.' "
+    "first to see the real names, then read_file the one "
+    "that fits and answer from what it says. Never invent "
+    "a path like 'path/to/...' — only read names "
+    "list_files actually showed you. Searching memory is "
+    "for things the owner told you, not for what a note "
+    "says. "
+    # V40.24 GPU think.real t01: the fact was phrased
+    # "coffee preferred over tea" and stored as a plain
+    # fact. The door now parses that too; the canonical
+    # form is still the clearest for the brain to emit.
+    "When you remember a preference, phrase the fact "
+    "exactly as 'User prefers: X over Y'. "
     # V40.23 GPU think.real t03: a list written to a file
     # came out comma-joined on one line.
     "When you write a list to a file, put each item on "

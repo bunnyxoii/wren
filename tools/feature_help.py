@@ -621,6 +621,27 @@ def match_feature_help(text):
         low = " ".join(raw.lower().split())
         if _CONTENTS_RE.search(low):
             return None
+        # Explicit unknown (V40.24 GPU hard8): "What is the
+        # exact serial number ...? I never told you and it
+        # is not in the project note." matched here — framing
+        # "what is the" plus bare "project" — so the brain
+        # explained the Tasks screen instead of saying plainly
+        # it does not know, and the explicit-unknown guard on
+        # the main chat path never saw the turn. A turn where
+        # the owner says plainly Wren was never told is never
+        # a how-to-use-the-app question; it falls through to
+        # the brain, where that guard applies.
+        try:
+            from tools import long_answer as _la
+            if _la.is_explicit_unknown(raw):
+                return None
+        except Exception:
+            pass
+        # "project note" is a document the owner is asking
+        # about, not the Projects tab: strip it before the
+        # feature search so its bare "project" cannot claim
+        # the turn for Tasks help on its own.
+        low = re.sub(r"\bproject notes?\b", " ", low)
         framing = _HELP_FRAMING_RE.search(low)
         if framing is None:
             return None

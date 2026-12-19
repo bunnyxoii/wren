@@ -1,6 +1,6 @@
 # Wren for PC — Switches & Features
 
-**Updated with every build. Last updated: 2026-12-19, V40.24
+**Updated with every build. Last updated: 2026-12-19, V40.25
 (hard-test fixes: long-message routing, long guide/paper
 writing at proper length, typo-tolerant understanding,
 coherent recent-turn conversation, natural humour/quirks;
