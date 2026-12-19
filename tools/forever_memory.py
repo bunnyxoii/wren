@@ -1344,7 +1344,9 @@ def store_row(store: dict, text: str, kind: str = "semantic",
 # row stays in the store with status "superseded".
 
 _PREFERENCE_TEXT_RE = re.compile(
-    r"^User prefers:\s*(.+?)(?:\s+over\s+(.+))?$", re.I)
+    r"^(?:the\s+)?(?:user|owner)\s+prefers:?\s*(.+?)"
+    r"(?:\s+(?:over|instead of|rather than)\s+(.+?))?"
+    r"\s*[.!?]?$", re.I)
 
 
 def _preference_pair(row: dict) -> tuple[str | None, str | None]:

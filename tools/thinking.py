@@ -169,8 +169,16 @@ def tool_catalog():
 # files, never secrets. A path outside the allowlist is a
 # typed error, never a run.
 
+# A preference as the brain actually phrases it in
+# remember_fact: the canonical "User prefers: X over Y",
+# but also the natural paraphrases the real 8B produced in
+# the V40.23 GPU test ("The user prefers coffee over tea.",
+# "User prefers coffee over tea.") — those stored as plain
+# facts with no polarity, so get_preferences never saw them.
 _PREFER_RE = re.compile(
-    r"^User prefers:\s*(.+?)(?:\s+over\s+(.+))?$", re.I)
+    r"^(?:the\s+)?(?:user|owner)\s+prefers:?\s*(.+?)"
+    r"(?:\s+(?:over|instead of|rather than)\s+(.+?))?"
+    r"\s*[.!?]?$", re.I)
 
 _SECRET_PARTS = (".env", "credentials")
 _SECRET_SUFFIXES = (".pem", ".key")
@@ -370,8 +378,26 @@ def _h_create_task(args, ctx):
     try:
         from tools import tasks as _tasks
         project = (args.get("project") or "").strip()
+        # A project name only wins when it is a real project
+        # folder. The real 8B invented project="Personal" for
+        # a plain "add to my tasks" (V40.23 GPU test) and the
+        # task landed in a stray projects/Personal/tasks.md
+        # instead of the owner's task list — a made-up name
+        # must fall back to the default list, never create a
+        # shadow one.
+        project_dir = None
         if project:
-            target = project
+            candidates = [Path(project)]
+            if ctx.get("projects_dir"):
+                candidates.append(
+                    Path(ctx["projects_dir"]) / project)
+            if ctx.get("base"):
+                candidates.append(
+                    Path(ctx["base"]) / "projects" / project)
+            project_dir = next(
+                (c for c in candidates if c.is_dir()), None)
+        if project_dir is not None:
+            target = str(project_dir)
         elif ctx.get("tasks_path"):
             target = ctx.get("tasks_path")
         elif ctx.get("base"):
@@ -707,7 +733,21 @@ _SYSTEM = (
     "with the final tool. If a tool call comes back as an error, "
     "fix it once or finish with what you have. If an action "
     "needs confirmation, do not run it again — finish by asking "
-    "the owner. Answer in plain words, never as a report."
+    "the owner. Answer in plain words, never as a report. "
+    # V40.23 GPU think.real t02: asked "Which should I have,
+    # coffee or tea?" the brain re-remembered the preference
+    # instead of looking it up. A question about what is
+    # already known is a search, never a remember.
+    "If the task is a question about something already "
+    "known — a preference, a fact, what they like — use "
+    "search_memory first and answer from what it returns; "
+    "never use remember_fact to confirm or re-store an "
+    "answer. Use remember_fact only when the owner tells "
+    "you something new or asks you to remember it. "
+    # V40.23 GPU think.real t03: a list written to a file
+    # came out comma-joined on one line.
+    "When you write a list to a file, put each item on "
+    "its own line."
 )
 
 

@@ -1662,11 +1662,41 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
             # (the merged text comes back whole). The old
             # max_tokens=200 cap cut long answers off at ~150
             # words before the reserve was ever reached.
+            # Explicit-unknown fact (V40.24): owner said they
+            # never told Wren — brain gets that fact up front.
+            try:
+                from tools import long_answer as _lamod
+                _ufact = _lamod.unknown_prompt_fact(text)
+                if _ufact:
+                    prompt = _ufact + "\n\n" + prompt
+            except Exception:
+                pass
             g = brain.generate("chat", prompt, allow_request_split=True)
         except Exception as e:
             g = {"ok": False,
                  "error": "the brain call itself failed (%s)" % e}
         if g.get("ok"):
+            # Long-answer completion + explicit-unknown
+            # honesty (V40.24, GPU hard8): a reply that
+            # stopped far short of an explicit word target
+            # is continued by the brain; an explicit-unknown
+            # reply must say plainly it does not know.
+            try:
+                from tools import long_answer as _lamod
+                _expanded, _legs = _lamod.expand_if_short(
+                    text, g["text"],
+                    lambda p: brain.generate(
+                        "chat", p, allow_request_split=True))
+                if _legs:
+                    g = dict(g, text=_expanded)
+                _plain, _fired_u = _lamod.ensure_unknown_plain(
+                    text, g["text"],
+                    lambda p: brain.generate(
+                        "chat", p, allow_request_split=True))
+                if _fired_u:
+                    g = dict(g, text=_plain)
+            except Exception:
+                pass
             # Identity guard (V37): the small brain sometimes
             # takes the owner's name as its own ("Hi, I'm
             # Bunny") — correct the self-claim to Wren's current

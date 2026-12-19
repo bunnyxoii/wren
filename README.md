@@ -1,4 +1,4 @@
-# Wren V40.23 (Bunny's copy)
+# Wren V40.24 (Bunny's copy)
 
 ## How to use Wren
 
@@ -216,6 +216,22 @@ anything for you, and nothing is attached: no chat, no memory, no code
 and no logs. If no email program opens, Wren shows the address plainly
 so you can copy it and write the email yourself. Fixes come in
 updates, and you will be told where to get the fixed copy.
+
+## Hard-test fixes — finishing long answers, honest unknowns (V40.24)
+
+V40.24 fixes what the V40.23 hard GPU test found. Asked for
+a very long answer (at least 1200 words), Wren stopped on
+its own at 283 words — now, when a reply stops far short of
+the length you asked for, Wren continues it in its own
+words, covering the parts not yet covered, until it reaches
+the length. Asked for something you plainly said you never
+told it, Wren now says it doesn't know, plainly, instead of
+changing the subject or inventing. Preferences phrased
+naturally ("the user prefers coffee over tea") are stored
+as preferences, an invented project name no longer sends a
+task to a stray shadow list, and a question about what Wren
+already knows is looked up in memory instead of re-stored.
+Everything from V40.23 stays in.
 
 ## Hard-test fixes — routing, long writing, understanding its person (V40.23)
 

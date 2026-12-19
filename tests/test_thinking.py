@@ -624,3 +624,35 @@ def test_think_action_shortlists_on_thinking_words():
     assert "think" in short
     assert dc.shortlist_turn("how are you doing today?",
                              switches) == []
+
+
+def test_remember_fact_natural_preference_phrasing(tmp_path):
+    """V40.23 GPU: the real 8B said "The user prefers coffee
+    over tea." — that must store AS a preference, not a plain
+    fact get_preferences cannot see."""
+    store = fm.empty_store()
+    ctx = {"base": str(tmp_path), "store": store,
+           "store_path": str(tmp_path / "memories.json")}
+    out = thinking.execute_tool(
+        "remember_fact",
+        {"fact": "The user prefers coffee over tea."}, ctx)
+    assert out["ok"]
+    prefs = fm.get_preferences(store)
+    assert len(prefs) == 1
+    assert prefs[0]["preferred"] == "coffee"
+    assert prefs[0]["dispreferred"] == "tea"
+
+
+def test_create_task_invented_project_uses_default_list(tmp_path):
+    """V40.23 GPU: the real 8B invented project="Personal" for
+    "add to my tasks" — the task must land on the owner's
+    list, not in a stray shadow project."""
+    tasks = tmp_path / "desktop" / "tasks.md"
+    tasks.parent.mkdir(parents=True)
+    ctx = {"base": str(tmp_path), "tasks_path": str(tasks)}
+    out = thinking.execute_tool(
+        "create_task",
+        {"text": "Call mum", "project": "Personal"}, ctx)
+    assert out["ok"]
+    assert "- [ ] Call mum" in tasks.read_text(encoding="utf-8")
+    assert not (tmp_path / "projects" / "Personal").exists()

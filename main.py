@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.23"
+VERSION = "Wren V40.24"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3713,6 +3713,14 @@ def cmd_talk(a):
                         prompt = _fact + "\n\n" + prompt
             except Exception:
                 pass
+            # Explicit-unknown fact (V40.24): same as GUI.
+            try:
+                from tools import long_answer as _lamod
+                _ufact = _lamod.unknown_prompt_fact(a.text)
+                if _ufact:
+                    prompt = _ufact + "\n\n" + prompt
+            except Exception:
+                pass
             g = brain.generate("chat", prompt,
                                on_progress=_talk_progress,
                                allow_request_split=True)
@@ -3731,6 +3739,24 @@ def cmd_talk(a):
                  "error": "the brain call itself failed (%s)" % e}
         if g["ok"]:
             _model_answered = True
+            # Long-answer completion + explicit-unknown
+            # honesty (V40.24, GPU hard8): same as GUI path.
+            try:
+                from tools import long_answer as _lamod
+                _expanded, _legs = _lamod.expand_if_short(
+                    a.text, g["text"],
+                    lambda p: brain.generate(
+                        "chat", p, allow_request_split=True))
+                if _legs:
+                    g = dict(g, text=_expanded)
+                _plain, _fired_u = _lamod.ensure_unknown_plain(
+                    a.text, g["text"],
+                    lambda p: brain.generate(
+                        "chat", p, allow_request_split=True))
+                if _fired_u:
+                    g = dict(g, text=_plain)
+            except Exception:
+                pass
             # Identity guard (V37): the small brain sometimes
             # takes the owner's name as its own ("Hi, I'm
             # Bunny") — correct the self-claim to Wren's current

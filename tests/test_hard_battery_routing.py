@@ -261,3 +261,68 @@ def test_long_answer_token_budget_covers_1200_words():
         legs = runnermod.continuations_for_reserve(reserve)
         total = reserve * (1 + legs)
         assert total >= 1800, (tier, reserve, legs, total)
+
+
+# ---- V40.24: stopped-early long answer + explicit unknown ---
+
+def test_long_answer_expands_when_brain_stops_early():
+    from tools import long_answer as la
+    assert la.requested_word_target(GUIDE_1200) == 1200
+    assert la.requested_word_target(
+        "write a short paper (500 to 800 words)") == 500
+    assert la.requested_word_target("how are you?") is None
+    short = " ".join("word%d" % i for i in range(283))
+    chunks = [" ".join("more%d" % i for i in range(400)),
+              " ".join("extra%d" % i for i in range(400))]
+    calls = []
+
+    def gen(prompt):
+        calls.append(prompt)
+        return {"ok": True, "text": chunks[len(calls) - 1]}
+
+    text, legs = la.expand_if_short(GUIDE_1200, short, gen)
+    assert legs == 2
+    assert len(text.split()) >= 1200 * 0.65
+    assert "stopped" in calls[0] and "1200" in calls[0]
+    # Already long enough: no brain call at all.
+    long_reply = " ".join("w%d" % i for i in range(900))
+    text, legs = la.expand_if_short(
+        GUIDE_1200, long_reply,
+        lambda p: (_ for _ in ()).throw(AssertionError()))
+    assert legs == 0 and text == long_reply
+    # No progress chunk: stops, keeps what it had.
+    text, legs = la.expand_if_short(
+        GUIDE_1200, short,
+        lambda p: {"ok": True, "text": "tiny bit"})
+    assert legs == 0 and text == short
+
+
+def test_explicit_unknown_said_plainly():
+    from tools import long_answer as la
+    q = ("What is the exact serial number stamped on the "
+         "inside of the harbour office door hinge? I never "
+         "told you and it is not in the project note.")
+    assert la.is_explicit_unknown(q)
+    assert "never told" in la.unknown_prompt_fact(q)
+    assert not la.is_explicit_unknown(
+        "What is the label on the paint tin?")
+    # Deflecting reply: brain re-prompted, its plain answer
+    # stands.
+    text, fired = la.ensure_unknown_plain(
+        q, "You can add a task in the Projects tab.",
+        lambda p: {"ok": True, "text":
+                   "Honestly I don't know — you never told "
+                   "me that one. Show me and I'll remember."})
+    assert fired and "don't know" in text
+    # Brain fails again: plain honest sentence, no invented
+    # serial.
+    text, fired = la.ensure_unknown_plain(
+        q, "It is probably stamped near the top.",
+        lambda p: {"ok": True, "text": "Maybe check later."})
+    assert fired and "don't know" in text
+    # Already plain: untouched, no call.
+    ok_reply = "I don't know that — it isn't in the note."
+    text, fired = la.ensure_unknown_plain(
+        q, ok_reply,
+        lambda p: (_ for _ in ()).throw(AssertionError()))
+    assert not fired and text == ok_reply
