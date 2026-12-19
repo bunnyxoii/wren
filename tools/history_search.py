@@ -249,3 +249,59 @@ def history_block_for_turn(text, people_names=None, project_names=None,
         return format_history_block(found)
     except Exception:
         return ""
+
+
+RECENT_MAX_TURNS = 6
+RECENT_MAX_CHARS = 1800
+
+
+def recent_turns_block(chat_log_path, current_text=None,
+                       max_turns=RECENT_MAX_TURNS,
+                       max_chars=RECENT_MAX_CHARS):
+    """The last few turns of the conversation as a labelled
+    prompt block, or "" when there are none (Dec 19, 2026:
+    natural, coherent conversation). The talk prompt carried
+    memory rows and a triggered history search, but never
+    the conversation itself — so a follow-up ("and then?",
+    "lol, exactly", "what about the second one?") reached
+    the brain with nothing to follow up from, unless a
+    memory row happened to be distilled from it. The recent
+    turns are the thread: what was just said, by whom, in
+    order, capped short so they never crowd out the reply.
+    The current turn is excluded (it is the prompt itself,
+    and both talk paths log it before the brain runs).
+    Labelled as already-said, never to be repeated back.
+    Never raises."""
+    try:
+        if not chat_log_path:
+            return ""
+        turns = load_turns(chat_log_path)
+        current = (current_text or "").strip()
+        if turns and current and \
+                turns[-1].get("speaker") == "owner" and \
+                (turns[-1].get("text") or "").strip() == current:
+            turns = turns[:-1]
+        turns = turns[-max_turns:]
+        if not turns:
+            return ""
+        lines = ["Recent conversation, oldest first — this "
+                 "is the thread you are in the middle of. "
+                 "Answer the new message in it naturally; "
+                 "do not repeat these turns back:"]
+        used = len(lines[0])
+        for turn in turns:
+            who = ("They said" if turn.get("speaker") == "owner"
+                   else "You said")
+            text = " ".join(
+                (turn.get("text") or "").split())
+            if len(text) > MAX_TURN_CHARS:
+                text = text[:MAX_TURN_CHARS].rstrip() + "…"
+            line = "- %s: %s" % (who, text)
+            if used + len(line) + 1 > max_chars and \
+                    len(lines) > 1:
+                break
+            lines.append(line)
+            used += len(line) + 1
+        return "\n".join(lines) if len(lines) > 1 else ""
+    except Exception:
+        return ""

@@ -173,7 +173,7 @@ _POINTS_MARKERS = ("making these points", "making the points",
                    "these points", "points:")
 _POINT_SPLIT_RE = re.compile(r"(?:^|[;\n])\s*\d+[.)]\s*")
 _POINT_NUM_RE = re.compile(r"\bpoint\s*\d+\s*[:.)]\s*", re.IGNORECASE)
-_WORDS_RE = re.compile(r"(\d+)\s*words?", re.IGNORECASE)
+_WORDS_RE = re.compile(r"(\d+)[-\s]*words?", re.IGNORECASE)
 
 
 def _split_points(rest):
@@ -1654,8 +1654,22 @@ def handle_chat_turn(text, switches=None, generate_fn=None,
 
     Flow: a new request drafts the outline and shows it;
     "go" runs it; outline edits, rewrites, and status are
-    answered while a job is pending; "drop it" abandons it."""
+    answered while a job is pending; "drop it" abandons it.
+
+    One exception (Dec 19, V40.22 hard battery): a SHORT
+    piece asked with its length on it — "write a short
+    paper, 500-800 words, on X" — is chat writing, not a
+    long-form project. It fits one generation, so it falls
+    through to the brain, which writes it in its own words
+    in this turn, at the length asked. The outline-first
+    flow stays for the pieces it was built for: no explicit
+    length, or a long one."""
     try:
+        _short = parse_writing_request(text)
+        if _short is not None:
+            _wm = _WORDS_RE.search(text or "")
+            if _wm and int(_wm.group(1)) <= 900:
+                return None
         pending = find_pending_writing_job(jobs_dir)
         if pending is not None:
             if _is_drop_request(text):

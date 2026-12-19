@@ -1341,6 +1341,19 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
             _history = ""
         if _history:
             prompt = _history + "\n\n" + prompt
+        # Recent conversation (Dec 19): the last few turns,
+        # always — the thread a follow-up ("and then?",
+        # "lol, exactly") is following up from. Same shape
+        # as the CLI talk path (see main.py). Inside the
+        # memory_recall gate: recall OFF means the turn alone.
+        try:
+            _recent = history_search.recent_turns_block(
+                paths.get("chat_log") or dayreview.CHAT_LOG,
+                current_text=text)
+        except Exception:
+            _recent = ""
+        if _recent:
+            prompt = _recent + "\n\n" + prompt
     # Who this is (Fix 4): the owner's people record — and any
     # known person named in this turn — as a dedicated line
     # OUTSIDE the top-k count, so identity never competes with

@@ -606,7 +606,8 @@ def shortlist_turn(text, switches):
             from tools import phrase_match as _pm
             if _pm.is_greeting(text) or _pm.is_knowledge_howto(text) \
                     or _pm.is_social(text) or _pm.is_plain_chat(text) \
-                    or _pm.is_creative_writing(text):
+                    or _pm.is_creative_writing(text) \
+                    or _pm.is_long_reading_turn(text):
                 return []
         except Exception:
             pass
@@ -885,7 +886,8 @@ def _is_gated_chat(text):
     """True when the turn is plain chat by the shortlist's own
     gates — a feature-help question, an unknowable question, a
     greeting, a knowledge how-to, a social / emotional turn,
-    plain chat, or a creative-writing ask. (Nov 22, B4 fix: the
+    plain chat, a creative-writing ask, or a long pasted text
+    to read and answer from. (Nov 22, B4 fix: the
     same gates `shortlist_turn` runs before either shortlist
     source, mirrored here so the deterministic research rule
     never claims a turn the shortlist already judged is not a
@@ -911,7 +913,8 @@ def _is_gated_chat(text):
                     or _pm.is_knowledge_howto(text)
                     or _pm.is_social(text)
                     or _pm.is_plain_chat(text)
-                    or _pm.is_creative_writing(text))
+                    or _pm.is_creative_writing(text)
+                    or _pm.is_long_reading_turn(text))
     except Exception:
         return False
 

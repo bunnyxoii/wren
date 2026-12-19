@@ -1239,7 +1239,8 @@ def test_registry_agrees_with_capabilities_summary():
     switches = dict(ON)
     switches.update({"network": True, "memory_recall": False,
                      "ask_my_files": True, "screen": False,
-                     "workbench": True, "automation": False})
+                     "workbench": True, "automation": False,
+                     "body_control": False})
     summary = capmod.build_capabilities_summary(switches)
     labels = {e["key"]: e["label"]
               for e in capmod._switch_entries()}

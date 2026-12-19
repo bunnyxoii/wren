@@ -1,4 +1,4 @@
-# Wren V40.22 (Bunny's copy)
+# Wren V40.23 (Bunny's copy)
 
 ## How to use Wren
 
@@ -216,6 +216,19 @@ anything for you, and nothing is attached: no chat, no memory, no code
 and no logs. If no email program opens, Wren shows the address plainly
 so you can copy it and write the email yourself. Fixes come in
 updates, and you will be told where to get the fixed copy.
+
+## Hard-test fixes — routing, long writing, understanding its person (V40.23)
+
+V40.23 fixes what the V40.22 hard GPU test found. A long
+(10-paragraph) message is no longer mistaken for a picture
+request just because it mentions a picture word somewhere
+inside it. Asking for a very long answer, guide, or short
+paper now gets it written at proper length instead of being
+refused or cut short. Wren also understands its person
+better: it reads through typos, keeps track of the recent
+conversation so replies stay coherent, and its humour and
+quirks come through more naturally — like someone who is
+fluent in you. Everything from V40.22 stays in.
 
 ## Learning from change — possibilities, actions, lessons (V40.22)
 

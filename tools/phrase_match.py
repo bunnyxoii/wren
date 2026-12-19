@@ -925,30 +925,90 @@ _PLAIN_CHAT_RES = (
 )
 
 
-# A creative piece Wren can write in its own words — a poem, a
-# story, a song, a letter — never a program to write
-# (mis-routing fix, Nov 20): "can you write me a poem" is the
-# brain's work, not a make-a-way turn and never a plan /
-# workbench shortlist. "Write a program / script" stays a task:
-# those name code, never a creative piece. Shared by the
-# make-a-way door and the do-channel gate, so the rule is one
-# place, not two.
+# A piece Wren can write in its own words — a poem, a story, a
+# song, a letter, and just as much a guide, a tutorial, an
+# explanation — never a program to write (mis-routing fix,
+# Nov 20; widened Dec 19, V40.22 hard battery: "Write a very
+# long, detailed guide (at least 1200 words...)" named no
+# creative noun the old list knew, so the make-a-way door
+# claimed it and answered "I can't do that yet" instead of the
+# brain writing the guide). "Write a program / script" stays a
+# task: those name code, never a written piece. An explicit
+# word count on a write ask ("write ... at least 800 words")
+# is the same signal — a length for prose, not a program —
+# unless code is named. Shared by the make-a-way door and the
+# do-channel gate, so the rule is one place, not two.
 _CREATIVE_WRITE_RE = re.compile(
-    r"\b(write|compose)\b.{0,24}\b(poem|poetry|story|song|lyrics|"
+    r"\b(write|compose)\b.{0,40}\b(poem|poetry|story|song|lyrics|"
     r"letter|essay|haiku|limerick|joke|riddle|speech|toast|novel|"
-    r"play|screenplay|sonnet|verse|tale|fable|rap)\b")
+    r"play|screenplay|sonnet|verse|tale|fable|rap|guide|tutorial|"
+    r"manual|handbook|article|paper|explanation|description|overview|"
+    r"summary|report|review|analysis|walkthrough|introduction)\b")
+_WORD_COUNT_WRITE_RE = re.compile(
+    r"\b(write|compose)\b.{0,80}\b\d[\d,]*\s*words?\b")
+_CODE_WORD_RE = re.compile(
+    r"\b(program|script|code|app|function|macro)\b")
 
 
 def is_creative_writing(text):
-    """True when the turn asks Wren to write a creative piece —
+    """True when the turn asks Wren to write a piece in words —
     "can you write me a poem", "write me a story", "compose a
-    song for me". The brain writes it in its own words; no door
-    owns it and no action is shortlisted for it. Never raises."""
+    song for me", "write a very long, detailed guide (at least
+    1200 words...)". The brain writes it in its own words; no
+    door owns it and no action is shortlisted for it. Never
+    raises."""
     try:
         t = _leading_filler_stripped(text)
         if not t:
             return False
-        return bool(_CREATIVE_WRITE_RE.search(t))
+        if _CREATIVE_WRITE_RE.search(t):
+            return True
+        # A word-count write ask with no code named is prose
+        # with a length on it, however the piece itself is
+        # named ("write about the bridge, at least 800 words").
+        return bool(_WORD_COUNT_WRITE_RE.search(t)
+                    and not _CODE_WORD_RE.search(t))
+    except Exception:
+        return False
+
+
+# A long pasted text with a read-and-answer instruction at the
+# top (Dec 19, V40.22 hard battery): "Here is a long project
+# note, ten paragraphs. Read it all, then answer only these
+# three things: ... <ten paragraphs>". That is reading
+# comprehension — the brain reads the owner's own words and
+# answers from them. It is never a picture (the note mentions
+# paint), never a lookup, never a plan. The shape is narrow: a
+# genuinely long turn whose opening instruction asks Wren to
+# read / answer / tell from the text that follows, with no
+# doing instruction ("do all these", "make", "build") in that
+# opening — a pasted task list keeps its routing.
+_LONG_READING_OPEN_RE = re.compile(
+    r"^(here is|here's|this is|read|please read)\b.{0,240}?"
+    r"\b(read|answer|tell me|what|which|who|when|where|how many|"
+    r"summarise|summarize|explain)\b", re.S)
+_LONG_READING_DOING_RE = re.compile(
+    r"\b(do|handle|complete|finish|make|build|create|fix|sort|"
+    r"organise|organize|run)\s+(all|each|every|these|those|the "
+    r"following)\b")
+
+
+def is_long_reading_turn(text):
+    """True when the turn pastes a long text and asks Wren to
+    read it and answer from it — the brain's work, no action
+    shortlisted for it. Never raises."""
+    try:
+        raw = text or ""
+        words = raw.split()
+        if len(words) < 80:
+            return False
+        t = _leading_filler_stripped(raw)
+        if not t:
+            return False
+        opening = " ".join(t.split()[:60])
+        if _LONG_READING_DOING_RE.search(opening):
+            return False
+        return bool(_LONG_READING_OPEN_RE.search(opening))
     except Exception:
         return False
 

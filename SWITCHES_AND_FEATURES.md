@@ -1,6 +1,10 @@
 # Wren for PC — Switches & Features
 
-**Updated with every build. Last updated: 2026-11-17, V36
+**Updated with every build. Last updated: 2026-12-19, V40.23
+(hard-test fixes: long-message routing, long guide/paper
+writing at proper length, typo-tolerant understanding,
+coherent recent-turn conversation, natural humour/quirks;
+no new switch) on top of 2026-11-17, V36
 (capability teaching — the means list, doing it on its own,
 best-guess trying, the 8B decider) on top of 2026-11-15, Stage 5
 S0 (The agenda — Wren's own list of things to do, propose-only,

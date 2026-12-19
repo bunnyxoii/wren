@@ -2729,10 +2729,28 @@ _DRAW_IDIOMS = frozenset({
 })
 
 
+def _verb_near_start(stripped, start):
+    """True when a picture verb sits where an ask puts it — at
+    the start of the (politeness-stripped) turn, or after a
+    short request frame ("i want you to draw..."). A verb
+    buried in a long pasted text is something the text
+    mentions, not something the owner asked for (Dec 19,
+    V40.22 hard battery: a ten-paragraph project note whose
+    first paragraph mentions "the spare paint tin" was claimed
+    as "paint tin, (2) the invoice code..." — a picture ask
+    with the whole note as its subject — and answered "I could
+    not draw that (No picture model...)")."""
+    try:
+        return len((stripped or "")[:start].split()) <= 4
+    except Exception:
+        return False
+
+
 def _bare_draw_match(stripped):
     """Subject of a bare "draw a cat" / "paint a sunset" ask, or
     None when the turn is not one (or is one of the guarded
-    idioms, or is negated). ``stripped`` is the politeness-
+    idioms, or is negated, or the verb is buried in a longer
+    text rather than asked). ``stripped`` is the politeness-
     stripped turn. Never raises."""
     import re as _re
     try:
@@ -2743,7 +2761,7 @@ def _bare_draw_match(stripped):
         m = _re.search(
             r"\b(?:draw|paint|sketch)\s+(?:me\s+)?(?:a\s+|an\s+)?"
             r"(.+?)\s*$", stripped or "", _re.I)
-        if not m:
+        if not m or not _verb_near_start(stripped, m.start()):
             return None
         subject = (m.group(1) or "").strip().strip("\"'")
         if not subject:
@@ -2836,10 +2854,12 @@ def handle_chat_turn(text, switches=None, base=None, runner=None):
         if not sw.get("image_gen"):
             # Only answer when the turn is a picture ask at all.
             stripped0 = _pm.strip_politeness_keep_case(text or "")
-            _is_ask = bool(_re.search(
+            _m0 = _re.search(
                 r"\b(?:make|draw|generate|create|paint)\s+"
                 r"(?:me\s+)?(?:a\s+|an\s+)?(?:picture|image|"
-                r"drawing|painting)\b", stripped0, _re.I))
+                r"drawing|painting)\b", stripped0, _re.I)
+            _is_ask = bool(_m0 and _verb_near_start(
+                stripped0, _m0.start()))
             if not _is_ask:
                 # Bare drawing asks count too ("draw a cat").
                 _is_ask = _bare_draw_match(stripped0) is not None
@@ -2855,7 +2875,7 @@ def handle_chat_turn(text, switches=None, base=None, runner=None):
             r"(?:a\s+|an\s+)?(?:picture|image|drawing|painting)"
             r"\s+(?:of\s+)?(.+?)\s*$", stripped, _re.I)
         prompt = None
-        if m:
+        if m and _verb_near_start(stripped, m.start()):
             if _pm.negated_before(stripped, m.start()):
                 return None
             prompt = m.group(1).strip().strip("\"'")
@@ -2865,7 +2885,8 @@ def handle_chat_turn(text, switches=None, base=None, runner=None):
                 r"\b(?:make|draw|generate|create|paint)\s+(?:me\s+)?"
                 r"(?:a\s+|an\s+)?(?:picture|image|drawing|painting)"
                 r"\s*$", stripped, _re.I)
-            if m0 and not _pm.negated_before(stripped, m0.start()):
+            if m0 and _verb_near_start(stripped, m0.start()) \
+                    and not _pm.negated_before(stripped, m0.start()):
                 _log_picture_decision(text, "no_prompt")
                 return ("What should the picture be of?")
             # Bare drawing asks: "draw a cat", "paint a sunset".

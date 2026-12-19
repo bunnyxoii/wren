@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.22"
+VERSION = "Wren V40.23"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3425,6 +3425,18 @@ def cmd_talk(a):
             _history = ""
         if _history:
             prompt = _history + "\n\n" + prompt
+        # Recent conversation (Dec 19): the last few turns,
+        # always — the thread a follow-up ("and then?",
+        # "lol, exactly") is following up from. Same shape
+        # as the GUI talk path (see gui/chat.py). Inside the
+        # memory_recall gate: recall OFF means the turn alone.
+        try:
+            _recent = history_search.recent_turns_block(
+                dayreview.CHAT_LOG, current_text=a.text)
+        except Exception:
+            _recent = ""
+        if _recent:
+            prompt = _recent + "\n\n" + prompt
     # Who this is (Fix 4): the owner's people record — and any
     # known person named in this turn — as a dedicated line
     # OUTSIDE the top-k count, so identity never competes with
