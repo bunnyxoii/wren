@@ -495,6 +495,25 @@ def load_memories(path: str | Path | None = None) -> dict:
     return out
 
 
+def load_hot_memories(hot_limit=2000, path=None):
+    """Hot working set + true total, for startup/thinker paths
+    that do not need a whole life in RAM. Cold rows remain in
+    the database, originals kept, FTS-searchable. Falls back to
+    a full load for a JSON store. Returns (store, total)."""
+    try:
+        db = Path(path) if path else MEMORIES_DB_PATH
+        if _is_db_path(db) and db.exists():
+            from tools import memory_sqlite as msql
+            store, total = msql.load_hot_store(db, hot_limit)
+            out = StoreDict(store)
+            out.db_path = str(db)
+            return out, total
+    except Exception:
+        pass
+    store = load_memories(path)
+    return store, len(store.get("rows") or [])
+
+
 def save_memories(store: dict, path: str | Path | None = None) -> None:
     """Save the forever store, to the backend it came from: an
     explicit ``.db`` path writes SQLite; an explicit JSON path
@@ -1032,7 +1051,8 @@ def _concrete_world_fact(text: str) -> bool:
                 "friday", "saturday", "sunday"}:
         return True
     if re.search(r"\b(?:is|lives?|sits|stays|is kept)\s+"
-                 r"(?:in|on|at|by)\s+\w", raw, re.I):
+                 r"(?:in|on|at|by|under|behind|inside|beside)\s+\w",
+                 raw, re.I):
         return True
     if re.search(r"\bwas\s+(?:at|by)\s+\w", raw, re.I):
         return True
@@ -1202,6 +1222,19 @@ def judge_importance(text: str, speaker: str = "owner",
         score += 6
     if "remember" in words or "never forget" in lowered:
         score += 6
+    # What matters most, plainly: health/safety facts, promises,
+    # and boundaries are the memories losing would hurt — they
+    # outrank ordinary facts (allergy was scoring like a meeting).
+    if words & {"allergic", "allergy", "medicine", "medication",
+                "insulin", "epipen", "asthma", "diabetic"}:
+        score += 20
+    if words & {"promised", "promise", "swore"}:
+        score += 15
+    if lowered.startswith("never ") or "never share" in lowered \
+            or "do not share" in lowered or "don't share" in lowered:
+        score += 12
+    if "matters to me" in lowered or "important to me" in lowered:
+        score += 12
     # Repetition: a topic already in live memory matters more.
     if store is not None:
         topic_words = _tokens(text)
@@ -6961,6 +6994,37 @@ def search_cold(store: dict, query: str, include_hidden: bool = False,
     rolled_up). Hidden rows are never returned unless the caller
     explicitly asks with include_hidden=True — and even then only
     through this deliberate path, never per-reply retrieval."""
+    # Scaling: with a SQLite-backed store, let the FTS index
+    # find candidates instead of tokenising every cold row of a
+    # 20-year life on each search. Originals stay untouched.
+    db_path = getattr(store, "db_path", None)
+    if db_path:
+        try:
+            from tools import memory_sqlite as _msql
+            candidate_ids = _msql.fts_search(db_path, query,
+                                             top_k=200)
+            if candidate_ids:
+                by_id = {r.get("id"): r
+                         for r in store.get("rows") or []}
+                pool = [by_id[i] for i in candidate_ids
+                        if i in by_id and (
+                            by_id[i].get("status") in COLD_STATUSES
+                            or (include_hidden and by_id[i].get(
+                                "status") == "hidden"))]
+                query_tokens = set(_tokens(query))
+                scored = []
+                for row in pool:
+                    overlap = len(query_tokens & set(_tokens(
+                        row["text"] + " " + row.get("topic", "")
+                        + " " + (row.get("prefix") or ""))))
+                    if overlap:
+                        scored.append((overlap, row))
+                scored.sort(key=lambda t: (-t[0], t[1]["id"]))
+                return [{"row": row, "label": _date_label(row),
+                         "status": row["status"]}
+                        for _, row in scored[:top_k]]
+        except Exception:
+            pass
     rows = cold_rows(store)
     if include_hidden:
         rows = rows + hidden_rows(store)

@@ -203,9 +203,30 @@ def _save_skill(body, task, steps, attempts, detail, base=None):
         return False, "could not save the skill (%s)" % exc
 
 
+def _reflect(body, task, current, tried, ok, detail, base,
+             switches, generate_fn):
+    """Reflection learning loop for a body task: what I did,
+    expected vs actual, all reasons, better way, next time.
+    Stored via tools/reflection; never invents movements."""
+    try:
+        from tools import reflection as _refl
+        return _refl.reflect(
+            kind="body-task-%s" % _safe_task_name(task),
+            goal=str(task),
+            did=[x.get("note", "") for x in current or []],
+            expected="the check passes: %s" % task,
+            actual=detail, ok=ok,
+            facts=["attempt %d: %s" % (t["attempt"], t["detail"])
+                   for t in tried or []],
+            generate_fn=generate_fn, base=base, switches=switches)
+    except Exception:
+        return None
+
+
 def learn_new_task(body, task, steps=None, link=None, check=None,
                    adjust=None, max_attempts=DEFAULT_MAX_ATTEMPTS,
-                   base=None, switches=None, research_fn=None):
+                   base=None, switches=None, research_fn=None,
+                   generate_fn=None, change_fn=None, profile=None):
     """Learn a brand-new task by trying it.
 
     ``task`` is the name (\"put a glass in the dishwasher\").
@@ -267,6 +288,19 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
         except Exception:
             max_attempts = DEFAULT_MAX_ATTEMPTS
         tried = []
+        # Connected-systems model: this body is a thing Wren is
+        # learning — capabilities from the steps, limits from
+        # the profile, gated by body_control (OFF = cannot use).
+        try:
+            from tools import connected_systems as _conn
+            _conn.learn_connection(
+                str(body), kind="robot body",
+                capabilities=[x.get("note", "") for x in steps
+                              if isinstance(x, dict)],
+                limits=((profile or {}).get("safety") or {}),
+                switch="body_control", base=base)
+        except Exception:
+            pass
         current = [dict(s) if isinstance(s, dict) else {"note": str(s)}
                    for s in steps]
         for attempt in range(1, max_attempts + 1):
@@ -282,12 +316,116 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                 except Exception:
                     homed = {"ok": False}
             step_failed = None
-            for step in current:
+            change_stop = None
+            # Change watch baseline: body snapshot before moving.
+            # Between movements Wren re-reads the body — balance,
+            # position drift, link/e-stop/human/switches, sensors,
+            # and any person/environment signal from change_fn —
+            # and pauses for the brain instead of carrying the
+            # movement plan on blind. OFF means cannot use: the
+            # snapshot does not read a switched-off body.
+            from tools import change_watch as _cw
+            _sw = _switches(base, switches)
+            _snap = _cw.body_snapshot(link, profile, _sw)
+            _idx = 0
+            while _idx < len(current):
+                step = current[_idx]
                 ok, why = _run_step(link, step)
                 if not ok:
                     step_failed = why
                     break
-            if step_failed is not None:
+                _idx += 1
+                # Drift timing: give the body its settle time
+                # before judging where it ended up.
+                _settle = ((profile or {}).get("safety") or {}
+                           ).get("drift_settle_ms") or 0
+                if isinstance(_settle, (int, float)) and _settle > 0:
+                    time.sleep(min(float(_settle), 2000) / 1000.0)
+                _sw = _switches(base, switches)
+                _now_snap = _cw.body_snapshot(link, profile, _sw)
+                _signals = []
+                _diff_before = {k: v for k, v in _snap.items()
+                                if not str(k).startswith("joint:")}
+                _diff_after = {k: v for k, v in _now_snap.items()
+                               if not str(k).startswith("joint:")}
+                _thresholds = ((profile or {}).get("safety") or {}
+                               ).get("sensor_thresholds")
+                _signals += _cw.diff_snapshots(
+                    _diff_before, _diff_after,
+                    thresholds=_thresholds)
+                _signals += _cw.balance_signals(_now_snap, profile)
+                _cmd = step.get("command") or {}
+                if _cmd.get("kind") == "joint" \
+                        and _cmd.get("joint") is not None:
+                    _reported = {
+                        k[6:]: v for k, v in _now_snap.items()
+                        if str(k).startswith("joint:")}
+                    _signals += _cw.position_drift_signals(
+                        {_cmd["joint"]: _cmd.get("target_deg")},
+                        _reported)
+                if change_fn is not None:
+                    try:
+                        _signals += _cw.normalize_signals(
+                            change_fn(task, step, "after"))
+                    except Exception:
+                        pass
+                _snap = _now_snap
+                # Dedupe identical signals from diff+balance.
+                _seen_fp = set()
+                _uniq = []
+                for _sig in _signals:
+                    _fp = _cw.fingerprint(_sig)
+                    if _fp not in _seen_fp:
+                        _seen_fp.add(_fp)
+                        _uniq.append(_sig)
+                _signals = _uniq
+                if not _signals:
+                    continue
+                _verdict = _cw.reassess(
+                    _signals, goal=str(task),
+                    done=[x.get("note", "") for x in current[:_idx]],
+                    remaining=[x.get("note", "")
+                               for x in current[_idx:]],
+                    next_step=(current[_idx].get("note", "")
+                               if _idx < len(current) else ""),
+                    generate_fn=generate_fn, switches=_sw)
+                _cw.record_event(base, _signals,
+                                 _verdict["decision"],
+                                 context="body task %s" % task)
+                if _verdict["decision"] == "continue":
+                    continue
+                if _verdict["decision"] == "replan" and adjust \
+                        is not None and callable(adjust):
+                    try:
+                        _nxt = adjust(attempt,
+                                      _verdict["announcement"],
+                                      current[_idx:])
+                    except Exception:
+                        _nxt = None
+                    if isinstance(_nxt, list) and _nxt:
+                        current = current[:_idx] + [
+                            dict(x) if isinstance(x, dict)
+                            else {"note": str(x)} for x in _nxt]
+                        continue
+                # ask / stop / replan with no way to change the
+                # movements: stop moving, say plainly, keep the
+                # try on file. Never invent movements. A hard
+                # change sends stop to the body itself.
+                if any(x.get("severity") == "hard"
+                       for x in _signals) and link is not None:
+                    try:
+                        link.send_stop()
+                    except Exception:
+                        pass
+                change_stop = _verdict["announcement"]
+                if _verdict["decision"] == "ask":
+                    change_stop += (" Paused — teach me or tell me "
+                                    "how to go on.")
+                break
+            if change_stop is not None:
+                detail = change_stop
+                success = False
+            elif step_failed is not None:
                 detail = step_failed
                 success = False
             else:
@@ -316,6 +454,21 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
             }, base=base, switches=switches)
             tried.append({"attempt": attempt, "success": success,
                           "detail": detail})
+            try:
+                from tools import connected_systems as _conn2
+                _conn2.record_control(
+                    str(body), str(task), success, detail,
+                    base=base)
+            except Exception:
+                pass
+            if change_stop is not None:
+                return {"ok": False, "task": task,
+                        "reflection": _reflect(
+                            body, task, current, tried, False,
+                            detail, base, switches, generate_fn),
+                        "attempts": attempt, "tried": tried,
+                        "paused_for_change": True,
+                        "reason": change_stop}
             if success:
                 saved, where = _save_skill(body, task, current,
                                            attempt, detail, base)
@@ -324,6 +477,9 @@ def learn_new_task(body, task, steps=None, link=None, check=None,
                             "attempts": attempt, "tried": tried,
                             "reason": where}
                 return {"ok": True, "task": task,
+                        "reflection": _reflect(
+                            body, task, current, tried, True,
+                            detail, base, switches, generate_fn),
                         "attempts": attempt, "tried": tried,
                         "skill": _safe_task_name(task),
                         "path": where,

@@ -264,6 +264,20 @@ def _create_schema(conn):
         "CREATE INDEX IF NOT EXISTS idx_rows_status ON rows(status)")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_rows_topic ON rows(topic)")
+    # Long-term scaling (10-20 years of memories): a per-row
+    # content hash so a save only writes rows that changed —
+    # rewriting every row + rebuilding FTS on every turn was
+    # measured at tens of seconds with 60k rows. Originals are
+    # never deleted by this; it is purely an index/derived col.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(rows)")}
+    if "content_hash" not in cols:
+        conn.execute("ALTER TABLE rows ADD COLUMN content_hash TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_rows_status_importance"
+        " ON rows(status, importance DESC, id DESC)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_rows_created"
+        " ON rows(created)")
     # Stage 2 S7 — the memory graph. nodes + edges are DERIVED
     # data, like the prefix column: rebuilt from the rows (and
     # the people book) by tools/memory_graph.py, persisted here
@@ -432,6 +446,38 @@ def load_store(db_path):
     return store
 
 
+def load_hot_store(db_path, hot_limit=2000):
+    """Tiered load for startup/thinker paths: the hot working
+    set only — live rows, most important/recent first, capped —
+    plus the true total. Cold/original rows stay in the database
+    untouched and searchable via FTS; nothing is deleted or
+    summarised away. Returns (store, total_rows). Never raises."""
+    from tools import forever_memory as fm
+    store = fm.empty_store()
+    path = Path(db_path)
+    if not path.exists() or not _is_db(path):
+        return store, 0
+    try:
+        conn = connect(path)
+        try:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM rows").fetchone()[0]
+            cols = ", ".join(DB_COLUMNS)
+            rows = [_db_to_row(v) for v in conn.execute(
+                "SELECT %s FROM rows WHERE status = 'live'"
+                " ORDER BY importance DESC, id DESC LIMIT ?" % cols,
+                (int(hot_limit),))]
+            store["rows"] = rows
+            meta = _read_meta(conn)
+            store["next_id"] = int(meta.get("next_id") or 0) or (
+                max((r.get("id", 0) for r in rows), default=0) + 1)
+            return store, int(total)
+        finally:
+            conn.close()
+    except Exception:
+        return store, 0
+
+
 def save_store(db_path, store):
     """Write a dict-shaped store to SQLite, atomically (one
     transaction): the database ends up holding exactly the rows
@@ -455,46 +501,58 @@ def save_store(db_path, store):
         _create_schema(conn)
         conn.execute("BEGIN")
         try:
-            kept = {}
+            # Incremental save: only changed/new rows are written,
+            # only vanished ids are deleted, FTS triggers keep
+            # the index current (no full rebuild). A 20-year
+            # store saves in the time of the turn's changes, not
+            # the time of rewriting a life.
+            existing = {}
             try:
-                for rid, emb, ehash, text, prefix in conn.execute(
-                        "SELECT id, embedding, embedding_hash, text,"
-                        " prefix FROM rows"):
-                    kept[rid] = (emb, ehash, text or "", prefix or "")
+                for rid, chash, emb, ehash, text, prefix in \
+                        conn.execute(
+                            "SELECT id, content_hash, embedding,"
+                            " embedding_hash, text, prefix FROM rows"):
+                    existing[rid] = (chash, emb, ehash,
+                                     text or "", prefix or "")
             except sqlite3.Error:
-                kept = {}
-            conn.execute("DELETE FROM rows")
+                existing = {}
             placeholders = ", ".join(["?"] * len(ROW_COLUMNS))
             columns = ", ".join(ROW_COLUMNS)
+            seen_ids = set()
             for row in rows:
+                rid = row.get("id")
+                seen_ids.add(rid)
+                digest = row_content_hash(row)
+                old = existing.get(rid)
+                if old is not None and old[0] == digest:
+                    continue  # unchanged: not rewritten at all
                 values, prefix = _row_to_db(row)
                 values = list(values)
                 row["prefix"] = prefix
-                old = kept.get(row.get("id"))
                 if old is not None:
-                    old_emb, old_hash, old_text, old_prefix = old
+                    _ch, old_emb, old_hash, old_text, old_prefix = old
                     text = row.get("text") or ""
                     want_hash = embedding_text_hash(prefix, text)
                     if (old_emb is not None and old_hash == want_hash
                             and old_text == text
                             and old_prefix == prefix):
                         values[ROW_COLUMNS.index("embedding")] = old_emb
-                        values[ROW_COLUMNS.index("embedding_hash")] = \
-                            old_hash
+                        values[ROW_COLUMNS.index(
+                            "embedding_hash")] = old_hash
                 conn.execute(
-                    "INSERT INTO rows (%s) VALUES (%s)"
-                    % (columns, placeholders), values)
+                    "INSERT OR REPLACE INTO rows (%s, content_hash)"
+                    " VALUES (%s, ?)"
+                    % (columns, placeholders), values + [digest])
+            for rid in existing:
+                if rid not in seen_ids:
+                    conn.execute("DELETE FROM rows WHERE id = ?",
+                                 (rid,))
             conn.execute("INSERT OR REPLACE INTO meta(key, value)"
                          " VALUES ('next_id', ?)", (str(next_id),))
             conn.execute("INSERT OR REPLACE INTO meta(key, value)"
                          " VALUES ('imported_from_memory_json', ?)",
                          ("1" if (store or {}).get(
                              "imported_from_memory_json") else "0",))
-            try:
-                conn.execute("INSERT INTO rows_fts(rows_fts)"
-                             " VALUES ('rebuild')")
-            except sqlite3.Error:
-                pass
             conn.commit()
         except Exception:
             try:

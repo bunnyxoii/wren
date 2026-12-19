@@ -255,7 +255,55 @@ def enforce_limits(profile, command, current=None):
         if zone_hit:
             return None, zone_hit
         safety = (profile or {}).get("safety") or {}
-        if kind == "stop" or kind == "home":
+        # Negative/zero speeds and forces are never a safe move
+        # in disguise — a negative speed once slipped every
+        # "above max" check below.
+        for _field in ("speed_deg_s", "speed_mm_s", "speed_m_s",
+                       "turn_deg_s", "force_n"):
+            _value = command.get(_field)
+            if isinstance(_value, (int, float)) and _value < 0:
+                return None, ("%s must not be negative (%s was "
+                              "asked for)." % (_field, _value))
+        if kind == "stop":
+            return dict(command), None
+        if kind == "home":
+            # Home is a movement, not a bypass: home angles must
+            # sit in range, and when current positions are known
+            # no joint may jump more than one safe step home.
+            home = (profile or {}).get("home") or {}
+            max_step = safety.get("max_joint_step_deg")
+            for section in ("limbs", "legs"):
+                for limb in (profile or {}).get(section) or []:
+                    if not isinstance(limb, dict):
+                        continue
+                    angles = home.get("%s_deg" % limb.get("name")) \
+                        or []
+                    for joint, angle in zip(
+                            limb.get("joints") or [], angles):
+                        lo, hi = joint.get("min_deg"), \
+                            joint.get("max_deg")
+                        if not isinstance(angle, (int, float)) or (
+                                isinstance(lo, (int, float))
+                                and isinstance(hi, (int, float))
+                                and (angle < lo or angle > hi)):
+                            return None, (
+                                "Home angle %r for joint %r sits "
+                                "outside its range — refusing to "
+                                "go home." % (angle,
+                                              joint.get("name")))
+                        if isinstance(current, dict) and \
+                                joint.get("name") in current and \
+                                isinstance(max_step, (int, float)) \
+                                and abs(angle - current[
+                                    joint["name"]]) > max_step:
+                            return None, (
+                                "Joint %r is %s° from home — more "
+                                "than one safe step (%s°). Move "
+                                "toward home in steps."
+                                % (joint.get("name"),
+                                   abs(angle - current[
+                                       joint["name"]]),
+                                   max_step))
             return dict(command), None
         if kind == "joint":
             joint_name = command.get("joint")

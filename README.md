@@ -54,6 +54,7 @@ Most AI companions are a chat window on top of a cloud model. Wren is built the 
 - **Ask in plain words.** If you want something, just ask in plain words and Wren will likely do it. It can write its own programs and scripts and connect itself to other apps and features, even ones it does not already have access to.
 - **Run one brain or three at once.** Brain 1 is the main talker. Brains 2 and 3 are optional extras that let Wren do more than one thing at a time. One file can fill all three slots (they take turns on one server), or three different models can run truly at the same time.
 - **Adapt when things change.** If a file moved, a program closed mid-task, a step failed, or a fact changed mid-plan, Wren notices, says so plainly, and finds another way — instead of carrying on with the old plan or inventing something.
+- **Reflect, learn, and know what it doesn't know (V40.21).** After a job Wren reflects in its own words — what it did, why the outcome was what it was, what would work better next time — and learns from mistakes and successes, with or without a robot body. Body actions go through one door that checks switches and safety limits first, and whatever Wren connects to, it learns what that thing can do, its limits, and what is still unknown, from real tries.
 - **Never drop your messages.** Messages typed while Wren is talking, thinking, or doing a task wait in a queue and get answered in order — nothing is lost, even if you send several at once.
 - **Control any robot body — from a toy to industrial equipment.** Wren can control a robot body of any shape and any size, from a toy robot to an industrial arm, and do it from the same room or from anywhere. It learns the body, sees through its cameras, hears through its microphones, speaks through its speakers, and uses all of its sensors.
 
@@ -81,7 +82,7 @@ Wren is designed to run in real time on a very powerful PC — a strong CPU, ple
 
 **The easy way — the installer:**
 
-1. Download the latest release (`wren-v40.10-pc-linux.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
+1. Download the latest release (`wren-v40.21-pc-linux.zip`) from the [Releases](https://github.com/bunnyxoii/wren/releases) page — or clone this repo and run the installer inside it.
 2. Unzip it and run the installer. It offers to fetch the starter brain and the small memory models for you.
 3. Start Wren, pick your brain in the Models tab, and talk to it.
 
@@ -271,7 +272,7 @@ That installs pytest (pinned in `requirements-dev.txt`) and runs the suite from 
 - `SWITCHES_AND_FEATURES.md` — every switch and what it allows
 - `DESIGN.md`, `BOUNDARIES.md` — how Wren is designed, and what it will not do
 
-**Version:** V40.19 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
+**Version:** V40.21 (December 2026). Every version update replaces the old content here, so this repo always holds the newest version with all fixes.
 
 ---
 

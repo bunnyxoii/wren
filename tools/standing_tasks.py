@@ -741,7 +741,7 @@ def _parse_keep_reply(text):
 
 
 def run_keep_round(base=None, generate_fn=None, switches=None,
-                   research_fn=None, busy_fn=None):
+                   research_fn=None, busy_fn=None, change_fn=None):
     """One thinking round on the least-recently-thought topic.
     Rotation = interleaving: other topics, chat and tasks all
     happen between rounds. No round/time limit. Returns a
@@ -762,7 +762,69 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
         if task.get("origin") == "self" and not (switches or {}).get("initiative", False):
             return None
         import time as _time
-        text = generate_fn(_keep_prompt(task))
+        # Change watch: the goal/person/world may have moved
+        # since the last round. Notice before thinking another
+        # round on a stale topic — brain decides continue /
+        # replan (new next step) / ask (park) / stop. Conversation
+        # already won above via busy_fn.
+        _change_note = ""
+        if change_fn is not None:
+            try:
+                _raw = change_fn(task)
+            except Exception:
+                _raw = None
+            from tools import change_watch as _cw
+            _signals = _cw.normalize_signals(_raw)
+            if _signals:
+                _verdict = _cw.reassess(
+                    _signals,
+                    goal=task.get("instruction") or task.get("title"),
+                    done=list(task.get("figured_out") or []),
+                    remaining=list(
+                        task.get("still_to_figure_out") or []),
+                    next_step=task.get("next_step") or "",
+                    generate_fn=generate_fn, switches=switches)
+                _cw.record_event(base, _signals,
+                                 _verdict["decision"],
+                                 context="keep task %s"
+                                 % task.get("id"))
+                note_done(base, task["id"],
+                          "Change noticed: %s"
+                          % _verdict["announcement"][:200])
+                if _verdict["decision"] == "stop":
+                    stop(base, task["id"], by="change noticed")
+                    return {"task": task,
+                            "rounds": int(task.get("rounds") or 0),
+                            "status": "stopped", "figured": "",
+                            "next": "",
+                            "announcement": _verdict["announcement"]}
+                if _verdict["decision"] == "ask":
+                    _update_keep(
+                        base, task["id"],
+                        parked_reason=_verdict.get("question")
+                        or _verdict["announcement"],
+                        last_round_at=_time.time(),
+                        last_done=_now())
+                    return {"task": task,
+                            "rounds": int(task.get("rounds") or 0),
+                            "status": "needs_you", "figured": "",
+                            "next": task.get("next_step") or "",
+                            "announcement": _verdict["announcement"]}
+                if _verdict["decision"] == "replan":
+                    _new_next = (_verdict.get("steps_text") or
+                                 _verdict.get("why") or "").strip()
+                    if _new_next:
+                        _update_keep(base, task["id"],
+                                     next_step=_new_next[:300])
+                        task["next_step"] = _new_next[:300]
+                _change_note = _verdict["announcement"]
+        _prompt = _keep_prompt(task)
+        if _change_note:
+            _prompt = ("Something changed since the last round: %s\n"
+                       "Think with that change in mind, not the "
+                       "old picture.\n\n%s"
+                       % (_change_note, _prompt))
+        text = generate_fn(_prompt)
         if busy_fn is not None and busy_fn():
             # She started talking mid-round: progress below is
             # still saved, and no new round starts until quiet.
@@ -982,7 +1044,7 @@ def run_due_checks(base=None, check_fn=None):
 
 def thinker_tick(base=None, generate_fn=None, check_fn=None,
                  switches=None, announce_fn=None,
-                 research_fn=None, busy_fn=None):
+                 research_fn=None, busy_fn=None, change_fn=None):
     """The downtime hook for the Thinker tick: run due
     check/watch tasks, then review end conditions through
     the brain, then (initiative ON only, at most once a day)
@@ -1002,7 +1064,8 @@ def thinker_tick(base=None, generate_fn=None, check_fn=None,
         keep = run_keep_round(base=base, generate_fn=generate_fn,
                               switches=switches,
                               research_fn=research_fn,
-                              busy_fn=busy_fn)
+                              busy_fn=busy_fn,
+                              change_fn=change_fn)
         out["keep_round"] = keep
         if keep and keep.get("announcement"):
             out["announcements"].append(keep["announcement"])

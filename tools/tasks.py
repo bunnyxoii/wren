@@ -156,7 +156,7 @@ _NOTE_RE = re.compile(
     r"\s*\((done|needs you|failed)"
     r"(?:\s+(\d{4}-\d{2}-\d{2}))?\s*:\s*(.*)\)\s*$")
 
-_TASK_RE = re.compile(r"^-\s*\[( |x|X|!)\]\s*(.*)$")
+_TASK_RE = re.compile(r"^-\s*\[( |x|X|!|~)\]\s*(.*)$")
 
 # A step's tool, named in its line: "do X (tool: search)".
 _TOOL_RE = re.compile(r"\s*\(tool:\s*([^)]+)\)\s*$")
@@ -232,7 +232,8 @@ def parse_tasks_text(text):
                 malformed.append(line)
                 continue
             step["status"] = {" ": "open", "x": "done", "X": "done",
-                              "!": "needs_you"}[marker]
+                              "!": "needs_you",
+                              "~": "superseded"}[marker]
             current["steps"].append(step)
             continue
         if indented and current is not None:
@@ -251,7 +252,7 @@ def parse_tasks_text(text):
                 malformed.append(line)
                 continue
             status = {" ": "open", "x": "done", "X": "done",
-                      "!": "needs_you"}[marker]
+                      "!": "needs_you", "~": "superseded"}[marker]
             current = {"text": body, "status": status,
                        "note": note, "date": when, "steps": [],
                        "figured_out": None,
@@ -279,7 +280,8 @@ def parse_tasks(path):
 def _render_step(step):
     """One indented step line, with its tool and note suffix."""
     marker = {"open": "[ ]", "done": "[x]",
-              "needs_you": "[!]"}[step["status"]]
+              "needs_you": "[!]", "superseded": "[~]",
+              "failed": "[ ]"}.get(step["status"], "[ ]")
     line = "  - %s %s" % (marker, step["text"])
     if step.get("tool"):
         line += " (tool: %s)" % step["tool"]
@@ -289,6 +291,8 @@ def _render_step(step):
             line += " (done %s: %s)" % (step.get("date") or "", note)
         elif step["status"] == "needs_you":
             line += " (needs you: %s)" % note
+        elif step["status"] == "superseded":
+            line += " (superseded: %s)" % note
         else:
             line += " (failed %s: %s)" % (step.get("date") or "", note)
     return line

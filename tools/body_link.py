@@ -83,6 +83,26 @@ def _joint_names(profile):
             for _, joint in _profiles._all_joints(profile)}
 
 
+def resolve_credentials(profile, environ=None):
+    """Credentials for an attach, resolved in memory only from
+    environment variables the owner set (WREN_BODY_USERNAME /
+    WREN_BODY_PASSWORD / WREN_BODY_TOKEN) when the profile's
+    auth block references them. Values are never stored in the
+    profile, never logged, never returned anywhere else.
+    Returns {} when the profile needs none or none are set."""
+    import os as _os
+    env = environ if environ is not None else _os.environ
+    auth = ((profile or {}).get("connection") or {}).get("auth") or {}
+    out = {}
+    if auth.get("username_ref") and env.get("WREN_BODY_USERNAME"):
+        out["username"] = env["WREN_BODY_USERNAME"]
+    if auth.get("password_ref") and env.get("WREN_BODY_PASSWORD"):
+        out["password"] = env["WREN_BODY_PASSWORD"]
+    if auth.get("token_ref") and env.get("WREN_BODY_TOKEN"):
+        out["token"] = env["WREN_BODY_TOKEN"]
+    return out
+
+
 class BodyLink:
     """Attach to a body over its profile's transports."""
 
@@ -105,23 +125,71 @@ class BodyLink:
         return _live_switches(self._switches_override)
 
     def positions(self):
-        """Current joint positions (name -> degrees). The base
-        link does not track them — it returns {} — so the step
-        limit falls back to the command's ``from_deg`` or the
-        joint's home position. A link that knows where its
-        joints are (the fake link, a real link that reports
-        them) overrides this, and the step is then measured
-        from where the joint actually is."""
+        """Current joint positions (name -> degrees), read back
+        from the body where the transport can: OPC UA joint
+        nodes, ROS2 joint states. {} when the transport cannot
+        report them — drift then honestly cannot be judged."""
+        try:
+            if self._transport == "opc-ua" and self._opcua is not None:
+                out = {}
+                for name in _joint_names(self._profile or {}):
+                    value = self._opcua.read_joint(name)
+                    if isinstance(value, (int, float)):
+                        out[name] = float(value)
+                return out
+            if self._transport == "ros2" and self._ros2 is not None:
+                with self._ros2._lock:
+                    return dict(self._ros2._joint_states)
+        except Exception:
+            pass
         return {}
 
     # --- heartbeat ---------------------------------------------------
     def heartbeat(self):
-        """One heartbeat tick (the caller sends these at 10 Hz).
-        Returns True while the link is alive."""
+        """One heartbeat tick. A REAL link must prove the body
+        answered — OPC UA reads a joint node back, ROS2 needs
+        fresh joint states inside the watchdog window. Merely
+        calling this never refreshes anything (that was theatre:
+        a dead body looked alive forever). Failure marks the
+        link dead and sends stop best-effort. The fake link
+        overrides this with its simulated heartbeat."""
         if not self._attached or self._link_dead:
             return False
-        self._last_seen_mono = time.monotonic()
-        return True
+        alive = False
+        try:
+            if self._transport == "opc-ua" and self._opcua is not None:
+                names = sorted(_joint_names(self._profile or {}))
+                alive = bool(names) and isinstance(
+                    self._opcua.read_joint(names[0]), (int, float))
+            elif self._transport == "ros2" and self._ros2 is not None:
+                last = self._ros2._last_states_mono
+                alive = bool(self._ros2.is_connected()
+                             and last is not None
+                             and (time.monotonic() - last) * 1000
+                             <= self._watchdog_ms())
+            else:
+                # Handshake-only transports cannot prove the body
+                # is still there — say so, never pretend.
+                alive = False
+        except Exception:
+            alive = False
+        if alive:
+            self._last_seen_mono = time.monotonic()
+            return True
+        self._link_dead = True
+        try:
+            self.send_stop()
+        except Exception:
+            pass
+        try:
+            _safety.log_safety_event(
+                "heartbeat_lost",
+                "Heartbeat query got no answer from the body — "
+                "link marked dead, stop sent.",
+                body=(self._profile or {}).get("name"))
+        except Exception:
+            pass
+        return False
 
     def _watchdog_ms(self):
         try:
@@ -564,6 +632,13 @@ class BodyLink:
                 return self._send_ros2(cmd)
         except Exception:
             pass
+        if self._transport in ("wifi-mqtt", "bluetooth", "usb",
+                               "hotspot", "remote-tls"):
+            return {"ok": False,
+                    "reason": ("The %s transport only does the "
+                               "attach handshake — it cannot send "
+                               "movements yet, so nothing moved."
+                               % self._transport)}
         return {"ok": False,
                 "reason": "No transport attached."}
 
@@ -1112,10 +1187,13 @@ class FakeBodyLink(BodyLink):
         return dict(self._positions)
 
     def heartbeat(self):
-        """A dropped link sends no heartbeat."""
-        if self._dropped:
+        """Simulated heartbeat: the fake body answers unless
+        dropped. (The real link's heartbeat queries the body;
+        this one is pretend and labelled simulated.)"""
+        if self._dropped or not self._attached or self._link_dead:
             return False
-        return super().heartbeat()
+        self._last_seen_mono = time.monotonic()
+        return True
 
     def _transport_down(self):
         return bool(self._dropped)

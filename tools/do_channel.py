@@ -240,6 +240,23 @@ DIRECT_ACTIONS = (
         ),
     },
     {
+        # "body": the brain moving the attached robot body —
+        # switch-gated (body_control, owner-only), safety
+        # envelope + ledger in tools/body_action.py. The
+        # command is exact and small; the door never guesses.
+        "name": "body",
+        "description": "Move the attached robot body: home, stop, joint <name> <degrees>, grip open/closed, drive <m/s> <deg/s>.",
+        "args": '"command": string',
+        "arg_fields": ("command",),
+        "switch": "body_control",
+        "side_effect": True,
+        "keywords": (
+            "move your arm", "move the body", "move my body",
+            "body:", "go home", "raise your arm", "wave",
+            "pick up", "put down", "grip", "joint",
+        ),
+    },
+    {
         # "improve_design" (V40.12, design memory): look back
         # at something Wren built or designed and say how it
         # could be better — from the design record and its
@@ -1504,6 +1521,21 @@ def _run_workbench(args, switches, base):
                 wbmod.format_run_result(result, ref)), "error": None}
 
 
+def _run_body(args, ctx):
+    from tools import body_action as _body
+    result = _body.execute(
+        (args or {}).get("command") or "",
+        switches=(ctx or {}).get("switches"),
+        base=(ctx or {}).get("base"),
+        link=(ctx or {}).get("body_link"),
+        profile=(ctx or {}).get("body_profile"),
+        speaker_is_owner=(ctx or {}).get("speaker_is_owner", True))
+    return {"ok": bool(result.get("ok")),
+            "observation": _truncate(result.get("observation")
+                                     or ""),
+            "error": result.get("error")}
+
+
 _RUNNERS = {
     "research": lambda args, ctx: _run_research(
         args, ctx.get("base")),
@@ -1515,6 +1547,7 @@ _RUNNERS = {
     "think": lambda args, ctx: _run_think(args, ctx),
     "improve_design": lambda args, ctx: _run_improve_design(
         args, ctx.get("base")),
+    "body": lambda args, ctx: _run_body(args, ctx),
 }
 
 

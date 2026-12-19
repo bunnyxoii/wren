@@ -529,6 +529,20 @@ def validate_profile(profile):
                     if not isinstance(zone, dict) or not zone.get("name"):
                         errors.append("every forbidden zone needs a "
                                       "name")
+        tilt = safety.get("max_tilt_deg")
+        if tilt is not None and (not _is_number(tilt)
+                                 or tilt <= 0 or tilt > 90):
+            errors.append("safety.max_tilt_deg must be above 0 "
+                          "and no more than 90")
+        for zone in zones if isinstance(zones, list) else []:
+            if isinstance(zone, dict) and zone.get("name"):
+                zlo, zhi = zone.get("min_deg"), zone.get("max_deg")
+                if (zlo is not None or zhi is not None) and (
+                        not _is_number(zlo) or not _is_number(zhi)
+                        or zlo >= zhi):
+                    errors.append(
+                        "forbidden zone %r needs min_deg below "
+                        "max_deg" % zone.get("name"))
         present = safety.get("human_must_be_present")
         if present is not None and not isinstance(present, bool):
             errors.append("safety.human_must_be_present must be "
@@ -549,6 +563,20 @@ def validate_profile(profile):
                     if not isinstance(got, list) or len(got) != want:
                         errors.append("home.%s must list one angle "
                                       "per joint (%d)" % (key, want))
+                    else:
+                        for joint, angle in zip(
+                                limb.get("joints") or [], got):
+                            lo = joint.get("min_deg")
+                            hi = joint.get("max_deg")
+                            if not _is_number(angle) or (
+                                    _is_number(lo)
+                                    and _is_number(hi)
+                                    and (angle < lo or angle > hi)):
+                                errors.append(
+                                    "home.%s angle %r for joint "
+                                    "%r sits outside its range"
+                                    % (key, angle,
+                                       joint.get("name")))
     # --- locomotion --------------------------------------------------
     loco = profile.get("locomotion")
     if loco is not None:
@@ -695,6 +723,7 @@ def _safety(tool_speed=DEFAULT_TOOL_SPEED_MM_S,
         "max_grip_force_n": grip,
         "max_joint_step_deg": DEFAULT_JOINT_STEP_DEG,
         "forbidden_zones": [],
+        "max_tilt_deg": 20,
         "human_must_be_present": True,
         "estop": "hardware-button",
     }
@@ -1031,7 +1060,7 @@ def _live_switches(switches=None):
         return {}
 
 
-def capability_lines(profile, switches=None):
+def capability_lines(profile, switches=None, simulated=None):
     """Plain CAN lines for the brain's prompt, for THIS body —
     only when the body_control switch is ON. OFF means the
     brain lists no body actions at all. Never raises."""
@@ -1048,6 +1077,15 @@ def capability_lines(profile, switches=None):
         if caps["actions"]:
             lines.append("I can move %s: %s."
                          % (name, ", ".join(caps["actions"])))
+        # Simulated vs real, plainly: a fake link's movement is
+        # pretend and must never be claimed as a real body.
+        if simulated is None:
+            simulated = bool((profile or {}).get("_simulated"))
+        if simulated:
+            lines.append("This is the SIMULATED body — movements "
+                         "are pretend, no real body moves.")
+        elif caps["actions"] or caps["senses"]:
+            lines.append("This is a real attached body.")
         return lines
     except Exception:
         return []

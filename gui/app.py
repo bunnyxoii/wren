@@ -10473,7 +10473,7 @@ class WrenGui:
             ("Name:", self._body_name_var, 24,
              "What this body is called."),
             ("Connection:", self._body_conn_var, 16,
-             "wifi-mqtt, bluetooth, usb, hotspot, or fake."),
+             "wifi-mqtt, bluetooth, usb, hotspot, opc-ua, ros2, or fake."),
             ("Host / address:", self._body_host_var, 24,
              "Where to reach the body on the network."),
             ("Port:", self._body_port_var, 8, "Network port."),
@@ -11284,7 +11284,7 @@ class WrenGui:
         conn_type = ((profile.get("connection") or {}).get("type")
                      or "")
         if conn_type in ("wifi-mqtt", "bluetooth", "usb", "hotspot",
-                         "remote-tls"):
+                         "remote-tls", "opc-ua", "ros2"):
             try:
                 return _linkmod.BodyLink(), "real"
             except Exception:
@@ -11309,7 +11309,11 @@ class WrenGui:
         if link is None:
             return {"ok": False, "reason": note}, None
         try:
-            res = link.attach(profile) or {}
+            from tools import body_link as _linkmod2
+            res = link.attach(
+                profile,
+                credentials=_linkmod2.resolve_credentials(
+                    profile)) or {}
         except Exception as e:
             res = {"ok": False, "reason": str(e)}
         if not res.get("ok") and note == "real":
@@ -11338,7 +11342,18 @@ class WrenGui:
         everything that shows. Returns the attach dict."""
         if res.get("ok") and link is not None:
             self._body_link = link
+            profile = dict(profile)
+            profile["_simulated"] = (
+                res.get("transport") == "simulated"
+                or type(link).__name__ == "FakeBodyLink")
             self._body_profile = profile
+            try:
+                from tools import body_action as _bodydoor
+                _bodydoor.set_attached(
+                    link, profile,
+                    simulated=profile["_simulated"])
+            except Exception:
+                pass
             self._body_set_doing("attached", [], "go home")
             self._body_refresh_status()
             self._body_draw_diagram()
@@ -11379,6 +11394,11 @@ class WrenGui:
     def _body_detach(self):
         link = self._body_link
         self._body_link = None
+        try:
+            from tools import body_action as _bodydoor
+            _bodydoor.clear_attached()
+        except Exception:
+            pass
         if link is not None:
             try:
                 link.detach()

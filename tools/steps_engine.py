@@ -107,7 +107,8 @@ _SESSION_GRANT_TOOLS = ("workbench", "write_and_test", "download",
 
 JOB_STATUSES = ("draft", "awaiting_approval", "approved", "running",
                 "paused", "stopped", "done", "needs_you", "failed")
-STEP_STATUSES = ("open", "done", "needs_you", "failed")
+STEP_STATUSES = ("open", "done", "needs_you", "failed",
+                 "superseded")
 # A job found in one of these states on reopen is unfinished:
 # Wren asks whether to carry on, and waits for yes. needs_you
 # and failed are unfinished too — a job that stopped to ask or
@@ -175,6 +176,12 @@ def capability_gate(tool, switches=None):
                     "the app-control switch is OFF — turn it on, or "
                     "do this step by hand.")
         return ("ok", None)
+    if tool in ("body", "body_control", "robot"):
+        if not s.get("body_control", False):
+            return ("needs_you",
+                    "the body-control switch is OFF — turn it on "
+                    "to move the body.")
+        return ("ok", None)
     if tool in BROWSER_TOOLS and not s.get("browser_control", False):
         return ("needs_you",
                 "the browser-control switch is OFF — turn it on, or "
@@ -217,7 +224,9 @@ def new_job(project, task_index, task_text, steps, today=None,
             "dry_run": bool(dry_run),
             "figured_out": None, "still_to_figure_out": None,
             "created": day, "updated": day,
-            "stop_reason": None, "report_path": None}
+            "stop_reason": None, "report_path": None,
+            "change_events": [], "change_announcements": [],
+            "change_seen": [], "change_snapshot": None}
 
 
 def reset_step_budget(job):
@@ -767,8 +776,9 @@ def format_plan(job):
         # with a failed step used to crash here with KeyError
         # 'failed' when shown or resumed (doer test, Nov 17).
         marker = {"open": "[ ]", "done": "[x]",
-                  "needs_you": "[!]",
-                  "failed": "[✗]"}[step.get("status", "open")]
+                  "needs_you": "[!]", "superseded": "[~]",
+                  "failed": "[✗]"}.get(step.get("status", "open"),
+                                        "[ ]")
         line = "  %d. %s %s" % (i, marker, step.get("text") or "")
         if step.get("tool"):
             line += " (tool: %s)" % step["tool"]
@@ -998,6 +1008,17 @@ def default_execute_step(step, project_dir, attempt=1, switches=None,
     from tools import tasks as tasksmod
     text = step.get("text") or ""
     tool = (step.get("tool") or "").strip().lower()
+    if tool in ("body", "body_control", "robot"):
+        # A body step: exact command through the body door —
+        # switch, owner, human-presence, safety, ledger.
+        from tools import body_action as _body
+        result = _body.execute(text, switches=switches)
+        return {"ok": bool(result.get("ok")), "tool": tool,
+                "needs_you": bool(result.get("needs_you")),
+                "verified": bool(result.get("ok")),
+                "note": _one_line(result.get("observation")
+                                  or result.get("error")
+                                  or "body step")}
     if tool == "ground":
         # The screen list (Stage 3 S3-5, tools/grounding.py):
         # a plan step asks for the screen's numbered elements
@@ -1573,8 +1594,9 @@ def progress_lines(job):
         # Same "failed" key as format_plan above — the live list
         # had the same hole (doer test, Nov 17).
         marker = {"open": "[ ]", "done": "[x]",
-                  "needs_you": "[!]",
-                  "failed": "[✗]"}[step.get("status", "open")]
+                  "needs_you": "[!]", "superseded": "[~]",
+                  "failed": "[✗]"}.get(step.get("status", "open"),
+                                        "[ ]")
         line = "%d. %s %s" % (i, marker, step.get("text") or "")
         if step.get("tool"):
             line += " (tool: %s)" % step["tool"]
@@ -1652,7 +1674,11 @@ def _build_report(job, counts, lines, stopped=False, stop_reason=None,
             "failed": counts["failed"], "refused": counts["refused"],
             "lines": lines, "malformed": [],
             "stopped": stopped, "stop_reason": stop_reason,
-            "error": error, "report_path": None}
+            "error": error, "report_path": None,
+            "change_events": list(job.get("change_events") or []),
+            "change_announcements": list(
+                job.get("change_announcements") or []),
+            "reflection": job.get("reflection")}
 
 
 def _job_kind(job):
@@ -1768,7 +1794,8 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
             switches=None, stop_event=None, jobs_dir=None,
             runs_dir=None, projects_dir=None, today=None, on_step=None,
             permissions_base=None, allowlist_base=None,
-            max_replans=None):
+            max_replans=None, change_fn=None, reassess_fn=None,
+            switches_fn=None, announce_fn=None):
     """Run an approved job, one step at a time.
 
     ``executor(step, project_dir, attempt)`` is the test hook;
@@ -1794,6 +1821,16 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
     Dec 14). ``max_replans`` is accepted for old callers and
     ignored — there is no cap. A step whose re-plan offers
     nothing new is parked needs-you and other steps continue.
+
+    Change watch (tools/change_watch.py): before each step and
+    after each verified step, noticed change — goal moved/met, a
+    tool result revealing a different world, my own mistake, a
+    plain unknown, environment/body/person/switch signals from
+    ``change_fn(job, step, phase)``, or a needed switch flipped
+    OFF (``switches_fn`` re-read) — pauses the job and the brain
+    decides continue / replan (stale remaining steps superseded,
+    never carried) / ask / stop. ``reassess_fn(prompt)`` is the
+    brain hook; default is draft_fn, then the real brain.
     """
     from tools import brain, tasks as tasksmod
     day = today or date.today().isoformat()
@@ -1814,6 +1851,184 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                 on_step(job)
             except Exception:
                 pass
+
+    # --- Change watch helpers -----------------------------------
+    def _brain_text(prompt):
+        if reassess_fn is not None:
+            out = reassess_fn(prompt)
+        elif draft_fn is not None:
+            out = draft_fn(prompt)
+        else:
+            g = brain.generate("draft", prompt, max_tokens=800)
+            out = g.get("text") if isinstance(g, dict) \
+                and g.get("ok") else ""
+        return out.get("text") if isinstance(out, dict) \
+            else (out or "")
+
+    def _fresh_signals(raw, step, phase):
+        """Normalize + dedupe: same change, same step/phase, once."""
+        from tools import change_watch as _cw
+        seen = job.setdefault("change_seen", [])
+        out = []
+        for sig in _cw.normalize_signals(raw):
+            fp = _cw.fingerprint(
+                sig, context="%s:%s" % (phase,
+                                        (step or {}).get("text")
+                                        or ""))
+            if fp in seen:
+                continue
+            seen.append(fp)
+            out.append(sig)
+        return out
+
+    def _poll_change(step, phase):
+        """Signals from change_fn. It may return signals, or
+        {"signals": [...], "snapshot": {...}} — snapshots diff
+        against the last one kept on the job (persisted)."""
+        if job.get("dry_run") or change_fn is None:
+            return []
+        try:
+            raw = change_fn(job, step, phase)
+        except Exception:
+            return []
+        if isinstance(raw, dict) and "snapshot" in raw:
+            from tools import change_watch as _cw
+            snap = raw.get("snapshot") or {}
+            signals = []
+            if job.get("change_snapshot") is not None:
+                signals += _cw.diff_snapshots(
+                    job["change_snapshot"], snap)
+            job["change_snapshot"] = snap
+            signals += _cw.normalize_signals(raw.get("signals"))
+            return _fresh_signals(signals, step, phase)
+        return _fresh_signals(raw, step, phase)
+
+    def _handle_change(signals, step, phase):
+        """Pause, brain decides, act. Returns continue/replan/
+        ask/stop. Persists the event on the job, ledgers it, and
+        announces plainly. Replan supersedes stale open steps —
+        the old plan is never carried past a noticed change."""
+        from tools import change_watch as _cw
+        if not signals:
+            return "continue"
+        done = [st.get("text") or "" for st in job.get("steps") or []
+                if st.get("status") == "done"]
+        remaining = [st.get("text") or ""
+                     for st in job.get("steps") or []
+                     if st.get("status") == "open"]
+        verdict = _cw.reassess(
+            signals, goal=job.get("task_text") or "", done=done,
+            remaining=remaining,
+            next_step=(step or {}).get("text") or "",
+            generate_fn=_brain_text, switches=s)
+        decision = verdict["decision"]
+        event = {"at": day, "phase": phase,
+                 "signals": [{k: sig.get(k) for k in
+                              ("kind", "what", "detail", "severity")}
+                             for sig in signals],
+                 "decision": decision,
+                 "why": verdict.get("why") or "",
+                 "guarded": verdict.get("guarded") or "",
+                 "announcement": verdict.get("announcement") or ""}
+        job.setdefault("change_events", []).append(event)
+        job.setdefault("change_announcements", []).append(
+            event["announcement"])
+        lines.append({"text": (step or {}).get("text") or "",
+                      "status": "changed", "tool": "change watch",
+                      "note": _one_line(event["announcement"], 300)})
+        _cw.record_event(_verify_base(jobs_dir, permissions_base),
+                         signals, decision,
+                         context="job %s" % job.get("id"))
+        # Own mistake: file the lesson so it is not repeated —
+        # the corrections store, shown back before the next run.
+        if any(sig.get("kind") == "mistake" for sig in signals):
+            try:
+                from tools import corrections as _corr
+                _corr.add_correction(
+                    _job_kind(job),
+                    "My mistake mid-job: %s. %s" % (
+                        "; ".join(sig.get("detail") or sig["what"]
+                                  for sig in signals
+                                  if sig.get("kind") == "mistake"),
+                        verdict.get("why") or
+                        "Check before carrying on."),
+                    base=_verify_base(jobs_dir, permissions_base),
+                    lesson=True)
+            except Exception:
+                pass
+        if announce_fn is not None:
+            try:
+                announce_fn(event["announcement"])
+            except Exception:
+                pass
+        if decision == "replan":
+            new_steps, _t = parse_plan_text(
+                verdict.get("steps_text") or "")
+            _fill_step_addresses(new_steps,
+                                 job.get("task_text") or "")
+            _done_texts = {" ".join((x.get("text") or "").lower()
+                                    .split())
+                           for x in job.get("steps") or []
+                           if x.get("status") == "done"}
+            new_steps = [ns for ns in new_steps
+                         if ns.get("status") == "open"
+                         and " ".join((ns.get("text") or "").lower()
+                                      .split()) not in _done_texts]
+            if not new_steps:
+                decision = "ask"
+                event["decision"] = "ask"
+                verdict["question"] = verdict.get("question") or (
+                    "Things changed and I have no new plan yet — "
+                    "how should I go on?")
+            else:
+                for st in job.get("steps") or []:
+                    if st.get("status") == "open":
+                        st["status"] = "superseded"
+                        st["note"] = _one_line(
+                            "superseded — plan changed: %s"
+                            % event["announcement"])
+                        st["date"] = day
+                job["steps"].extend(new_steps)
+                job["replans"] = job.get("replans", 0) + 1
+                job["still_to_figure_out"] = (
+                    "plan changed mid-job (%s) — re-planned "
+                    "instead of carrying the old steps"
+                    % "; ".join(sig["what"] for sig in signals))
+                _save()
+                return "replan"
+        if decision == "ask":
+            # Graceful interruption: state saved, open steps stay
+            # open, resume_prompt/approve carry on from here.
+            job["status"] = "needs_you"
+            job["stop_reason"] = _one_line(
+                verdict.get("question") or event["announcement"],
+                300)
+            job["still_to_figure_out"] = job["stop_reason"]
+            counts["needs_you"] += 1
+            _save()
+            return "ask"
+        if decision == "stop":
+            goal_met = any(sig.get("kind") == "goal" and
+                           "already met" in (sig.get("what") or "")
+                           for sig in signals)
+            for st in job.get("steps") or []:
+                if st.get("status") == "open":
+                    st["status"] = "superseded"
+                    st["note"] = _one_line(
+                        "superseded — job stopped: %s"
+                        % event["announcement"])
+                    st["date"] = day
+            job["status"] = "done" if goal_met else "stopped"
+            job["stop_reason"] = _one_line(
+                event["announcement"], 300)
+            if goal_met and not job.get("dry_run"):
+                _mirror_task_done(
+                    job, "goal already met — noticed mid-job",
+                    today=day, projects_dir=projects_dir)
+            _save()
+            return "stop"
+        _save()
+        return "continue"
 
     blocked = automation_gate(s)
     if blocked:
@@ -1866,9 +2081,9 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
         # same switches the capability gate just saw, not a
         # re-read of the file. A caller-supplied executor keeps
         # its own (step, project_dir, attempt) shape untouched.
-        def execute(step, pdir, attempt=1, _s=s):
+        def execute(step, pdir, attempt=1):
             return default_execute_step(step, pdir, attempt,
-                                        switches=_s,
+                                        switches=s,
                                         task_text=job.get("task_text")
                                         or "")
     verify = verify_fn or default_verify_step
@@ -1909,6 +2124,40 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
         time.sleep(0.01)
         step = remaining[0]
         started_at = time.time()
+        # Change watch, before the step: switches re-read (OFF
+        # mid-job means cannot use, now), plus change_fn signals
+        # (goal/person/environment/body). Pause + brain decides
+        # before anything else runs on a stale plan.
+        if not job.get("dry_run"):
+            _signals = []
+            if switches_fn is not None:
+                try:
+                    _fresh = switches_fn() or {}
+                except Exception:
+                    _fresh = {}
+                if isinstance(_fresh, dict) and _fresh:
+                    from tools import change_watch as _cw2
+                    _needed = ["automation"]
+                    _tool = (step.get("tool") or "").lower()
+                    if _tool in APP_CONTROL_TOOLS:
+                        _needed.append("app_control")
+                    if _tool in BROWSER_TOOLS:
+                        _needed.append("browser_control")
+                    if _tool in WORKBENCH_TOOLS:
+                        _needed.append("workbench")
+                    _signals += _fresh_signals(
+                        _cw2.switch_signals(s, _fresh,
+                                            needed=_needed),
+                        step, "before")
+                    s = dict(s, **_fresh)
+            _signals += _poll_change(step, "before")
+            if _signals:
+                _action = _handle_change(_signals, step, "before")
+                if _action in ("ask", "stop"):
+                    break
+                remaining = [st for st in job.get("steps") or []
+                             if st.get("status") == "open"]
+                continue
         # --- Safety floor, dry-run (Stage 3 S3-0) ----------------
         # A dry-run job logs every step and executes nothing:
         # the executor is never called and the permission gate
@@ -2150,6 +2399,19 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                               "tool": result.get("tool"),
                               "note": note + " — " + vnote})
                 _save()
+                # Change watch, after success: a step can succeed
+                # AND reveal the goal/world/person/body changed,
+                # or that I made a mistake / do not know. Notice
+                # before carrying the remaining plan on.
+                from tools import change_watch as _cw3
+                _signals = _fresh_signals(
+                    _cw3.tool_result_signals(step, result),
+                    step, "after")
+                _signals += _poll_change(step, "after")
+                if _signals:
+                    _action = _handle_change(_signals, step, "after")
+                    if _action in ("ask", "stop"):
+                        break
                 remaining = [st for st in job.get("steps") or []
                              if st.get("status") == "open"]
                 continue
@@ -2165,6 +2427,22 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                       "status": "failed",
                       "tool": result.get("tool"), "note": note})
         _save()
+        # A failure that also reports a hard change (person said
+        # stop, goal already met) or my own mistake is not
+        # replanned around blindly — pause, brain decides first.
+        from tools import change_watch as _cw4
+        _fsignals = _fresh_signals(
+            _cw4.tool_result_signals(step, result), step, "failed")
+        _hard = [x for x in _fsignals
+                 if x.get("severity") == "hard"
+                 or x.get("kind") in ("person", "mistake")]
+        if _hard:
+            _action = _handle_change(_fsignals, step, "failed")
+            if _action in ("ask", "stop"):
+                break
+            remaining = [st for st in job.get("steps") or []
+                         if st.get("status") == "open"]
+            continue
         # Same failure twice = stuck, not capped: if re-plans
         # keep hitting the identical error, park this step
         # plainly and carry on with other work (two-strike).
@@ -2297,6 +2575,43 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
         job["verify"] = _verify_job_outcome(
             job, counts, report_error, s,
             jobs_dir=jobs_dir, permissions_base=permissions_base)
+        # Reflection learning loop: what I did, expected vs
+        # actual, all the reasons, better way, next-time rule —
+        # stored, and filed as a lesson when it went wrong.
+        # Brain reflection only on the production path or when a
+        # reassess hook was given; stubbed test runs get the
+        # factual reflection, never a surprise model call.
+        try:
+            from tools import reflection as _refl
+            _did = ["%s (%s)%s" % (
+                        st.get("text") or "", st.get("status"),
+                        (": " + st["note"]) if st.get("note")
+                        else "")
+                    for st in job.get("steps") or []]
+            _facts = [ev.get("announcement") or ""
+                      for ev in job.get("change_events") or []]
+            if job.get("stop_reason"):
+                _facts.append(job["stop_reason"])
+            _gen = None
+            if reassess_fn is not None:
+                _gen = _brain_text
+            elif executor is None and draft_fn is None:
+                _gen = _brain_text
+            job["reflection"] = _refl.reflect(
+                kind=_job_kind(job),
+                goal=job.get("task_text") or "",
+                did=_did,
+                expected="all steps done: %s"
+                         % (job.get("task_text") or ""),
+                actual="job %s (%d done, %d needs-you, %d failed)"
+                       % (job.get("status"), counts["done"],
+                          counts["needs_you"], counts["failed"]),
+                ok=job.get("status") == "done",
+                facts=_facts, generate_fn=_gen,
+                base=_verify_base(jobs_dir, permissions_base),
+                switches=s)
+        except Exception:
+            job["reflection"] = None
     return _finish(job, counts, lines, day, report_error,
                    stopped=stopped, stop_reason=stop_reason,
                    runs_dir=runs_dir, jobs_dir=jobs_dir,

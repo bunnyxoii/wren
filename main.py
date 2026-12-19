@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.20"
+VERSION = "Wren V40.21"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -346,6 +346,58 @@ def switches():
     except Exception:
         pass
     return merged
+
+
+def _job_change_signals(job, step, phase):
+    """Production change source for a steps job: the task on
+    disk changed or finished under the plan (goal moved/met).
+    Switch flips ride switches_fn; tool results and person
+    interruption ride the engine/change door."""
+    try:
+        from tools import change_watch as _cw
+        from tools import tasks as _tasks
+        project = job.get("project")
+        if project in (None, "", "plan"):
+            return []
+        parsed = _tasks.parse_tasks(_tasks.tasks_path(project))
+        idx = job.get("task_index")
+        if idx is None or idx < 0 or idx >= len(parsed["tasks"]):
+            return [_cw.signal("goal", "the goal changed",
+                               "the task is no longer on the list")]
+        task = parsed["tasks"][idx]
+        if task.get("status") == "done":
+            return [_cw.signal("goal", "the goal is already met",
+                               "the task is marked done",
+                               severity="hard")]
+        if task.get("text") != job.get("task_text"):
+            return [_cw.signal(
+                "goal", "the goal changed",
+                "task now reads: %s" % task.get("text"))]
+    except Exception:
+        pass
+    return []
+
+
+def _keep_change_signals(task):
+    """Production change source for keep-thinking: the topic was
+    stopped/parked elsewhere, or its switch went OFF."""
+    try:
+        from tools import change_watch as _cw
+        from tools import standing_tasks as _st
+        current = _st.get(BASE, task.get("id"))
+        if current is None or current.get("status") != "active":
+            return [_cw.signal("goal", "the goal changed",
+                               "this topic is no longer active")]
+        if current.get("instruction") != task.get("instruction"):
+            return [_cw.signal("goal", "the goal changed",
+                               current.get("instruction") or "")]
+        if not switches().get("keep_thinking", True):
+            return [_cw.signal(
+                "switch", "the keep_thinking switch turned OFF",
+                severity="hard")]
+    except Exception:
+        pass
+    return []
 
 
 def _try_save(call, what):
@@ -1501,6 +1553,17 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
         # and the turn falls through to ordinary chat. Runs
         # before the compound split so a compound part gets
         # the same treatment through the recursion.
+        # Body door: explicit "body: home" / "move the body ..."
+        # — owner only, switch-gated, safety envelope inside.
+        try:
+            from tools import body_action as _bodymod
+            _body_reply = _bodymod.handle_chat_turn(
+                text, switches=s, base=BASE,
+                speaker_is_owner=(speaker == "owner"))
+        except Exception:
+            _body_reply = None
+        if _body_reply is not None:
+            return _body_reply
         from tools import standing_tasks as _stmod
         _st_reply = _stmod.handle_chat_turn(
             text, base=BASE, speaker=speaker, switches=s)
@@ -4859,7 +4922,9 @@ def cmd_tasks(a):
             job["dry_run"] = True
             print("Dry run — nothing in this plan will execute. "
                   "Read it afterwards with: tasks drylog")
-        rep = stepsmod.run_job(job, switches=switches())
+        rep = stepsmod.run_job(job, switches=switches(),
+                               switches_fn=switches,
+                               change_fn=_job_change_signals)
         print(tasksmod.format_report(rep))
         if rep.get("report_path"):
             print(f"Report written to {rep['report_path']}")
@@ -4903,7 +4968,9 @@ def cmd_tasks(a):
             job["dry_run"] = True
             print("Dry run — nothing in this plan will execute. "
                   "Read it afterwards with: tasks drylog")
-        rep = stepsmod.run_job(job, switches=switches())
+        rep = stepsmod.run_job(job, switches=switches(),
+                               switches_fn=switches,
+                               change_fn=_job_change_signals)
         print(tasksmod.format_report(rep))
         if rep.get("report_path"):
             print(f"Report written to {rep['report_path']}")
@@ -8352,7 +8419,8 @@ def _think_tick(background=False, seeing_loop=None):
                     from tools import runner as _runner2
                     _stmod2.thinker_tick(
                         base=BASE, generate_fn=_kgen, switches=s,
-                        busy_fn=lambda: bool(_runner2.generation_busy()))
+                        busy_fn=lambda: bool(_runner2.generation_busy()),
+                        change_fn=_keep_change_signals)
             except Exception:
                 pass
             return None
@@ -8506,7 +8574,8 @@ def _think_tick(background=False, seeing_loop=None):
                 result = _stmod.thinker_tick(
                     base=BASE, generate_fn=_gen, check_fn=_check,
                     switches=s,
-                    announce_fn=_standing_notes.append)
+                    announce_fn=_standing_notes.append,
+                    change_fn=_keep_change_signals)
                 return result
             except Exception:
                 return None
