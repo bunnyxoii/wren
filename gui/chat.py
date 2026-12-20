@@ -182,6 +182,21 @@ def _handle_command_turn_inner(text, store, people, day, paths=None,
     treatment."""
     paths = paths or {}
     try:
+        # Listen quietly and remember (Dec 20): FIRST, before
+        # every other door — while it is on, the owner's words
+        # are dictated and stored with no reply (""), and a
+        # start ask ("just listen", "be quiet and remember",
+        # "don't reply, just remember", "hear me out") must not
+        # become a proactive snooze or a compound split.
+        try:
+            from tools import listen_remember as _listenmod
+            _listen_reply = _listenmod.handle_chat_turn(
+                text, store=store, base=_tree_base(paths),
+                speaker=speaker, day=day)
+        except Exception:
+            _listen_reply = None
+        if _listen_reply is not None:
+            return _listen_reply
         # What am I doing? (V40.7 Slice 3, item G): "what are
         # you doing?" / "how much do you have left?" — the
         # activity facts are stashed for the brain prompt and
@@ -596,6 +611,16 @@ def _handle_command_turn_inner(text, store, people, day, paths=None,
         # reached this point raised UnboundLocalError and the
         # whole chain returned None (the do-channel never ran).
         _base = _tree_base(paths)
+        # Learn about / study / teach yourself (Dec 20): the
+        # chat door to learn_from_research — trusted-source
+        # gate, persisted row or plain refusal, never a brain
+        # claim to have learned. Before feature help/teach-me
+        # so "teach yourself" is never a lesson for the owner.
+        from tools import learn as _learnmod
+        _reply = _learnmod.handle_chat_turn(
+            text, switches=_sw, base=_base, speaker=speaker)
+        if _reply is not None:
+            return _reply
         # Feature help (V37): "teach me how to use the Tasks
         # screen" / "how do I use X" — the door gathers the true
         # facts for that feature and the brain explains them in
@@ -1026,9 +1051,33 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
     # a voice note, and "what did I note?" lists them — before any
     # correction or learning runs on the turn. Same hook as the
     # CLI talk command.
+    # Listen quietly and remember (Dec 20): before notes and
+    # every door — a dictated turn is stored with NO reply
+    # (""), a start ask gets its one acknowledgement, and
+    # "talk again" clears it. The store is saved here; the
+    # command chain's copy of this door is the fallback for
+    # direct callers.
+    try:
+        from tools import listen_remember as _listenmod
+        _listen_reply = _listenmod.handle_chat_turn(
+            text, store=store, base=_tree_base(paths), day=day)
+    except Exception:
+        _listen_reply = None
+    if _listen_reply is not None:
+        _log_chat("owner", text, paths.get("chat_log"),
+                  project=projectmod.current_slug())
+        if _listen_reply:
+            _log_chat("helper", _listen_reply,
+                      paths.get("chat_log"))
+        _save_all()
+        return {"ok": True, "reply": _listen_reply,
+                "rule_only": False, "model": None,
+                "curiosity": None, "correction": False,
+                "error": None}
     from tools import voice_notes as notesmod
     note_result = notesmod.handle_turn(store, text, date=day)
-    if note_result["action"] in ("stored", "listed"):
+    if note_result["action"] in ("stored", "listed",
+                                 "not_stored"):
         _log_chat("owner", text, paths.get("chat_log"),
                   project=projectmod.current_slug())
         # The confirmation reply is a message Wren sends the

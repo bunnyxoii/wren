@@ -50,13 +50,29 @@ NOTE_CONFIDENCE = 100
 # NOT a note — that is ordinary talk ("remember when we..."), and
 # the normal memory judge already decides whether to keep it.
 _NOTE_TRIGGERS = (
+    r"remember this fact",
     r"remember this",
+    r"note to self",
     r"note this",
     r"make a note",
     r"write a note",
     r"write this down",
     r"jot this down",
+    r"keep in mind(?: that)?",
+    # "Don't forget X" is a POSITIVE remember ask — the
+    # negation is part of the trigger, so the negated_before
+    # guard (which looks before the trigger) never refuses it.
+    r"(?:don't|do not|never) forget(?: that)?",
     r"remember that",
+    # A bare "remember <fact>" ("remember my sister lives in
+    # Ohio"): the fact must open with a personal word, so
+    # "remember when we..." (chat), "remember the good old
+    # days" (reminiscing), "remember to water the plants" (a
+    # reminder) and "remember what I said" (a question) never
+    # store a note. "Please remember the shop closes at five"
+    # is handled separately in extract_note_text — the please
+    # is what makes a definite fact an ask, not a memory.
+    r"remember(?: that)? (?=(?:my|our|i|his|her|their)\b)",
 )
 _NOTE_RE = re.compile(
     r"(?:" + "|".join(_NOTE_TRIGGERS) + r")\s*:?\s*,?\s*([^:\s].*?)\s*$",
@@ -83,6 +99,41 @@ _NOTES_QUESTION_RES = (
 )
 
 
+# An explicit "do NOT keep this": the owner naming a remember
+# verb under a negation. "Don't forget X" is NOT here — that is
+# the positive synonym above. A negated remember stores
+# NOTHING: handle_turn answers it plainly instead of letting
+# the turn fall through to the memory judge, which might file
+# the very fact the owner said not to keep.
+_NEGATED_REMEMBER_RE = re.compile(
+    r"\b(?:don't|do not|never)\s+"
+    r"(?:please\s+)?"
+    r"(?:remember|keep in mind|note(?: to self| this)?|"
+    r"write (?:this|it) down|jot (?:this|it) down|"
+    r"make a note)\b",
+    re.IGNORECASE)
+# A question ABOUT remembering is not a note: "do you remember
+# my sister?", "can you remember that day?" ask, they do not
+# tell. (A note whose BODY is a question — "remember this:
+# what time is the train?" — still stores: the trigger there
+# is "remember this", not a bare remember-fact.)
+_REMEMBER_QUESTION_RE = re.compile(
+    r"^\s*(?:do|does|did|can|could|will|would)\s+you\s+"
+    r"(?:still\s+)?remember\b",
+    re.IGNORECASE)
+
+
+def is_negated_remember(text: str) -> bool:
+    """True when the turn explicitly says NOT to keep something
+    ("don't remember this: ...", "please don't remember my
+    sister lives in Ohio", "never note to self ..."). Never
+    raises."""
+    try:
+        return bool(_NEGATED_REMEMBER_RE.search(text or ""))
+    except Exception:
+        return False
+
+
 def extract_note_text(text: str) -> str | None:
     """The note body after a "remember this" trigger, or None when
     the text is not a note request. Forgiving (Nov 14): the
@@ -95,15 +146,42 @@ def extract_note_text(text: str) -> str | None:
     says so plainly."""
     if not text or not text.strip():
         return None
+    if is_negated_remember(text):
+        return None
     from tools import phrase_match as _pm
     stripped = _pm.strip_politeness(text.strip())
+    # "I remember my childhood" is the owner remembering, not
+    # asking Wren to keep a fact.
+    if re.match(r"^(?:i|we)\s+remember\b", stripped):
+        return None
     m = _NOTE_RE.search(stripped)
-    if not m:
-        return None
-    if _pm.negated_before(stripped, m.start()):
-        return None
-    body = m.group(1).strip().strip("\"'").strip()
-    return body or None
+    if m and not _pm.negated_before(stripped, m.start()):
+        # A question about remembering ("do you remember my
+        # sister?") is not a note — but "can you remember
+        # this, buy tea" IS one: the guard only refuses the
+        # bare remember-fact trigger, never an explicit
+        # remember-this/that/note trigger with a body.
+        trigger = stripped[m.start():].split(None, 2)
+        bare_fact = (len(trigger) > 1
+                     and trigger[0] == "remember"
+                     and trigger[1] in ("my", "our", "i", "his",
+                                        "her", "their"))
+        if not (bare_fact
+                and _REMEMBER_QUESTION_RE.match(text.strip())):
+            body = m.group(1).strip().strip("\"'").strip()
+            return body or None
+    # "Please remember <fact>" — the please makes it an ask
+    # even when the fact opens with "the" ("please remember
+    # the shop closes at five"). Politeness stripping ate the
+    # please above, so read it off the original turn.
+    pm = re.search(
+        r"\bplease\s+remember(?:\s+that)?\s*:?,?\s*(.+?)\s*$",
+        _pm.normalize(text))
+    if pm:
+        body = pm.group(1).strip().strip("\"'").strip()
+        if body and body not in ("this", "that"):
+            return body
+    return None
 
 
 def is_note_request(text: str) -> bool:
@@ -167,6 +245,35 @@ def add_note(store: dict, text: str, date: str | None = None,
         store, body, kind=NOTE_KIND, importance=NOTE_IMPORTANCE,
         confidence=NOTE_CONFIDENCE, source=source,
         topic=fm._derive_topic(body), date=date, **extras)
+
+
+def store_note_text(store: dict, body: str,
+                    date: str | None = None,
+                    source: str = "voice note") -> dict | None:
+    """Store ``body`` itself as a voice-note row — no trigger
+    words to strip. The listen-quietly-and-remember mode
+    (tools/listen_remember.py) files each dictated turn this
+    way: the owner said to just remember, so the words are
+    kept exactly, at the same importance as an explicit
+    "remember this: ...". Returns the row, or None for an
+    empty body. The caller saves the store."""
+    body = (body or "").strip()
+    if not body:
+        return None
+    extras: dict = {}
+    try:
+        classified = fm.classify_turn(body)
+    except Exception:
+        classified = None
+    if classified:
+        for key in ("person", "polarity"):
+            if classified.get(key):
+                extras[key] = classified[key]
+    return fm.store_row(
+        store, body, kind=NOTE_KIND, importance=NOTE_IMPORTANCE,
+        confidence=NOTE_CONFIDENCE, source=source,
+        topic=fm._derive_topic(body), date=date or fm.today(),
+        **extras)
 
 
 def list_notes(store: dict) -> list[dict]:
@@ -277,6 +384,13 @@ def handle_turn(store: dict, text: str, date: str | None = None,
     if not text or not text.strip():
         return {"action": "none", "reply": "", "row": None}
     stripped = text.strip()
+    if is_negated_remember(stripped):
+        # Explicitly not to keep: store nothing, and say so —
+        # the caller must not let this turn fall through to
+        # the memory judge either.
+        return {"action": "not_stored",
+                "reply": "Okay — I won't remember that.",
+                "row": None}
     from tools import phrase_match as _pm
     if _NOTE_ONLY_RE.match(_pm.strip_politeness(stripped)):
         return {"action": "none",

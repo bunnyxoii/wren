@@ -1304,6 +1304,9 @@ class AlwaysListeningLoop:
             from tools import proactive_state as pstate
             if pstate.is_quiet():
                 return
+            from tools import listen_remember as _listenmod
+            if _listenmod.is_on(base=self._trust_base):
+                return
         except Exception:
             pass
         try:
@@ -1578,10 +1581,30 @@ class AlwaysListeningLoop:
                 self._display("Wren", _name_reply)
                 self._speak_and_wait(_name_reply)
                 return None
+        # Listen-quietly-and-remember / remember notes (Dec 20):
+        # these turns are filed ONCE, by the voice doors as a
+        # note — never also by the memory judge below (a
+        # dictated line might not pass its importance bar, a
+        # "don't remember" must store nothing at all, and
+        # "be quiet and remember" must not become a proactive
+        # snooze). The stop command still owns stopping.
+        _note_turn = False
+        if is_owner and not is_stop_command(text):
+            try:
+                from tools import listen_remember as _listenmod
+                from tools import voice_notes as _notesmod
+                _note_turn = bool(
+                    _listenmod.should_handle(
+                        text, base=self._trust_base)
+                    or _notesmod.is_negated_remember(text)
+                    or _notesmod.is_note_request(text)
+                    or _notesmod.is_notes_question(text))
+            except Exception:
+                _note_turn = False
         # The memory (way 2): the same importance pipeline as a
         # chat turn, filed under the speaker's name when known.
         ask_back = ""
-        if self._remember_fn is not None:
+        if self._remember_fn is not None and not _note_turn:
             try:
                 result = self._remember_fn(text, name, is_owner)
                 if result.get("stored") is not None:
@@ -1591,6 +1614,11 @@ class AlwaysListeningLoop:
                 pass
         # The owner turning it off by voice.
         if is_owner and is_stop_command(text):
+            try:
+                from tools import listen_remember as _listenmod
+                _listenmod.set_on(False, base=self._trust_base)
+            except Exception:
+                pass
             self._log_turn(
                 "helper",
                 "Listening off — the microphones are closed.")
@@ -1603,7 +1631,7 @@ class AlwaysListeningLoop:
         # whether it listens — the mode stays on, and a gentle
         # "that's enough" is a snooze, never an off switch.
         # The reply is the command handler's own plain words.
-        if is_owner:
+        if is_owner and not _note_turn:
             try:
                 from tools import proactive_state as pstate
                 handled, reply = pstate.handle_proactive_command(text)
@@ -1631,10 +1659,14 @@ class AlwaysListeningLoop:
                             switches_path=self._switches_path)
         except Exception:
             door_reply = None
-        if door_reply:
-            self._log_turn("helper", door_reply)
-            self._display("Wren", door_reply)
-            self._speak_and_wait(door_reply)
+        if door_reply is not None:
+            # "" is the listen mode's silence: handled, stored,
+            # and deliberately not spoken — never a fall-through
+            # to the brain.
+            if door_reply:
+                self._log_turn("helper", door_reply)
+                self._display("Wren", door_reply)
+                self._speak_and_wait(door_reply)
             return None
         # Decide, then reply. The reply itself runs on the think
         # worker, never here — the hear thread keeps hearing

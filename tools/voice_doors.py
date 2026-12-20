@@ -137,6 +137,44 @@ def handle_voice_turn(text, speaker="owner", base=None,
     text = (text or "").strip()
     if not text:
         return None
+    # Listen-quietly-and-remember + remember notes FIRST
+    # (Dec 20): a spoken "remember this: ..." is a NOTE, never
+    # a saved picture — the typed path stores it before the
+    # doors (gui/chat.py chat_turn), and voice must do the
+    # same instead of reaching the saved-pictures door. The
+    # listen mode's dictated turns store here too, and its
+    # silence ("") is a handled reply, not a fall-through to
+    # the brain. Owner only; the store is saved here because
+    # the door chain's caller never saves it.
+    if speaker == "owner":
+        try:
+            from tools import listen_remember as _listenmod
+            from tools import voice_notes as _notesmod
+            _root = Path(base) if base else None
+            if _listenmod.should_handle(text, base=_root) \
+                    or _notesmod.is_negated_remember(text) \
+                    or _notesmod.is_note_request(text) \
+                    or _notesmod.is_notes_question(text):
+                store, _people, day, use_paths = _load_turn_state(
+                    base, switches_path, paths)
+                _reply = _listenmod.handle_chat_turn(
+                    text, store=store, base=_root, day=day)
+                if _reply is None:
+                    _note = _notesmod.handle_turn(
+                        store, text, date=day)
+                    if _note["action"] in ("stored", "listed",
+                                           "not_stored"):
+                        _reply = _note["reply"]
+                if _reply is not None:
+                    try:
+                        from tools import forever_memory as _fm
+                        _fm.save_memories(
+                            store, use_paths.get("store"))
+                    except Exception:
+                        pass
+                    return _reply
+        except Exception:
+            pass
     try:
         if _is_screen_question(text):
             return _answer_screen_question()

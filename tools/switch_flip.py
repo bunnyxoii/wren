@@ -200,6 +200,71 @@ def _flip(key, value, base=None, switches_path=None):
                        "nothing changed.")
 
 
+# Things in the room Wren is not connected to (Dec 20
+# misroute): "turn on the lights" / "turn on the TV" / "turn
+# on some music" used to answer "I don't know a switch called
+# 'the lights'" — as if the owner had named a Wren switch
+# wrong. The honest answer is that Wren cannot do that yet.
+# Checked before the switch-name lookup, both word orders.
+_DEVICE_WORDS = (
+    "lights", "light", "tv", "television", "music", "radio",
+    "fan", "heater", "air conditioning", "air conditioner",
+    "ac", "lamp", "lamps", "stereo", "speakers", "speaker",
+    "kettle", "oven", "washer", "dryer", "dishwasher",
+    "thermostat", "heating",
+)
+_DEVICE_FLIP_RES = (
+    re.compile(r"\b(?:turn|switch)\s+(?:on|off)\s+"
+               r"(?:the\s+|some\s+|my\s+)?"
+               r"(" + "|".join(_DEVICE_WORDS) + r")\b", re.I),
+    re.compile(r"\b(?:turn|switch)\s+"
+               r"(?:the\s+|some\s+|my\s+)?"
+               r"(" + "|".join(_DEVICE_WORDS) + r")\s+"
+               r"(?:on|off)\b", re.I),
+)
+# "Take control of my computer" alone is not a day of work
+# and not something Wren does on its own: controlling another
+# app needs the owner approving a plan first (the capability
+# rule). With the day's work named ("...and handle all my
+# work") the day door owns it, so this pattern refuses those.
+_TAKE_CONTROL_RE = re.compile(
+    r"\btake\s+(?:control|over)\s+(?:of\s+)?"
+    r"(?:my\s+|the\s+)?(?:computer|pc|laptop|desktop)\b", re.I)
+
+
+def _device_control_reply(stripped):
+    """The honest can't-yet reply for a room-device ask or a
+    bare take-control-of-the-computer ask, or None. Never
+    raises."""
+    try:
+        from tools import phrase_match as _pm
+        for rx in _DEVICE_FLIP_RES:
+            m = rx.search(stripped or "")
+            if m and not _pm.negated_before(stripped, m.start()):
+                thing = m.group(1).lower()
+                if thing.startswith("the "):
+                    thing = thing[4:]
+                return ("I can't turn the %s on or off yet — "
+                        "I'm not connected to it. That's not a "
+                        "switch of mine, it's a thing in the "
+                        "room I can't reach yet." % thing)
+        m = _TAKE_CONTROL_RE.search(stripped or "")
+        if m and not _pm.negated_before(stripped, m.start()):
+            low = (stripped or "").lower()
+            if re.search(r"\b(handle|do|work through)\b.*"
+                         r"\b(work|tasks|list|file|everything)\b",
+                         low):
+                return None  # the day door owns this one
+            return ("I can't just take control of your "
+                    "computer on my own. Tell me the specific "
+                    "thing you want done and I'll plan it out "
+                    "for your approval first — or name the "
+                    "day's work and I'll handle that.")
+        return None
+    except Exception:
+        return None
+
+
 def handle_chat_turn(text, switches=None, base=None,
                      switches_path=None):
     """A switch-flip or switch-status ask in chat. Returns
@@ -210,6 +275,11 @@ def handle_chat_turn(text, switches=None, base=None,
         stripped = _pm.strip_politeness_keep_case(text or "")
         if not stripped:
             return None
+        # A thing in the room, or bare take-control: honest
+        # can't-yet, never "I don't know a switch called...".
+        _device = _device_control_reply(stripped)
+        if _device is not None:
+            return _device
         # "is voice on?" — a status ask, not a flip.
         m = _STATUS_RE.match(stripped)
         if m:

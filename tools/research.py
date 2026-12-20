@@ -1078,6 +1078,33 @@ def format_fetch(result):
 _SEARCH_RE = re.compile(
     r"\b(?:look up|search(?: the web)? for|google)\s+(.+?)\s*$",
     re.I)
+# The plain research verbs (Dec 20 2026): "research X",
+# "look into X", "dig into X", "check online for X",
+# "investigate X", "read up on X", "find out about X",
+# "search the internet for X" are the same ask as "look up X"
+# and must reach research deterministically, not depend on the
+# decide brain recognising the verb. Anchored to the clause
+# start (politeness already stripped by the caller, an optional
+# "go" allowed) so a statement about researching ("I did
+# research on black holes yesterday", "she investigates
+# crimes") is never claimed. The query is the remainder with
+# the verb's own preposition ("about", "into", "on", "for")
+# taken off; "find out when the shop opens" keeps its "when".
+_RESEARCH_VERB_RE = re.compile(
+    r"^(?:go\s+)?(?:"
+    r"research(?:\s+(?:about|into|on))?"
+    r"|look\s+into|dig\s+into"
+    r"|check\s+online(?:\s+for)?"
+    r"|investigate"
+    r"|read\s+up(?:\s+(?:on|about))?"
+    r"|find\s+out(?:\s+about)?"
+    r"|search\s+(?:the\s+)?(?:internet|web|online)(?:\s+for)?"
+    r"|search\s+online(?:\s+for)?"
+    r")\s+(.+?)\s*$",
+    re.I)
+# "Check X online" — the online trails the query.
+_CHECK_ONLINE_TAIL_RE = re.compile(
+    r"^check\s+(.+?)\s+online\s*$", re.I)
 _WEATHER_PHRASES = ("what's the weather", "what is the weather",
                     "how's the weather", "weather today",
                     "weather tomorrow")
@@ -1285,6 +1312,25 @@ def _fetch_answer(hits, words, query, switches_path=None):
                 "I couldn't open the pages I found."}
 
 
+def _research_verb_query(stripped):
+    """The query from a plain research verb at the clause start
+    ("research black holes" -> "black holes"), or None. A bare
+    pronoun query ("research it", "look into that") is None —
+    it names nothing to search, and the brain has the context
+    for what "it" is. Never raises."""
+    try:
+        m = (_RESEARCH_VERB_RE.match(stripped or "")
+             or _CHECK_ONLINE_TAIL_RE.match(stripped or ""))
+        if not m:
+            return None
+        query = m.group(1).strip().strip("\"'").strip()
+        if query.lower() in ("it", "that", "this", "them", "there"):
+            return None
+        return query or None
+    except Exception:
+        return None
+
+
 def research_query(text):
     """The search query for a turn the old research door would
     have claimed, or None when the turn is not a research ask.
@@ -1313,6 +1359,11 @@ def research_query(text):
             # _weather_query), instead of searching for the
             # bare words "the weather".
             if _WEATHER_QUERY_RE.match(query or ""):
+                weather_ask = True
+        if query is None:
+            # The plain research verbs claim the same way.
+            query = _research_verb_query(stripped)
+            if query and _WEATHER_QUERY_RE.match(query):
                 weather_ask = True
         if query is None:
             found = _pm.find_phrase(
@@ -1368,6 +1419,9 @@ def is_weather_ask(text):
                 if _WEATHER_QUERY_RE.match(
                         m.group(1).strip().strip("\"'") or ""):
                     return True
+            verb_query = _research_verb_query(stripped)
+            if verb_query and _WEATHER_QUERY_RE.match(verb_query):
+                return True
         found = _pm.find_phrase(
             text, _WEATHER_PHRASES + _RAIN_PHRASES)
         if found is None:

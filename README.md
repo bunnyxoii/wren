@@ -1,4 +1,8 @@
-# Wren V40.26 (Bunny's copy)
+# Wren V40.27 (Bunny's copy)
+
+## Plain-language asks (V40.27)
+
+Say it plainly and Wren routes it right: "just listen", "be quiet and remember", "don't reply, just remember", "hear me out" or "don't interrupt" starts listen-quietly-and-remember — what you say next is stored with no reply until you say "talk again". "Remember this: ..." is a note (never a saved picture), and keep-in-mind / don't-forget / note-to-self wordings store too. Research words — research, look into, dig into, check online, investigate, read up, find out, search the internet — reach research; "learn about / study / teach yourself" runs the trusted learn gate (kept, or a plain refusal); and control asks like "take control of my computer" or "turn on the lights" no longer misroute — an honest can't-yet where Wren has no hands yet, never a wrong door.
 
 ## Whole-conversation thread (V40.26)
 

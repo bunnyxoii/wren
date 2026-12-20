@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.26"
+VERSION = "Wren V40.27"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -1500,6 +1500,20 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
     block below calls the wrapper per part, so each part gets
     the same treatment."""
     try:
+        # Listen quietly and remember (Dec 20): FIRST, before
+        # every other door — while it is on, the owner's words
+        # are dictated and stored with no reply (""), and a
+        # start ask must not become a proactive snooze or a
+        # compound split. Same as the GUI half (gui/chat.py).
+        try:
+            from tools import listen_remember as _listenmod
+            _listen_reply = _listenmod.handle_chat_turn(
+                text, store=store, base=BASE,
+                speaker=speaker, day=day)
+        except Exception:
+            _listen_reply = None
+        if _listen_reply is not None:
+            return _listen_reply
         # What am I doing? (V40.7 Slice 3, item G): "what are
         # you doing?" / "how much do you have left?" — the
         # activity facts are stashed for the brain prompt and
@@ -1925,6 +1939,15 @@ def _handle_command_turn_inner(text, store, people, profile, day, s,
                     "and I will look for a free one — I install "
                     "nothing until you say yes to that exact tool."
                     % what)
+        # Learn about / study / teach yourself (Dec 20): the
+        # chat door to learn_from_research — trusted-source
+        # gate, persisted row or plain refusal, never a brain
+        # claim to have learned. Same as the GUI half.
+        from tools import learn as _learnmod
+        _reply = _learnmod.handle_chat_turn(
+            text, switches=s, base=BASE, speaker=speaker)
+        if _reply is not None:
+            return _reply
         # Feature help (V37): "teach me how to use the Tasks
         # screen" / "how do I use X" — the door gathers the true
         # facts for that feature and the brain explains them in
@@ -3187,9 +3210,28 @@ def cmd_talk(a):
     # Quick voice notes: a "remember this: ..." turn is stored as
     # a voice note, and "what did I note?" lists them — before any
     # correction or learning runs on the turn.
+    # Listen quietly and remember (Dec 20): before notes and
+    # every door — a dictated turn is stored with NO reply
+    # (""), a start ask gets its one acknowledgement, and
+    # "talk again" clears it. Same as the GUI half.
+    try:
+        from tools import listen_remember as _listenmod
+        _listen_reply = _listenmod.handle_chat_turn(
+            a.text, store=store, base=BASE, day=day)
+    except Exception:
+        _listen_reply = None
+    if _listen_reply is not None:
+        _log_chat("owner", a.text,
+                  project=projectmod.current_slug())
+        if _listen_reply:
+            _log_chat("helper", _listen_reply)
+            print(_listen_reply)
+        _try_save(lambda: fm.save_memories(store), "memories")
+        return 0
     from tools import voice_notes as notesmod
     note_result = notesmod.handle_turn(store, a.text, date=day)
-    if note_result["action"] in ("stored", "listed"):
+    if note_result["action"] in ("stored", "listed",
+                                 "not_stored"):
         _log_chat("owner", a.text, project=projectmod.current_slug())
         # The confirmation reply is Wren's message to the owner —
         # it gets its own chat row, like every other reply.

@@ -562,7 +562,11 @@ def remember_sight(sight_text, source, switches=None, base=None,
 
 
 _SAVE_SCREEN_RES = (
-    re.compile(r"\bremember\s+(this|what(?:'s| is) on the screen|the screen)\b", re.I),
+    # "Remember this: buy tea" is a NOTE (tools/voice_notes),
+    # never a picture — only a bare "remember this" with no
+    # words after it, or one naming the screen, saves one.
+    re.compile(r"\bremember\s+(what(?:'s| is) on the screen|the screen)\b", re.I),
+    re.compile(r"^\s*(?:please\s+)?remember\s+this\s*[.!]?\s*$", re.I),
     re.compile(r"\bsave\s+a\s+picture\s+of\s+(the\s+screen|this)\b", re.I),
     re.compile(r"\bsave\s+(this|a\s+picture\s+of\s+the\s+screen)\b", re.I),
 )
@@ -673,9 +677,12 @@ def handle_chat_turn(text, switches=None, base=None, capture_fn=None):
                     switches=sw, base=base, capture_fn=capture_fn,
                     by_owner=True)
                 return message
-        # "remember this" with no screen/camera word: the screen is
-        # what is in front of us unless the camera is the topic.
-        if re.search(r"\bremember\s+this\b", lowered):
+        # A BARE "remember this" with no words after it and no
+        # screen/camera word: the screen is what is in front of
+        # us. "Remember this: <words>" never reaches here as a
+        # picture — those words are a note.
+        if re.match(r"^\s*(?:please\s+)?remember\s+this\s*[.!]?\s*$",
+                    lowered):
             _ok, message, _entry = save_picture(
                 "screen", "what was on the screen",
                 "what was on the screen — you asked me to remember it",

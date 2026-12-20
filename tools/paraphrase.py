@@ -503,6 +503,16 @@ def canonical_day_intent(text, observed_names=None, embedder=None):
             score = hit / len(words | turn_words)
             if score > best_score:
                 best_score, best_ex, best_hit = score, ex, hit
+        # A day ask names the WORK — the list, the file, the
+        # tasks, everything on it. Bare control of the machine
+        # ("take control of my computer") shares take/control
+        # with the take-control examples and scored as a day
+        # (Dec 20 misroute); without a work object word it is
+        # not a day, however the scorer or a pattern reads it.
+        if not (turn_words & {"work", "tasks", "task", "list",
+                              "file", "desktop", "everything",
+                              "stuff", "day"}):
+            return None
         pattern_hit = any(rx.search(turn) for rx in _DAY_PATTERNS)
         # One shared word is too weak to act on ("handle it"
         # shares only "handle" with "handle everything on it")

@@ -1,6 +1,8 @@
 # Wren for PC — Switches & Features
 
-**Updated with every build. Last updated: 2026-12-20, V40.26
+**Updated with every build. Last updated: 2026-12-20, V40.27
+(plain-language asks: listen quietly and remember until "talk again", research/learn/control doors routed deterministically, honest can't-yet for device control; no new switch) on top of 2026-12-20, V40.26
+(whole-conversation thread) on top of V40.25
 (hard-test fixes: long-message routing, long guide/paper
 writing at proper length, typo-tolerant understanding,
 coherent recent-turn conversation, natural humour/quirks;

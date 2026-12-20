@@ -972,3 +972,95 @@ def learn_from_research(query, today=None, sources_path=None,
                         "source you've approved (%s). Approve the "
                         "one to learn from with: sources approve "
                         "<name>." % (query, names))}
+
+
+# --- The chat door (Dec 20 2026) -----------------------------------
+# "Learn about X", "study X", "teach yourself about X" in chat
+# used to fall through to the brain, which could claim to have
+# learned something it never looked up or stored. The door
+# runs the SAME learn_from_research above — trusted-source
+# gate and all — so the reply is either the persisted learned
+# row (with its source) or a plain refusal naming why not.
+# Imperative-anchored: "I want to learn about X" and "I need
+# to study X" are the owner learning, not an ask to Wren, and
+# "teach me about X" is a lesson for the owner (teach-me /
+# feature help), never this door.
+_LEARN_ASK_RE = re.compile(
+    r"^(?:go\s+)?(?:"
+    r"learn\s+(?:about|more\s+about)"
+    r"|study(?:\s+up)?(?:\s+on|\s+about)?"
+    r"|teach\s+yourself(?:\s+about)?"
+    r")\s+(.+?)\s*$", re.I)
+_LEARN_NEGATED_RE = re.compile(
+    r"^(?:don'?t|do\s+not|never)\s+"
+    r"(?:learn|study|teach\s+yourself)\b", re.I)
+
+
+def learn_ask_topic(text):
+    """The topic of a learn-about/study/teach-yourself ask, or
+    None. Trailing "online"/"for me" come off; a bare pronoun
+    topic ("learn about it") is None — the brain has that
+    context. Never raises."""
+    try:
+        from tools import phrase_match as _pm
+        stripped = _pm.strip_politeness_keep_case(text or "")
+        m = _LEARN_ASK_RE.match(stripped or "")
+        if not m:
+            return None
+        topic = m.group(1).strip().strip("\"'").strip()
+        topic = re.sub(r"\s+(?:online|on\s+the\s+internet)$",
+                       "", topic, flags=re.I).strip()
+        if topic.lower() in ("it", "that", "this", "them", ""):
+            return None
+        return topic or None
+    except Exception:
+        return None
+
+
+def handle_chat_turn(text, switches=None, base=None,
+                     speaker="owner", search_fn=None):
+    """A learn-about/study/teach-yourself turn in chat. Returns
+    the reply — what was learned and stored, or the plain
+    refusal (switch off, no approved source, nothing found) —
+    or None when the turn is not a learn ask. Owner only: a
+    guest never sends Wren off to learn. ``base`` is the tree
+    whose sources/memories/switches files the gate reads.
+    ``search_fn`` is a test hook. Never raises."""
+    try:
+        if speaker != "owner":
+            return None
+        from tools import phrase_match as _pm
+        stripped = _pm.strip_politeness_keep_case(text or "")
+        if _LEARN_NEGATED_RE.match(stripped or ""):
+            return "Okay — I won't go learn that."
+        topic = learn_ask_topic(text)
+        if topic is None:
+            return None
+        sw = switches or {}
+        if sw.get("master", True) is False:
+            return ("The master switch is OFF, so I can't go "
+                    "learn about %s right now." % topic)
+        if not sw.get("network", False):
+            return ("The network switch is OFF, so I can't look "
+                    "%s up to learn it. Turn Network on in the "
+                    "Switches tab and ask me again." % topic)
+        if sw.get("web", True) is False:
+            return ("The web switch is OFF, so I can't look %s "
+                    "up to learn it." % topic)
+        root = Path(base) if base else BASE
+        if search_fn is None:
+            from tools import research as _researchmod
+            sw_path = root / "self" / "switches.json"
+
+            def search_fn(query, _p=sw_path):
+                return _researchmod.search(query,
+                                           switches_path=_p)
+        result = learn_from_research(
+            topic,
+            sources_path=root / "self" / "sources.json",
+            memories_path=root / "self" / "memories.json",
+            search_fn=search_fn)
+        return result.get("message") or (
+            "I couldn't learn about %s." % topic)
+    except Exception:
+        return None

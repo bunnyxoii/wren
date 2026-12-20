@@ -130,7 +130,10 @@ DIRECT_ACTIONS = (
         "side_effect": False,
         "keywords": (
             "look up", "lookup", "search", "google", "weather",
-            "news", "find out", "what is happening", "what's happening",
+            "news", "find out", "research", "look into",
+            "dig into", "check online", "investigate", "read up",
+            "search the internet", "what is happening",
+            "what's happening",
             "how much is", "price of", "when is", "who won",
             # Current events in plain words: "did anything happen
             # in the election yesterday" names no lookup verb —
@@ -213,7 +216,11 @@ DIRECT_ACTIONS = (
         "side_effect": True,
         "keywords": (
             "handle my work", "handle all my work", "handle my day",
-            "tasks file", "task file", "my tasks", "take control",
+            "tasks file", "task file", "my tasks",
+            # NOT "take control": "take control of my computer"
+            # alone is not a day of work (Dec 20 misroute) — a
+            # day ask names the work/list/file, and those words
+            # are the keywords above.
             "take care of everything", "do everything on",
             "go through the stuff", "work for the day",
         ),
@@ -797,6 +804,58 @@ def _is_bare_what_happened(text):
         return False
 
 
+# Every lookup verb the deterministic research rule owns, in
+# one place: the old set plus the plain research verbs
+# (Dec 20 2026 — research / look into / dig into / check
+# online / investigate / read up / search the internet).
+_LOOKUP_VERB_RE = re.compile(
+    r"\b(look up|lookup|search|google|find out|research|"
+    r"look into|dig into|check online|investigate|read up)\b"
+    r"|\bcheck\b[^.?!]*\bonline\b")
+
+# A device/app control turn that merely NAMES the news or the
+# weather: "don't put the news on", "close the weather app",
+# "control the TV and put the news on", "turn the TV to the
+# news". These are about a screen in the room, never a web
+# lookup — the bare rule used to claim them on the words
+# "news"/"weather" alone. An explicit lookup verb in the same
+# turn still wins (the caller checks that first).
+_DEVICE_CONTROL_RE = re.compile(
+    r"\b(?:put|turn|switch|change)\b[^.?!]*\b"
+    r"(?:news|tv|television|channel)\b"
+    r"|\b(?:close|open|quit|exit|turn off|turn on|shut)\b"
+    r"[^.?!]*\b(?:weather|news)\s+app\b"
+    r"|\bcontrol\b[^.?!]*\b(?:tv|television)\b"
+    r"|\b(?:watch|play)\s+(?:the\s+)?news\b"
+    r"|\b(?:turn|switch)\s+(?:the\s+)?(?:tv|television)\b")
+
+
+def _is_device_control_turn(text):
+    """True for a turn controlling a screen/app that names the
+    news or weather — never a research ask. Never raises."""
+    try:
+        clean = re.sub(r"\s+", " ", (text or "").strip().lower())
+        return bool(_DEVICE_CONTROL_RE.search(clean))
+    except Exception:
+        return False
+
+
+def _is_negated_lookup(text):
+    """True when the turn refuses a lookup ("don't research
+    black holes", "do not look up the news") — the keyword
+    shortlist would still offer research to the decide brain,
+    so decide() answers reply without asking it. Never raises."""
+    try:
+        clean = re.sub(r"\s+", " ", (text or "").strip().lower())
+        return bool(re.match(
+            r"(?:please\s+)?(?:don't|do not|never)\s+"
+            r"(?:research|look up|look into|dig into|search|"
+            r"google|investigate|read up|find out|check online)\b",
+            clean))
+    except Exception:
+        return False
+
+
 def _is_bare_current_events(text):
     """True for a BARE current-events question — news, weather,
     or what's happening in the world, asked straight, with no
@@ -826,18 +885,35 @@ def _is_bare_current_events(text):
     try:
         clean = re.sub(r"\s+", " ", (text or "").strip().lower())
         clean = clean.rstrip("?!.")
-        if re.search(r"\b(look up|lookup|search|google|find out)\b",
-                     clean):
+        if _LOOKUP_VERB_RE.search(clean):
             return False
         if re.search(r"\b(about|to)\s+(my|our|his|her|their)\b",
                      clean):
             return False
         if re.search(r"\b(there|here)\b", clean):
             return False
-        if "news" in clean or "weather" in clean:
-            return True
+        # A control turn naming the news/weather ("don't put
+        # the news on", "close the weather app") and a negated
+        # turn are never a bare current-events question.
+        if _is_device_control_turn(clean):
+            return False
+        if re.match(r"(?:please\s+)?(?:don't|do not|never)\b",
+                    clean):
+            return False
         if "what is happening" in clean or "what's happening" in clean:
             return True
+        if "news" in clean or "weather" in clean:
+            # The word alone is not the ask — the SHAPE is:
+            # a question about it, a tell-me, a latest/any, or
+            # the bare "news/weather today" form. "The news is
+            # depressing" and "I hate the weather" are chat.
+            return bool(re.search(
+                r"\b(?:what|how|any|latest|tell me|give me|"
+                r"show me)\b[^.?!]*\b(?:news|weather)\b"
+                r"|\b(?:news|weather)\s+"
+                r"(?:today|tomorrow|right now|tonight)\b"
+                r"|\b(?:news|weather)\s+about\b",
+                clean))
         return _is_bare_what_happened(text)
     except Exception:
         return False
@@ -869,8 +945,7 @@ def _is_explicit_lookup(text, query):
             return False
         clean = re.sub(r"\s+", " ", (text or "").strip().lower())
         clean = clean.rstrip("?!.")
-        if not re.search(r"\b(look up|lookup|search|google|find out)\b",
-                         clean):
+        if not _LOOKUP_VERB_RE.search(clean):
             return False
         if re.search(r"\b(about|to)\s+(my|our|his|her|their)\b",
                      clean):
@@ -1230,6 +1305,17 @@ def decide(text, switches, models_dir=None, desktop_dir=None):
                         "args": {"query": _rq or (text or "").strip()},
                         "guess": False, "shortlist": ["research"],
                         "decision_prompt": ""}
+        # Never research: a device/app control turn naming the
+        # news or weather ("don't put the news on", "close the
+        # weather app", "control the TV and put the news on")
+        # and a refused lookup ("don't research that") — the
+        # keyword shortlist would offer research to the decide
+        # brain on the words alone, so these are a plain reply
+        # without asking it. (An explicit lookup above already
+        # won, so "look up the news" is untouched.)
+        if _is_device_control_turn(text) \
+                or _is_negated_lookup(text):
+            return _reply_decision([])
         shortlist = shortlist_turn(text, switches)
         if not shortlist:
             return _reply_decision([])
