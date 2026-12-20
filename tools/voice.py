@@ -1735,6 +1735,10 @@ def _today():
     return datetime.date.today().isoformat()
 
 
+def _now_time():
+    return datetime.datetime.now().strftime("%H:%M")
+
+
 def _log_helper_row(text, log_fn=None, chat_log_path=None):
     """Write one helper row (Wren's own words) to runs/chat.jsonl.
 
@@ -1772,7 +1776,8 @@ def _log_helper_row(text, log_fn=None, chat_log_path=None):
     try:
         path = Path(chat_log_path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        rec = {"date": _today(), "speaker": "helper", "text": text}
+        rec = {"date": _today(), "time": _now_time(),
+               "speaker": "helper", "text": text}
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         return True

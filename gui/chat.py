@@ -44,6 +44,12 @@ def _today():
     return datetime.date.today().isoformat()
 
 
+def _now_time():
+    # Time of day on every chat row (Dec 19, 2026): an hour or
+    # a day later, the thread itself shows the gap.
+    return datetime.datetime.now().strftime("%H:%M")
+
+
 # The plain no-brain message (V40.7): shown IN THE CHAT, with no
 # brackets and no parroting of the owner's words. The message
 # itself stays — only the shape changes.
@@ -94,7 +100,8 @@ def _log_chat(speaker, text, chat_log_path=None, project=None,
     try:
         path = Path(chat_log_path) if chat_log_path else BASE / "runs" / "chat.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
-        rec = {"date": _today(), "speaker": speaker, "text": text}
+        rec = {"date": _today(), "time": _now_time(),
+               "speaker": speaker, "text": text}
         if project:
             rec["project"] = project
         if legs:

@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.25"
+VERSION = "Wren V40.26"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -428,6 +428,11 @@ def _today():
     return datetime.date.today().isoformat()
 
 
+def _now_time():
+    import datetime
+    return datetime.datetime.now().strftime("%H:%M")
+
+
 def _log_chat(speaker, text, project=None, legs=None):
     """Append one turn to runs/chat.jsonl (the end-of-day review reads it).
 
@@ -445,7 +450,8 @@ def _log_chat(speaker, text, project=None, legs=None):
     try:
         runs = BASE / "runs"
         runs.mkdir(exist_ok=True)
-        rec = {"date": _today(), "speaker": speaker, "text": text}
+        rec = {"date": _today(), "time": _now_time(),
+               "speaker": speaker, "text": text}
         if project:
             rec["project"] = project
         if legs:

@@ -1,4 +1,8 @@
-# Wren V40.25 (Bunny's copy)
+# Wren V40.26 (Bunny's copy)
+
+## Whole-conversation thread (V40.26)
+
+Wren holds the whole conversation, not just the last few turns. Follow-ups like "the second one", corrections like "no wait, I meant the other one", and coming back to a subject after a topic switch pull the exact earlier turns back in — earlier today or a week ago — with date and time on turns. Wren answers and decides how to handle a task from what was actually said and decided, with a correction standing over what it corrected, instead of a default or model-only guess.
 
 ## How to use Wren
 

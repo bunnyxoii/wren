@@ -26,6 +26,21 @@ chat log itself, and a missing or corrupt log reads as empty —
 never a crash, never a lost reply. The search is a keyword scan
 over plain text: milliseconds even on thousands of turns, so a
 false trigger costs nothing and the reply stays fast.
+
+Whole-conversation thread (Bunny, Dec 19, 2026): Wren must hold
+a real back-and-forth the way a person does — remembering what
+the whole conversation is about and answering from it, never
+falling back to a default answer or the model's general
+knowledge, even an hour or a day after the conversation started.
+The recent-turns block only carries the last few turns, so a
+follow-up after a topic switch ("what about the second one?",
+"back to the shed — actually make it blue instead") reached the
+brain with no thread to follow. Referential follow-ups and
+corrections now trigger the look-back too, and a turn that
+strongly matches older conversation (two shared content words,
+or one long distinctive word) pulls those exact turns in even
+when it does not sound like a question about the past. Door
+finds the turns; the brain explains in its own words.
 """
 
 import json
@@ -66,6 +81,32 @@ TIME_WORDS = {"yesterday", "today", "tomorrow", "last", "week",
 
 MAX_TURNS = 3          # a few turns, not one — and never the whole log
 MAX_TURN_CHARS = 300   # one turn is quoted short, never a wall of text
+
+# Referential follow-ups and corrections (Dec 19, 2026): turns
+# whose meaning lives in earlier conversation even though they
+# name no topic of their own — "the second one", "that one",
+# "back to...", "actually, instead...". Whole phrases, matched
+# on word boundaries, so ordinary chat containing "one" or
+# "actually" in passing is not enough on its own: the phrase
+# must point back at something already said.
+REFERENTIAL_PHRASES = (
+    "second one", "first one", "third one", "fourth one",
+    "last one", "other one", "that one", "this one",
+    "those ones", "these ones", "same one", "the one we",
+    "the one you", "the one i", "what about it",
+    "what about that", "what about them", "what about this",
+    "and then what", "back to the", "back to that",
+    "as i was saying", "like i said", "like you said",
+    "not that one", "instead of that", "change that to",
+    "do that again", "the other thing", "that thing we",
+    "the thing we", "what we picked", "what we chose",
+    "what we decided", "we decided", "we picked",
+)
+CORRECTION_PHRASES = (
+    "no wait", "i meant", "actually make it",
+    "actually change", "forget that", "scratch that",
+    "instead make", "make it instead",
+)
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
@@ -118,20 +159,39 @@ def names_mentioned(text, names):
     return found
 
 
+def is_referential_followup(text):
+    """A turn that points back at earlier conversation without
+    naming its topic: "what about the second one?", "back to
+    the shed", "no wait, I meant the other one". Its meaning
+    is in the thread, so the thread must reach the brain —
+    otherwise the model guesses or defaults (Bunny, Dec 19).
+    """
+    lower = " " + " ".join((text or "").lower().split()) + " "
+    return any((" " + phrase + " ") in lower
+               or (" " + phrase + "?") in lower
+               or (" " + phrase + ",") in lower
+               or (" " + phrase + ".") in lower
+               for phrase in REFERENTIAL_PHRASES + CORRECTION_PHRASES)
+
+
 def should_search_history(text, people_names=None, project_names=None):
     """Does this turn warrant a look back through the whole conversation?
 
     Fires when the owner asks about the past, or names a known
     person or project (in any turn — the earlier turns about that
     person are relevant context for the reply, not just for
-    questions), or mentions a time or event inside a question.
-    Ordinary chat never fires: a greeting, a new question, small
-    talk — the brain answers from memory rows and recent chat,
-    and the log is never even opened.
+    questions), or mentions a time or event inside a question,
+    or points back at the thread itself (a referential
+    follow-up or a correction — Dec 19, 2026). Ordinary chat
+    with no thread reference never fires on its own; a strong
+    topic match against older turns is handled separately in
+    history_block_for_turn.
     """
     if not (text or "").strip():
         return False
     if is_past_question(text):
+        return True
+    if is_referential_followup(text):
         return True
     if names_mentioned(text, people_names):
         return True
@@ -165,6 +225,7 @@ def load_turns(chat_log_path):
                     continue
                 turns.append({
                     "date": row.get("date") or "",
+                    "time": row.get("time") or "",
                     "speaker": row.get("speaker") or "",
                     "text": text,
                 })
@@ -173,15 +234,19 @@ def load_turns(chat_log_path):
     return turns
 
 
-def search_turns(turns, query, limit=MAX_TURNS):
+def search_turns(turns, query, limit=MAX_TURNS, min_shared=1):
     """The turns sharing the most content words with the query.
 
     Ranked by shared-word count, then newest first (a newer turn
-    about the same thing is usually the one the owner means). The
-    question itself is excluded — its own words are not evidence
-    about the past. A turn with no shared content word never
-    matches, however many pronouns or scaffolding words it shares.
-    Returns at most `limit` turns, each capped at MAX_TURN_CHARS.
+    about the same thing is usually the one the owner means — and
+    a correction is newer than what it corrects). The question
+    itself is excluded — its own words are not evidence about
+    the past. A turn sharing fewer than `min_shared` content
+    words never matches, however many pronouns or scaffolding
+    words it shares; one long distinctive word (7+ letters,
+    e.g. a code word or an unusual name) counts as strong on
+    its own when min_shared is 2. Returns at most `limit`
+    turns, each capped at MAX_TURN_CHARS.
     """
     query_words = content_words(query)
     if not query_words:
@@ -193,7 +258,10 @@ def search_turns(turns, query, limit=MAX_TURNS):
         if text.strip() == query_text:
             continue
         shared = query_words & content_words(text)
-        if not shared:
+        strong = len(shared) >= min_shared or (
+            min_shared > 1
+            and any(len(w) >= 7 for w in shared))
+        if not strong:
             continue
         scored.append((len(shared), i, turn))
     scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
@@ -203,6 +271,7 @@ def search_turns(turns, query, limit=MAX_TURNS):
         if len(text) > MAX_TURN_CHARS:
             text = text[:MAX_TURN_CHARS].rstrip() + "…"
         out.append({"date": turn.get("date") or "",
+                    "time": turn.get("time") or "",
                     "speaker": turn.get("speaker") or "",
                     "text": text})
     return out
@@ -221,7 +290,14 @@ def format_history_block(turns):
     for turn in turns:
         who = "you" if turn.get("speaker") == "owner" else "me"
         when = turn.get("date") or ""
+        if turn.get("time"):
+            when = (when + " " + turn["time"]).strip()
         lines.append("- [%s, %s] %s" % (when, who, turn.get("text") or ""))
+    lines.append("Answer from this conversation — what was actually "
+                 "said and decided here — not from general knowledge "
+                 "and never with a default answer. If a later turn "
+                 "corrected an earlier one, the correction is what "
+                 "stands.")
     lines.append("If the answer to the owner's message is not in "
                  "these turns, say so plainly instead of guessing.")
     lines.append("These are exact words from earlier — what was said "
@@ -234,18 +310,33 @@ def history_block_for_turn(text, people_names=None, project_names=None,
                            chat_log_path=None, limit=MAX_TURNS):
     """The whole look-back in one call: trigger, load, search, format.
 
-    Returns "" when the turn does not warrant a search, when the
-    log cannot be read, or when nothing matches — the caller just
-    prepends the block when it is non-empty, and the reply path
-    is unchanged otherwise. Never raises.
+    Returns "" when the log cannot be read or nothing matches —
+    the caller just prepends the block when it is non-empty, and
+    the reply path is unchanged otherwise. Never raises.
+
+    A triggered search (past question, named person/project,
+    referential follow-up, correction) matches on one content
+    word, as before. An untriggered turn still gets a
+    strong-match look-back over the turns OLDER than the recent
+    window (the recent block already carries those): two shared
+    content words, or one long distinctive word, pulls the exact
+    older turns in — so returning to a subject after a topic
+    switch, an hour or a day later, answers from the
+    conversation instead of the model's general knowledge
+    (Bunny, Dec 19, 2026). A weak one-word overlap in ordinary
+    chat pulls nothing.
     """
     try:
-        if not should_search_history(text, people_names, project_names):
-            return ""
         if chat_log_path is None:
             return ""
         turns = load_turns(chat_log_path)
-        found = search_turns(turns, text, limit=limit)
+        if should_search_history(text, people_names, project_names):
+            found = search_turns(turns, text, limit=limit)
+        else:
+            older = turns[:-RECENT_MAX_TURNS] \
+                if len(turns) > RECENT_MAX_TURNS else []
+            found = search_turns(older, text, limit=limit,
+                                 min_shared=2)
         return format_history_block(found)
     except Exception:
         return ""
@@ -285,18 +376,24 @@ def recent_turns_block(chat_log_path, current_text=None,
         if not turns:
             return ""
         lines = ["Recent conversation, oldest first — this "
-                 "is the thread you are in the middle of. "
-                 "Answer the new message in it naturally; "
-                 "do not repeat these turns back:"]
+                 "is the thread you are in the middle of, "
+                 "whenever it started. Answer the new message "
+                 "in it naturally, from what was actually said "
+                 "here; do not repeat these turns back and do "
+                 "not fall back to a default answer:"]
         used = len(lines[0])
         for turn in turns:
             who = ("They said" if turn.get("speaker") == "owner"
                    else "You said")
+            when = turn.get("date") or ""
+            if turn.get("time"):
+                when = (when + " " + turn["time"]).strip()
             text = " ".join(
                 (turn.get("text") or "").split())
             if len(text) > MAX_TURN_CHARS:
                 text = text[:MAX_TURN_CHARS].rstrip() + "…"
-            line = "- %s: %s" % (who, text)
+            line = ("- [%s] %s: %s" % (when, who, text) if when
+                    else "- %s: %s" % (who, text))
             if used + len(line) + 1 > max_chars and \
                     len(lines) > 1:
                 break
