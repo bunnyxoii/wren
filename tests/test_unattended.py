@@ -245,11 +245,12 @@ class SwitchTraceTest(unittest.TestCase):
         # it says what the code does: with the switch ON any job
         # may do those without asking.
         assert "any job may do those without asking" in capmod.NEVER_DO
-        # Supervised: the old never-do line still stands.
+        # Supervised (Round 2 real-companion): owner-asked,
+        # switch-gated — no stale never-do line.
         answer = capmod.capabilities_answer(
             {"master": True,
              "unattended": False})
-        assert "never do, on or off" in answer
+        assert "When you ask me to buy, post, send messages" in answer
         # Switch ON: the answer says so, plainly, instead.
         answer = capmod.capabilities_answer(
             {"master": True,

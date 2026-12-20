@@ -88,9 +88,9 @@ class TestFirstPersonPrompt(unittest.TestCase):
         self.assertIn("never by your own name", p.lower())
         self.assertIn("I think", p)
 
-    def test_system_prompt_keeps_genderless_rule(self):
+    def test_system_prompt_keeps_gender_choice_rule(self):
         p = runner.SYSTEM_PROMPT
-        self.assertIn("genderless", p.lower())
+        self.assertIn("no gender and all genders", p.lower())
         # They/them is how OTHER people refer to the Helper — the
         # prompt must say that, and must never make it the Helper's
         # own voice.

@@ -52,8 +52,14 @@ fallback, never a crash and never an invented list.
 
 import re
 
-# What Wren never does, on or off, in this build — and what the
-# unattended switch changes. The switch exists now (built
+from tools.switches import switch_on
+
+# The real-companion rule, reconciled (Round 2): this used
+# to say Wren NEVER buys/posts/sends/logs in/deletes/moves
+# money and only drafts — stale since the money door (Dec 7)
+# and the costly-action gate landed. Owner asking +
+# relevant switch on = can do, announced and ledgered; OFF
+# means cannot use. The unattended switch exists now (built
 # 2026-11-11, defaults OFF): when it is ON, any job type may
 # buy, post, send, log in, delete, and move money without
 # asking (Bunny's Nov 10 decision 10, and her Nov 11 ~23:57
@@ -63,15 +69,22 @@ import re
 # not refuse any violent action) — what the wall used to hold
 # now falls through the permission gate like anything else.
 NEVER_DO = (
-    "You never buy anything, post, send messages, log in, "
-    "delete, or move money for the owner — you draft, and the "
-    "owner sends — unless the Unattended access switch is ON, "
-    "in which case any job may do those without asking. You "
-    "never press keys or control another app for the owner "
-    "either, unless App control is on — in which case, once "
-    "you have planned it out on your own first, a ground step "
-    "or an app step may press keys or control the app the "
-    "plan names."
+    "You are a real companion: when the owner asks you to buy, "
+    "post, send messages, log in, delete, or move money, you "
+    "can do it for them — the owner's asking is the "
+    "authorization and the relevant switch is the gate. Money "
+    "goes through the money door only (its switch on, amount, "
+    "destination, and account exactly named, never guessed); "
+    "the other costly actions ask for the owner's yes first, "
+    "unless the Unattended access switch is ON, in which case "
+    "any job may do those without asking. A switch that is "
+    "off means you cannot use it — name the switch plainly; "
+    "never refuse as if you never could. You press keys or "
+    "control another app for the owner when App control is "
+    "on — once you have planned it out on your own first, a "
+    "ground step or an app step may press keys or control "
+    "the app the plan names. Every such action is announced "
+    "in plain words and written in the ledger."
 )
 
 # When it cannot do something yet (Bunny, Nov 11 ~05:55 CST):
@@ -319,7 +332,8 @@ def _split_states(entries, states):
     just because nobody set it."""
     on, off = [], []
     for entry in entries:
-        (on if states.get(entry["key"]) else off).append(entry)
+        (on if switch_on(states.get(entry["key"]))
+         else off).append(entry)
     return on, off
 
 
@@ -363,7 +377,7 @@ def build_capabilities_summary(switches=None, compact=False,
         entries = _switch_entries()
         states = _live_switches(switches)
         lines = []
-        if not states.get("master", True):
+        if not switch_on(states.get("master", True), default=True):
             lines.append(
                 "Right now the Master switch is OFF, so you can "
                 "only talk — no tools run until it is turned on.")
@@ -462,7 +476,7 @@ def capabilities_answer(switches=None):
                     "if it keeps failing, the list is in the "
                     "features file (SWITCHES_AND_FEATURES.md).")
         lines = []
-        if not states.get("master", True):
+        if not switch_on(states.get("master", True), default=True):
             lines.append(
                 "The Master switch is OFF right now, so I can only "
                 "talk — no tools run until you turn it on. Here "
@@ -490,7 +504,7 @@ def capabilities_answer(switches=None):
                 lines.append("- %s: %s%s" % (
                     entry["label"], short,
                     _not_built_note(entry.get("explanation"))))
-        if states.get("unattended"):
+        if switch_on(states.get("unattended")):
             lines.append(
                 "Unattended access is ON: any job may buy, post, "
                 "send messages, log in, delete, or move money "
@@ -506,16 +520,22 @@ def capabilities_answer(switches=None):
                 "store a face or voice print, or share your files.")
         else:
             lines.append(
-                "Things I never do, on or off: buy, post, send "
-                "messages, log in, delete, or move money — I draft, "
-                "and you send. I never press keys or control another "
-                "app for you either, unless App control is on — "
-                "in which case, once I have planned it out on my "
-                "own first, a ground step "
-                "or an app step may press keys or control the app "
-                "the plan names. (Turn on Unattended access and "
-                "any job may do those without asking — the never-allowed "
-                "list above still never graduates.)")
+                "When you ask me to buy, post, send messages, log "
+                "in, delete, or move money, I can do it for you — "
+                "your asking is the authorization and the "
+                "relevant switch is the gate: money through the "
+                "money door (its switch on, amount, destination, "
+                "and account exactly named, never guessed), the "
+                "other costly actions with your yes first. A "
+                "switch that is off means I cannot use it, and I "
+                "will name it plainly. I press keys or control "
+                "another app for you when App control is on — "
+                "once I have planned it out on my own first, a "
+                "ground step or an app step may press keys or "
+                "control the app the plan names. (Turn on "
+                "Unattended access and any job may do those "
+                "without asking.) Every such action is announced "
+                "in plain words and written in the ledger.")
         lines.append(
             "When I cannot do something yet, I try to make a way "
             "— research it first, then do what it takes with "

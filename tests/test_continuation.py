@@ -580,7 +580,7 @@ class PromptBudgetingTestCase(unittest.TestCase):
         # failed. With the overhead passed, the trimmed prompt
         # must pass the runner's own guard.
         prompt = ("Things I remember that may be relevant:\n"
-                  "- " + "a" * 3800 + "\n\n"
+                  "- " + "a" * 3824 + "\n\n"
                   "Who is Mara?")
         # Without the overhead the trimmer thinks it fits.
         self.assertEqual(
@@ -642,7 +642,7 @@ class PromptBudgetingTestCase(unittest.TestCase):
             brain.fit_prompt_to_budget(prompt, 1536, 512), prompt)
 
     def test_fit_never_cuts_the_request_itself(self):
-        prompt = "Things I remember:\n- a note\n\n" + "x" * 8000
+        prompt = "Things I remember:\n- a note\n\n" + "x" * 8240
         self.assertEqual(
             brain.fit_prompt_to_budget(prompt, 1536, 512), prompt)
 
@@ -1170,13 +1170,13 @@ class ContinuationCompressionTestCase(unittest.TestCase):
 
     def test_continuation_compresses_to_free_room_and_continues(self):
         user_text = self._user_text()
-        # Guard the setup: the first prompt fits the 320-token
+        # Guard the setup: the first prompt fits the 312-token
         # budget, and the plain continuation prompt does not —
         # without compression this turn runs out mid-reply.
         first = runner.build_prompt(runner.SYSTEM_PROMPT, user_text)
-        self.assertLessEqual(len(first) // 4, 832 - 512)
+        self.assertLessEqual(len(first) // 4, 824 - 512)
         plain, plain_err = runner._continuation_prompt(
-            user_text, self.LONG_CHUNK1, 832, 512)
+            user_text, self.LONG_CHUNK1, 824, 512)
         self.assertIsNone(plain)
         self.assertIn("does not fit", plain_err)
         fake = FakePost([
@@ -1185,7 +1185,7 @@ class ContinuationCompressionTestCase(unittest.TestCase):
         ])
         with mock.patch("tools.runner._post_completion", fake):
             out = runner.generate_on_server(
-                HANDLE, user_text, context=832, output_reserve=512)
+                HANDLE, user_text, context=824, output_reserve=512)
         self.assertTrue(out["ok"])
         self.assertEqual(out["continuations_used"], 1)
         self.assertEqual(fake.calls, 2)

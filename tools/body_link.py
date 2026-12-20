@@ -44,6 +44,7 @@ network. Stdlib only, plus optional paho-mqtt / bleak /
 pyserial when installed.
 """
 
+import math
 import socket
 import ssl
 import time
@@ -134,12 +135,16 @@ class BodyLink:
                 out = {}
                 for name in _joint_names(self._profile or {}):
                     value = self._opcua.read_joint(name)
-                    if isinstance(value, (int, float)):
+                    if isinstance(value, (int, float)) \
+                            and math.isfinite(value):
                         out[name] = float(value)
                 return out
             if self._transport == "ros2" and self._ros2 is not None:
                 with self._ros2._lock:
-                    return dict(self._ros2._joint_states)
+                    return {k: v for k, v in
+                            self._ros2._joint_states.items()
+                            if isinstance(v, (int, float))
+                            and math.isfinite(v)}
         except Exception:
             pass
         return {}
@@ -159,8 +164,11 @@ class BodyLink:
         try:
             if self._transport == "opc-ua" and self._opcua is not None:
                 names = sorted(_joint_names(self._profile or {}))
+                _reading = (self._opcua.read_joint(names[0])
+                            if names else None)
                 alive = bool(names) and isinstance(
-                    self._opcua.read_joint(names[0]), (int, float))
+                    _reading, (int, float)) \
+                    and math.isfinite(_reading)
             elif self._transport == "ros2" and self._ros2 is not None:
                 last = self._ros2._last_states_mono
                 alive = bool(self._ros2.is_connected()
@@ -195,7 +203,8 @@ class BodyLink:
         try:
             conn = (self._profile or {}).get("connection") or {}
             value = conn.get("watchdog_ms")
-            if isinstance(value, (int, float)) and value > 0:
+            if isinstance(value, (int, float)) \
+                    and math.isfinite(value) and value > 0:
                 return value
         except Exception:
             pass
@@ -484,6 +493,17 @@ class BodyLink:
         marked dead. Every command is one action-ledger entry.
         Never raises."""
         try:
+            # Stop is ALWAYS allowed (Round 2): not attached,
+            # e-stop latched, heartbeat dead — none of them
+            # refuse a stop. It is sent best-effort and
+            # reported plainly; stopping is the safe
+            # direction and every gate below guards movement.
+            if isinstance(cmd, dict) and cmd.get("kind") == "stop":
+                sent = self.send_stop()
+                return {"ok": True,
+                        "reason": (sent.get("reason")
+                                   or "Stop sent."),
+                        "command": {"kind": "stop"}}
             if not self._attached or self._profile is None:
                 return {"ok": False, "reason": "Not attached.",
                         "command": None}
@@ -558,13 +578,28 @@ class BodyLink:
 
     def send_stop(self):
         """Stop now (used by the e-stop). Best-effort, never
-        raises."""
+        raises, and never refused — but said plainly when
+        there was no attached body to tell, or the body did
+        not take it (a dead link's body is assumed stopped
+        by its own watchdog; that is not a confirmed stop)."""
         try:
-            if self._attached:
-                self._send_to_body({"kind": "stop"})
-            return {"ok": True, "reason": "Stop sent."}
+            if not self._attached:
+                return {"ok": True,
+                        "reason": "No body attached — nothing "
+                                  "to stop."}
+            sent = self._send_to_body({"kind": "stop"}) or {}
+            if sent.get("ok"):
+                return {"ok": True, "reason": "Stop sent."}
+            return {"ok": True,
+                    "reason": "Stop sent best-effort — the "
+                              "body did not confirm it (%s); "
+                              "its own watchdog stops it."
+                              % (sent.get("reason")
+                                 or "no answer")}
         except Exception:
-            return {"ok": False, "reason": "Stop could not be sent."}
+            return {"ok": True,
+                    "reason": "Stop attempted best-effort — "
+                              "it could not be confirmed."}
 
     def status(self):
         """{"attached", "transport", "battery_percent",

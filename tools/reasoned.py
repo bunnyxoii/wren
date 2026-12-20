@@ -110,17 +110,21 @@ def _acceptable(reply, must_mention=()):
 
 def carries_facts(reply, must_mention=()):
     """True when every phrase in must_mention has all of its
-    words in the reply (case-insensitive). A phrase passes
-    when its words appear anywhere — "Screen watch" passes
-    on "screen watch is off" and on "watch your screen",
-    never on a reply that drops the switch's name. Never
-    raises; no phrases means the reply carries what it
-    carries."""
+    words in the reply (case-insensitive), as WHOLE WORDS.
+    A phrase passes when its words appear anywhere — "Screen
+    watch" passes on "screen watch is off" and on "watch
+    your screen", never on a reply that drops the switch's
+    name, and never on a substring: "off" inside "offer",
+    "yes" inside "eyes", or "add" inside "address" does
+    not carry the fact (Round 2 — the substring check let
+    replies pass that never said the required word).
+    Never raises; no phrases means the reply carries what
+    it carries."""
     try:
-        low = (reply or "").lower()
+        reply_words = set(_words(reply))
         for phrase in must_mention or ():
             for word in _words(phrase):
-                if word not in low:
+                if word not in reply_words:
                     return False
         return True
     except Exception:

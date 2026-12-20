@@ -368,23 +368,33 @@ def recent_turns_block(chat_log_path, current_text=None,
             return ""
         turns = load_turns(chat_log_path)
         current = (current_text or "").strip()
+        # The current turn, already logged by the caller, is
+        # the prompt itself — never also a "recent" turn.
+        # Any person speaker counts (owner, a named guest in
+        # the room), not only "owner"; Wren's own last reply
+        # is never the current turn.
         if turns and current and \
-                turns[-1].get("speaker") == "owner" and \
+                turns[-1].get("speaker") != "helper" and \
                 (turns[-1].get("text") or "").strip() == current:
             turns = turns[:-1]
         turns = turns[-max_turns:]
         if not turns:
             return ""
-        lines = ["Recent conversation, oldest first — this "
-                 "is the thread you are in the middle of, "
-                 "whenever it started. Answer the new message "
-                 "in it naturally, from what was actually said "
-                 "here; do not repeat these turns back and do "
-                 "not fall back to a default answer:"]
-        used = len(lines[0])
+        header = ("Recent conversation, oldest first — this "
+                  "is the thread you are in the middle of, "
+                  "whenever it started. Answer the new message "
+                  "in it naturally, from what was actually said "
+                  "here; do not repeat these turns back and do "
+                  "not fall back to a default answer:")
+        rendered = []
         for turn in turns:
-            who = ("They said" if turn.get("speaker") == "owner"
-                   else "You said")
+            _speaker = (turn.get("speaker") or "").strip()
+            if _speaker == "helper":
+                who = "You said"
+            elif _speaker in ("", "owner"):
+                who = "They said"
+            else:
+                who = "%s said" % _speaker
             when = turn.get("date") or ""
             if turn.get("time"):
                 when = (when + " " + turn["time"]).strip()
@@ -392,13 +402,24 @@ def recent_turns_block(chat_log_path, current_text=None,
                 (turn.get("text") or "").split())
             if len(text) > MAX_TURN_CHARS:
                 text = text[:MAX_TURN_CHARS].rstrip() + "…"
-            line = ("- [%s] %s: %s" % (when, who, text) if when
-                    else "- %s: %s" % (who, text))
-            if used + len(line) + 1 > max_chars and \
-                    len(lines) > 1:
+            rendered.append(
+                "- [%s] %s: %s" % (when, who, text) if when
+                else "- %s: %s" % (who, text))
+        # Newest first into the budget, then rendered oldest
+        # first (Round 2): filling oldest-first let a few
+        # long older turns crowd the NEWEST turns — the ones
+        # a follow-up actually follows — out of the block
+        # entirely. The newest turn always rides, even if it
+        # alone busts a tiny budget.
+        picked = []
+        used = len(header)
+        for line in reversed(rendered):
+            if picked and used + len(line) + 1 > max_chars:
                 break
-            lines.append(line)
+            picked.append(line)
             used += len(line) + 1
-        return "\n".join(lines) if len(lines) > 1 else ""
+        if not picked:
+            return ""
+        return "\n".join([header] + list(reversed(picked)))
     except Exception:
         return ""

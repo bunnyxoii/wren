@@ -1367,18 +1367,24 @@ def multimodel_enabled(switches_path=None):
     """Is multi-model on? The switch lives in self/switches.json
     under "multimodel" and defaults to ON when the file or the
     key is missing — the policy is the default, the owner turns
-    it off. A missing or unreadable file never blocks: it reads
-    as on. `switches_path` is a test hook only."""
+    it off. A missing file reads as on (the default); a
+    present but corrupt file fails closed (off) — damage must
+    never resurrect a switch the owner turned off — and a
+    stored string is parsed (``"false"`` is off).
+    `switches_path` is a test hook only."""
     path = (Path(switches_path) if switches_path
             else BASE / "self" / "switches.json")
     try:
         with open(path) as f:
             s = json.load(f)
+    except FileNotFoundError:
+        return True
     except Exception:
-        return True
+        return False
     if not isinstance(s, dict):
-        return True
-    return bool(s.get("multimodel", True))
+        return False
+    from tools.switches import switch_on
+    return switch_on(s.get("multimodel", True), default=True)
 
 
 def set_multimodel(on, switches_path=None):
@@ -1979,18 +1985,43 @@ def status(models_dir=None):
     return out
 
 
-def switch_block():
+def switch_block(switches_path=None):
     """Defense-in-depth switch check, inside the library itself:
     Master OFF blocks generation even if a
     caller forgets to check. A missing switches file is not a
     block (the library can be used standalone); a present file
-    with master set is honoured, plainly."""
+    is honoured, plainly — and FAILS CLOSED: a present file
+    that is corrupt, empty, or not an object blocks, because
+    reading it as "all defaults" would resurrect switches
+    (Master included) the owner had turned off before the
+    file was damaged. A stored string is parsed, so
+    ``"master": "false"`` is OFF, never truthy. An
+    unrecognised master value blocks too: only an explicit
+    on lets generation run."""
+    path = (Path(switches_path) if switches_path
+            else BASE / "self" / "switches.json")
     try:
-        with open(BASE / "self" / "switches.json") as f:
-            s = json.load(f)
-    except Exception:
+        raw = path.read_bytes()
+    except FileNotFoundError:
         return None
-    if not s.get("master"):
+    except OSError:
+        return ("The switches file could not be read, so "
+                "nothing runs until it can be — a switch the "
+                "owner turned off must never come back on by "
+                "accident. Fix or delete self/switches.json "
+                "to start fresh.")
+    try:
+        s = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        s = None
+    if not isinstance(s, dict):
+        return ("The switches file looks damaged, so nothing "
+                "runs until it is fixed — a switch the owner "
+                "turned off must never come back on by "
+                "accident. Fix or delete self/switches.json "
+                "to start fresh.")
+    from tools.switches import switch_on
+    if not switch_on(s.get("master"), default=False):
         return "Master switch is OFF — tools are off. Turn the Master switch on in the Switches tab."
     return None
 
@@ -2472,7 +2503,13 @@ def generate_stream(task, prompt, on_sentence, job_id=None,
     it lives in the typed chat/CLI paths, never in the voice
     loop — and the skip is the brief's option A: per-sentence
     guards (the identity guard, applied per sentence by the
-    caller in tools/voice.py) run inline instead."""
+    caller in tools/voice.py) run inline instead. The Master
+    switch blocks here exactly as in generate() — streaming
+    is not a way around it."""
+    b = switch_block()
+    if b:
+        return {"ok": False, "error": b, "route": None,
+                "streamed": True, "sentences_spoken": 0}
     if not callable(on_sentence):
         return {"ok": False,
                 "error": "Streaming needs an on_sentence callback — "

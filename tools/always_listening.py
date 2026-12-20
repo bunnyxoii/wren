@@ -580,7 +580,11 @@ def _default_reply(prompt):
     """The local brain, or a plain sentence when it cannot
     answer. Brain-only: no learning, no logging — the loop does
     the history and the memory itself, so calling the chat turn
-    here would file everything twice."""
+    here would file everything twice. The reply still gets
+    the typed thread (memory recall, history look-back,
+    recent turns, recall-switch gated) inside
+    voice._brain_reply / _brain_reply_stream, which read the
+    heard words back out of the room prompt for recall."""
     try:
         from tools import voice as voicemod
         return voicemod._brain_reply(prompt)

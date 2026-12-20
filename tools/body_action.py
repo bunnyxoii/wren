@@ -94,35 +94,55 @@ def execute(command_text, switches=None, base=None, link=None,
     switches = switches or {}
     simulated = is_simulated(link, profile)
     try:
+        cmd, reason = parse_command(command_text)
+        if cmd is None:
+            return {"ok": False, "observation": "", "simulated":
+                    simulated, "command": None, "error": reason}
+        if link is None:
+            link = _ATTACHED["link"]
+            profile = profile or _ATTACHED["profile"]
+            simulated = is_simulated(link, profile)
+        # Stop is ALWAYS allowed (Round 2): owner or not,
+        # Master/body_control on or off, e-stop latched,
+        # heartbeat dead, human present or not — anyone may
+        # stop the body, any time. Every gate below guards
+        # MOVEMENT, never stopping.
+        if cmd["kind"] == "stop":
+            if link is None:
+                return {"ok": True, "simulated": False,
+                        "command": cmd, "error": None,
+                        "observation": "No body is attached — "
+                                       "nothing to stop."}
+            result = link.send_command(cmd) or {}
+            where = "simulated body" if simulated else "body"
+            return {"ok": True, "simulated": simulated,
+                    "command": result.get("command") or cmd,
+                    "error": None,
+                    "observation": "Stopped the %s. %s"
+                    % (where, result.get("reason") or "")}
         if not speaker_is_owner:
             return {"ok": False, "observation": "", "simulated":
                     simulated, "command": None,
-                    "error": "Only Bunny can tell me to move the "
-                             "body."}
-        if switches.get("master") is False:
+                    "error": "Only the owner can tell me to move "
+                             "the body."}
+        from tools.switches import switch_on
+        if not switch_on(switches.get("master", True),
+                         default=True):
             return {"ok": False, "observation": "", "simulated":
                     simulated, "command": None,
                     "error": "The Master switch is OFF — I cannot "
                              "move the body."}
-        if not switches.get("body_control", False):
+        if not switch_on(switches.get("body_control", False)):
             return {"ok": False, "observation": "", "simulated":
                     simulated, "command": None,
                     "error": "Body control is OFF — turn it on in "
                              "the Switches tab (owner only) and "
                              "I can move the body."}
         if link is None:
-            link = _ATTACHED["link"]
-            profile = profile or _ATTACHED["profile"]
-            simulated = is_simulated(link, profile)
-        if link is None:
             return {"ok": False, "observation": "", "simulated":
                     False, "command": None,
                     "error": "No body is attached — attach one in "
                              "the Body tab first."}
-        cmd, reason = parse_command(command_text)
-        if cmd is None:
-            return {"ok": False, "observation": "", "simulated":
-                    simulated, "command": None, "error": reason}
         # Human presence: brain-initiated movement only. The GUI
         # buttons are a human at the PC; this door is not.
         safety = (profile or {}).get("safety") or {}

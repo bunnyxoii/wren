@@ -14,10 +14,39 @@ look_and_talk), which keep their own behaviour.
 
 __all__ = ["eyes_free_active", "blind_modes_active",
            "vision_mode", "realtime_active", "vision_halves",
-           "write_guard_reason"]
+           "write_guard_reason", "switch_on"]
 
 import json
 from pathlib import Path
+
+_TRUE_WORDS = frozenset({"true", "on", "yes", "1"})
+_FALSE_WORDS = frozenset({"false", "off", "no", "0", ""})
+
+
+def switch_on(value, default=False):
+    """One stored switch value as a bool, parsed — never
+    ``bool(value)``. A hand-edited ``"false"`` / ``"off"`` /
+    ``"no"`` / ``"0"`` string is OFF (``bool("false")`` is
+    True, which resurrected switches the owner turned off);
+    ``"true"`` / ``"on"`` / ``"yes"`` / ``"1"`` is ON. Real
+    bools pass through, numbers are on only when non-zero,
+    and anything unrecognised (None, a list, a typo) reads
+    as ``default`` — callers gating on safety pass the
+    closed default. Never raises."""
+    try:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return value != 0 and value == value  # NaN is off
+        if isinstance(value, str):
+            word = value.strip().lower()
+            if word in _TRUE_WORDS:
+                return True
+            if word in _FALSE_WORDS:
+                return False
+        return bool(default)
+    except Exception:
+        return bool(default)
 
 
 def write_guard_reason(switches_path, data):
@@ -78,7 +107,7 @@ def write_guard_reason(switches_path, data):
 def eyes_free_active(switches):
     """True when eyes-free mode is on."""
     s = switches or {}
-    return bool(s.get("eyes_free"))
+    return switch_on(s.get("eyes_free"))
 
 
 def blind_modes_active(switches):
@@ -88,7 +117,7 @@ def blind_modes_active(switches):
     modes read pictures for the owner. A mode that cannot run
     says so plainly instead of reading anything."""
     s = switches or {}
-    return bool(s.get("blind_modes"))
+    return switch_on(s.get("blind_modes"))
 
 
 def vision_mode(switches):
@@ -120,9 +149,9 @@ def realtime_active(switches):
         s = switches or {}
         if vision_mode(s) != "realtime":
             return False
-        if not s.get("master", True):
+        if not switch_on(s.get("master", True), default=True):
             return False
-        return bool(s.get("vision_builtin")) or bool(s.get("vision_vlm"))
+        return switch_on(s.get("vision_builtin")) or switch_on(s.get("vision_vlm"))
     except Exception:
         return False
 
@@ -141,9 +170,9 @@ def vision_halves(switches):
         s = switches or {}
         eyes = eyes_free_active(s)
         return {
-            "camera": bool(s.get("camera")) and (
-                bool(s.get("look_and_talk")) or eyes),
-            "screen": bool(s.get("screen")) or eyes,
+            "camera": switch_on(s.get("camera")) and (
+                switch_on(s.get("look_and_talk")) or eyes),
+            "screen": switch_on(s.get("screen")) or eyes,
         }
     except Exception:
         return {"camera": False, "screen": False}

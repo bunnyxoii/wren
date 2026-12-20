@@ -113,12 +113,14 @@ def _read_switches(switches_path=None):
 
 def voice_enabled(switches_path=None):
     """True only when the voice switch is on."""
-    return bool(_read_switches(switches_path).get(VOICE_SWITCH, False))
+    from tools.switches import switch_on
+    return switch_on(_read_switches(switches_path).get(VOICE_SWITCH, False))
 
 
 def duplex_enabled(switches_path=None):
     """True only when the duplex-listening switch is on."""
-    return bool(_read_switches(switches_path).get(DUPLEX_SWITCH, False))
+    from tools.switches import switch_on
+    return switch_on(_read_switches(switches_path).get(DUPLEX_SWITCH, False))
 
 
 def _set_switch(key, enabled, switches_path=None):
@@ -160,7 +162,8 @@ def handsfree_enabled(switches_path=None):
     """True only when the hands-free session switch is on. This
     mirrors a live session in the file; it never auto-starts
     listening — a fresh launch always starts hands-free OFF."""
-    return bool(_read_switches(switches_path).get(HANDSFREE_SWITCH, False))
+    from tools.switches import switch_on
+    return switch_on(_read_switches(switches_path).get(HANDSFREE_SWITCH, False))
 
 
 def set_handsfree(enabled, switches_path=None):
@@ -206,7 +209,8 @@ def set_handsfree_mode(mode, switches_path=None):
 
 def voice_session_enabled(switches_path=None):
     """True only when the voice-separation switch is on."""
-    return bool(_read_switches(switches_path).get(VOICE_SESSION_SWITCH, False))
+    from tools.switches import switch_on
+    return switch_on(_read_switches(switches_path).get(VOICE_SESSION_SWITCH, False))
 
 
 def set_voice_session(enabled, switches_path=None):
@@ -299,9 +303,10 @@ def voice_blocked_reason(switches_path=None):
     OFF is checked here, so a loop that re-checks
     this before every turn stops the moment either flips."""
     s = _read_switches(switches_path)
-    if not s.get("master", True):
+    from tools.switches import switch_on
+    if not switch_on(s.get("master", True), default=True):
         return "Master switch is OFF — voice is off. Turn the Master switch on in the Switches tab."
-    if not s.get(VOICE_SWITCH, False):
+    if not switch_on(s.get(VOICE_SWITCH, False)):
         return "Voice is OFF — turn it on before listening or speaking."
     return ""
 
@@ -1289,11 +1294,12 @@ def duplex_status(switches_path=None):
     """Plain one-line reason duplex cannot run, or "" when it can.
     Never silent: every missing piece is named."""
     s = _read_switches(switches_path)
-    if not s.get("master", True):
+    from tools.switches import switch_on
+    if not switch_on(s.get("master", True), default=True):
         return "Master switch is OFF — duplex listening is off. Turn the Master switch on in the Switches tab."
-    if not s.get(DUPLEX_SWITCH, False):
+    if not switch_on(s.get(DUPLEX_SWITCH, False)):
         return "Duplex listening is OFF — turn it on before I listen while I speak."
-    if not s.get(VOICE_SWITCH, False):
+    if not switch_on(s.get(VOICE_SWITCH, False)):
         return "Voice is OFF — duplex listening needs voice on."
     reason = stt_status()
     if reason:
@@ -1561,6 +1567,129 @@ def live_capture_speak(text, headphones=None, timeout=30.0):
 
 # -------------------------------------------------------------- voice loop
 
+def _recall_switches():
+    """The switches dict for the recall gate. A missing file
+    is the defaults (recall on, as typed chat reads it); a
+    present but corrupt file FAILS CLOSED (recall off) — a
+    damaged file must never resurrect a switch the owner
+    turned off."""
+    try:
+        raw = SWITCHES_FILE.read_bytes()
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return {"memory_recall": False}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return {"memory_recall": False}
+    return data if isinstance(data, dict) \
+        else {"memory_recall": False}
+
+
+def _thread_query(prompt):
+    """The heard words inside a prompt, for recall: an
+    always-listening room prompt wraps them (Live room talk:
+    X said "..."), and recalling on the wrapper would match
+    the scaffolding instead of the turn. A plain heard
+    phrase is its own query."""
+    text = prompt or ""
+    m = re.match(r'^Live room talk: .*? said "(.*)"\.',
+                 text, re.S)
+    return m.group(1) if m else text
+
+
+def prompt_with_thread(prompt, query=None, switches=None,
+                       chat_log_path=None, store=None,
+                       people=None):
+    """A heard turn with the same thread typed chat gets
+    (Round 2): distilled memory recall, voice notes, the
+    full-history look-back, and the recent-turns block —
+    inside the memory_recall gate, exactly as gui/chat.py
+    and main.py build it. Voice used to hand the brain the
+    bare turn plus persona, so a spoken follow-up ("and the
+    second one?") had no conversation to follow and a
+    spoken recall question reached no memory. Recall OFF
+    (including a stored "false" string, and a corrupt
+    switches file) means the turn alone. Every leg is
+    best-effort: a failure leaves that leg out, never a
+    broken reply. Never raises."""
+    try:
+        if switches is None:
+            switches = _recall_switches()
+        from tools.switches import switch_on
+        if not switch_on(switches.get("memory_recall", True),
+                         default=True):
+            return prompt
+        query = _thread_query(prompt) if query is None else query
+        from tools import forever_memory as _fm
+        if store is None:
+            store = _fm.load_memories()
+        if people is None:
+            try:
+                people = _fm.load_people()
+            except Exception:
+                people = {}
+        out = prompt
+        # Memory recall + voice notes, the typed shape.
+        lines = []
+        hits = []
+        try:
+            from tools import brain as _brain
+            from tools import vector_search as _vs
+            try:
+                _route = _brain.route("chat")
+            except Exception:
+                _route = None
+            hits = _vs.talk_recall(
+                store, query,
+                top_k=_brain.talk_memory_top_k(_route),
+                people=people)
+            lines = [_fm.memory_block_line(h["row"])
+                     for h in hits]
+        except Exception:
+            hits, lines = [], []
+        try:
+            from tools import voice_notes as _notes
+            note_lines = _notes.notes_for_reply(store, query)
+        except Exception:
+            note_lines = []
+        if lines or note_lines:
+            out = _fm.format_memory_block(
+                lines + note_lines, prompt,
+                has_rows=bool(hits))
+        # Full-history look-back + recent thread.
+        log_path = chat_log_path or (BASE / "runs" / "chat.jsonl")
+        try:
+            from tools import history_search as _hs
+            try:
+                from tools import project_note as _projectmod
+                _projects = _projectmod.project_names()
+            except Exception:
+                _projects = []
+            _history = _hs.history_block_for_turn(
+                query,
+                people_names=list(
+                    (people or {}).get("people", {}).keys()),
+                project_names=_projects,
+                chat_log_path=log_path)
+        except Exception:
+            _history = ""
+        if _history:
+            out = _history + "\n\n" + out
+        try:
+            from tools import history_search as _hs
+            _recent = _hs.recent_turns_block(
+                log_path, current_text=query)
+        except Exception:
+            _recent = ""
+        if _recent:
+            out = _recent + "\n\n" + out
+        return out
+    except Exception:
+        return prompt
+
+
 def _brain_reply_stream(prompt, on_sentence, job_id=None):
     """Streaming twin of _brain_reply for a heard phrase:
     sentences reach the caller through on_sentence(sentence,
@@ -1588,7 +1717,8 @@ def _brain_reply_stream(prompt, on_sentence, job_id=None):
         from tools import persona as _personamod
         _store = _fm.load_memories()
         prompt = _personamod.prompt_with_persona(
-            prompt, app_name=_fm.app_name(_store),
+            prompt_with_thread(prompt, store=_store),
+            app_name=_fm.app_name(_store),
             nickname=_fm.app_nickname(_store))
     except Exception:
         pass
@@ -1672,7 +1802,8 @@ def _brain_reply(text):
         from tools import persona as _personamod
         _store = _fm.load_memories()
         prompt = _personamod.prompt_with_persona(
-            text, app_name=_fm.app_name(_store),
+            prompt_with_thread(text, store=_store),
+            app_name=_fm.app_name(_store),
             nickname=_fm.app_nickname(_store))
     except Exception:
         prompt = text
@@ -1713,12 +1844,12 @@ def voice_status(switches_path=None):
     """Plain facts about voice right now (read-only), for the
     status screen and the GUI later."""
     s = _read_switches(switches_path)
-    from tools.switches import eyes_free_active
+    from tools.switches import eyes_free_active, switch_on
     return {
-        "voice": bool(s.get(VOICE_SWITCH, False)),
+        "voice": switch_on(s.get(VOICE_SWITCH, False)),
         "eyes_free_active": eyes_free_active(s),
-        "duplex_listening": bool(s.get(DUPLEX_SWITCH, False)),
-        "handsfree": bool(s.get(HANDSFREE_SWITCH, False)),
+        "duplex_listening": switch_on(s.get(DUPLEX_SWITCH, False)),
+        "handsfree": switch_on(s.get(HANDSFREE_SWITCH, False)),
         "handsfree_mode": handsfree_mode(switches_path),
         "blocked_reason": voice_blocked_reason(switches_path),
         "duplex_blocked_reason": duplex_status(switches_path),

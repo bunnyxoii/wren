@@ -75,7 +75,7 @@ def test_summary_lists_what_is_on_and_the_rule():
 
 def test_summary_teaches_both_ways_of_thinking():
     summary = cap.build_capabilities_summary(SOME_ON)
-    assert "never buy anything, post, send messages, log in" in summary
+    assert "real companion" in summary  # Round 2: owner-asked, switch-gated
     assert "try to make a way" in summary
     assert "safe first" in summary
     assert "wonder why things are" in summary
@@ -92,10 +92,9 @@ def test_summary_qualifies_the_never_press_keys_rule():
     # owner no longer has to say yes to a plan — Wren plans
     # it out on its own first, then does it).
     summary = cap.build_capabilities_summary(SOME_ON)
-    assert ("never press keys or control another app for the "
-            "owner either, unless App control is on — in which "
-            "case, once you have planned it out on your own "
-            "first") in summary
+    assert ("You press keys or control another app for the "
+            "owner when App control is on — once you have "
+            "planned it out on your own first") in summary
     assert "a ground step or an app step may press keys" in summary
     # Nov 24, owner order: the deny-always wall is gone — no
     # switch sentence about system files stands in this text
@@ -151,9 +150,9 @@ def test_answer_qualifies_press_keys_in_both_branches():
             "once I have planned it out on my own first") in on_answer
     assert "no switch ever lets me touch system files" in on_answer
     off_answer = cap.capabilities_answer(SOME_ON)
-    assert ("never press keys or control another app for you "
-            "either, unless App control is on — in which case, "
-            "once I have planned it out on my own first") in off_answer
+    assert ("I press keys or control another app for you when "
+            "App control is on — once I have planned it out "
+            "on my own first") in off_answer
 
 
 def test_answer_teaches_make_a_way_and_when_to_use():
@@ -177,17 +176,15 @@ def test_persona_kernel_qualifies_press_keys():
     # V40.10: the reach-out condition now comes first
     # ("unless the reach-out switch is on..."), and the App
     # control condition follows with "— or".
-    assert ("or App control is on and Wren has planned it "
-            "out on its own" in personamod.CAPABILITIES)
+    assert ("through App control, planned out first"
+            in personamod.CAPABILITIES)
     assert "a ground step or an app step may press keys" \
         in personamod.CAPABILITIES
     # V40.10 reach-out: sending a message is allowed only
     # through the reach-out gate, to a named and trusted
     # person, never to a stranger or a guessed name.
-    assert ("unless the reach-out switch is on and the person "
-            "is named and trusted" in personamod.CAPABILITIES)
-    assert "through the reach-out gate only" \
-        in personamod.CAPABILITIES
+    assert ("only through the reach-out gate, to a named, "
+            "trusted person" in personamod.CAPABILITIES)
     # The first sentence (the summary's core) is unchanged.
     assert cap._first_sentence(personamod.CAPABILITIES) == (
         "You can remember what you are told, search the whole "
@@ -207,7 +204,7 @@ def test_summary_compact_is_shorter_but_keeps_the_teachings():
     assert "try to make a way" in compact
     assert "safe first" in compact
     assert "wonder why things are" in compact
-    assert "never buy anything, post, send messages, log in" in compact
+    assert "real companion" in compact
     assert "Anything not listed above, you cannot do right now " \
         "— tell the owner which switch to turn on, or make a " \
         "way." in compact
@@ -249,7 +246,7 @@ def test_answer_lists_every_switch_on_or_off():
     assert "- Voice (speak and listen):" in answer
     assert "And here is what is switched off right now" in answer
     assert "- Network tools:" in answer
-    assert "Things I never do, on or off:" in answer
+    assert "When you ask me to buy, post, send messages" in answer
     assert "try to make a way" in answer
     assert "wonder why things are" in answer
     # Every switch in the metadata appears exactly once.
@@ -335,7 +332,7 @@ def test_cli_branch_answers_and_falls_through():
     assert reply is not None
     assert "Here is what I can do right now:" in reply
     assert "- Voice (speak and listen):" in reply
-    assert "Things I never do, on or off:" in reply
+    assert "When you ask me to buy, post, send messages" in reply
     # A request about a thing is not a capabilities question.
     assert mainmod._handle_command_turn(
         "what can you do about the fence?", store, people, profile,
@@ -523,7 +520,7 @@ def test_summary_is_injected_into_persona_kernel():
     assert "Anything not listed above" in kernel
     assert "try to make a way" in kernel
     assert "wonder why things are" in kernel
-    assert "never buy anything" in kernel
+    assert "real companion" in kernel
 
 
 def test_kernel_tier_comes_from_the_route_not_ram():

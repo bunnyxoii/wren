@@ -32,6 +32,7 @@ because silently storing a bad safety file would be worse.
 
 import copy
 import json
+import math
 import re
 import shutil
 from datetime import datetime, timezone
@@ -95,7 +96,14 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _\-.]*$")
 
 
 def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    # Finite only (Round 2): NaN slips every comparison
+    # (NaN <= 0 and NaN > ceiling are both False) and
+    # infinity is not a limit — a profile carrying either
+    # in a limit, a joint range, a home angle, or a
+    # heartbeat/watchdog field is invalid, full stop.
+    return (isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value))
 
 
 def _profile_dir(name):

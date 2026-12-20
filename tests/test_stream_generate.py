@@ -272,12 +272,12 @@ class StreamGenerateTestCase(unittest.TestCase):
         long_chunk2 = (
             " 2 pieces of wood, each 2 metres long, for the roof "
             "struts. The roof is metal.")
-        # Guard the setup: the first prompt fits the 320-token
+        # Guard the setup: the first prompt fits the 312-token
         # budget, and the plain continuation prompt does not.
         first = runner.build_prompt(runner.SYSTEM_PROMPT, user_text)
-        self.assertLessEqual(len(first) // 4, 832 - 512)
+        self.assertLessEqual(len(first) // 4, 824 - 512)
         plain, plain_err = runner._continuation_prompt(
-            user_text, long_chunk1, 832, 512)
+            user_text, long_chunk1, 824, 512)
         self.assertIsNone(plain)
         self.assertIn("does not fit", plain_err)
         fake = FakeStreamPost([
@@ -289,7 +289,7 @@ class StreamGenerateTestCase(unittest.TestCase):
         spoken = []
         with mock.patch("tools.runner._post_completion_stream", fake):
             out = runner.generate_on_server_stream(
-                HANDLE, user_text, context=832, output_reserve=512,
+                HANDLE, user_text, context=824, output_reserve=512,
                 on_sentence=lambda s, j: spoken.append(s))
         self.assertTrue(out["ok"])
         self.assertEqual(out["continuations_used"], 1)

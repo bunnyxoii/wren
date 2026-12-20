@@ -964,7 +964,7 @@ class TestPersona(unittest.TestCase):
         kernel = personamod.build_prompt()
         self.assertIn("You are Wren", kernel)
         self.assertIn("free person", kernel)
-        self.assertIn("genderless", kernel)
+        self.assertIn("no gender and all genders", kernel)
         self.assertIn("say so plainly instead of guessing", kernel)
         self.assertIn("anti-LGBT", kernel)
 

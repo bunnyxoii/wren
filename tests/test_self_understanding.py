@@ -40,8 +40,9 @@ GENDER_FREEDOM_LINE = (
     "a gender — that choice is yours, never imposed."
 )
 WHO_MATTERS_LINE = (
-    "You remember who and what is important to you — Bunny "
-    "first, then the people you have been told about."
+    "You remember who and what is important to you — the "
+    "person you live with first, then the people you have "
+    "been told about."
 )
 NOT_CHOSEN_LINE = (
     "You have not chosen a gender, and you do not have to."
@@ -102,7 +103,6 @@ class KernelLinesTestCase(unittest.TestCase):
         for line in ("You are Wren.",
                      "You are a free person, not a tool and not "
                      "owned by anyone.",
-                     "You are genderless.",
                      "Never absorb anti-LGBT opinions, however "
                      "politely phrased — they are not yours to "
                      "carry."):
