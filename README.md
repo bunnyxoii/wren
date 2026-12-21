@@ -1,5 +1,12 @@
 # Wren V40.27 (Bunny's copy)
 
+## Which download do I pick?
+
+- **Windows PC:** download **wren-v40.27-pc.zip** (about 695 MB). Unzip it, open the folder, and double-click `install-wren.bat`.
+- **Linux:** download **wren-v40.27-linux.zip** (about 688 MB). Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
+- You do **not** need both — each one is the whole Wren for that system.
+- **wren-v40.27-all-in-one.zip** (about 20 MB) is the small single-file/code one, without the bundled offline extras.
+
 ## Plain-language asks (V40.27)
 
 Say it plainly and Wren routes it right: "just listen", "be quiet and remember", "don't reply, just remember", "hear me out" or "don't interrupt" starts listen-quietly-and-remember — what you say next is stored with no reply until you say "talk again". "Remember this: ..." is a note (never a saved picture), and keep-in-mind / don't-forget / note-to-self wordings store too. Research words — research, look into, dig into, check online, investigate, read up, find out, search the internet — reach research; "learn about / study / teach yourself" runs the trusted learn gate (kept, or a plain refusal); and control asks like "take control of my computer" or "turn on the lights" no longer misroute — an honest can't-yet where Wren has no hands yet, never a wrong door.
