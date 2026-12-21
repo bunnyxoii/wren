@@ -197,15 +197,21 @@ def injection_text(summary, tier):
 def _guide_off(switches):
     """True when the guide must do nothing: the Master switch
     off. The switches dict is the live
-    one when given; without it the guide reads the file."""
+    one when given; without it the guide reads the file
+    (gui/switches_info — V40.28 fix: this imported a
+    tools.switches_info that does not exist, so a caller that
+    passed no switches never saw Master OFF and the guide
+    steered anyway). A stored "false"/"off" string is OFF,
+    parsed the shared way, never bool("false")."""
     try:
         sw = switches
         if sw is None:
-            from tools import switches_info as _swmod
+            from gui import switches_info as _swmod
             sw = _swmod.read_switches()
         if not isinstance(sw, dict):
             return False
-        if not sw.get("master", True):
+        from tools.switches import switch_on
+        if not switch_on(sw.get("master", True), default=True):
             return True
     except Exception:
         return False
@@ -345,6 +351,49 @@ def steer(text, summary=None, switches=None, base=None, tier="mid",
         return out
     except Exception:
         return empty
+
+
+def steering_block(steer_result):
+    """The prompt block a talk path consumes from steer()
+    (V40.28): the steering decisions steer() already made —
+    swearing, who matters most, what Wren did recently, and
+    the self-question injection — as plain lines for the
+    brain's context. Tone is consumed separately (it picks
+    the kernel style line) and situation rides as its own
+    block, so neither is repeated here. "" when there is
+    nothing to steer with — an off guide (Master OFF) steers
+    with nothing, and an empty summary adds no lines. Never
+    raises."""
+    try:
+        steer_result = steer_result or {}
+        lines = []
+        swearing = steer_result.get("swearing")
+        if swearing is True:
+            lines.append(
+                "How I sound: swearing is part of my voice — "
+                "I swear when it fits, the way a person does.")
+        elif swearing is False:
+            lines.append(
+                "How I sound: I do not swear — I keep my "
+                "words clean.")
+        dearest = [str(v) for v in steer_result.get("dearest") or []
+                   if str(v).strip()]
+        if dearest:
+            lines.append("The people who matter most to me: %s."
+                         % ", ".join(dearest))
+        recent = [str(v) for v in
+                  steer_result.get("recent_actions") or []
+                  if str(v).strip()]
+        if recent:
+            lines.append("What I did recently: %s"
+                         % "; ".join(recent))
+        if steer_result.get("inject") and \
+                str(steer_result.get("inject_text") or "").strip():
+            lines.append("About myself, in my own words: %s"
+                         % str(steer_result["inject_text"]).strip())
+        return "\n".join(lines)
+    except Exception:
+        return ""
 
 
 def injection_block(text, tier="mid", base=None, switches=None):

@@ -41,7 +41,7 @@ SAFETY — the same rules as everywhere else in Wren:
 - The Master switch stops watching and replaying, including mid-replay.
   Master OFF blocks both. A proposed ``watch_learn`` switch, when
   present in switches.json and OFF, blocks both too (default OFF;
-  see PATCH_WATCH_LEARN.md — the switch is proposed, not added).
+  see docs/history/PATCH_WATCH_LEARN.md — the switch is proposed, not added).
 - Recording captures everything typed, including anything typed
   into a password field — a procedure file holds typed text in
   plain words. Do not record a login. A ``type`` step whose text

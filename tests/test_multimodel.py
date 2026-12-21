@@ -7,7 +7,7 @@ a hook (generate_fn) or with patched runner lifecycle calls,
 so these tests run in seconds and prove the POLICY — routing,
 mode choice, critique merging, reporting — not that a model
 file generates text. Live proof against real models is in
-TESTS_MULTIMODEL_V4.md. Invented examples only. Genderless
+docs/history/TESTS_MULTIMODEL_V4.md. Invented examples only. Genderless
 language throughout.
 """
 

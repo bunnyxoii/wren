@@ -24,7 +24,7 @@ Deliberate choices, recorded so a later reader can see why:
   dependency, nothing to install.
 - What is NOT proven here: no real Ollama server was running in
   this sandbox, so live Ollama generation is UNPROVEN until
-  Bunny runs it (see TESTS_PHASE7.md). What IS proven: the
+  Bunny runs it (see docs/history/TESTS_PHASE7.md). What IS proven: the
   not-running error, the localhost-only refusal, and the full
   HTTP round-trip (list, pick, chat, error paths) against a
   local fake Ollama server that speaks the same endpoints.

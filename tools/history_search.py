@@ -43,7 +43,9 @@ when it does not sound like a question about the past. Door
 finds the turns; the brain explains in its own words.
 """
 
+import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -234,46 +236,82 @@ def load_turns(chat_log_path):
     return turns
 
 
+def _synonym_words(words):
+    """Synonyms of a content-word set, stemmed both sides via
+    forever_memory's table (V40.28 semantic-ish retrieval:
+    "earn" reaches a turn saying "salary", "car" reaches
+    "truck"). Exact words stay exact in search_turns — a
+    synonym match ranks below an exact match and never
+    counts as the question's own word. Never raises."""
+    try:
+        from tools import forever_memory as _fm
+        out = set()
+        for w in words or ():
+            out |= set(_fm._SYNONYMS.get(_fm._stem(w), ()))
+        return out
+    except Exception:
+        return set()
+
+
+def _stemmed(words):
+    try:
+        from tools import forever_memory as _fm
+        return {_fm._stem(w) for w in words or ()}
+    except Exception:
+        return set(words or ())
+
+
 def search_turns(turns, query, limit=MAX_TURNS, min_shared=1):
     """The turns sharing the most content words with the query.
 
-    Ranked by shared-word count, then newest first (a newer turn
-    about the same thing is usually the one the owner means — and
-    a correction is newer than what it corrects). The question
-    itself is excluded — its own words are not evidence about
-    the past. A turn sharing fewer than `min_shared` content
-    words never matches, however many pronouns or scaffolding
-    words it shares; one long distinctive word (7+ letters,
-    e.g. a code word or an unusual name) counts as strong on
-    its own when min_shared is 2. Returns at most `limit`
-    turns, each capped at MAX_TURN_CHARS.
+    Ranked by exact shared-word count, then synonym-shared
+    count, then newest first (a newer turn about the same
+    thing is usually the one the owner means — and a
+    correction is newer than what it corrects). The question
+    itself is excluded. A turn sharing fewer than
+    `min_shared` content words (exact + synonym combined,
+    with at least the exact/long-word strength below) never
+    matches; one long distinctive exact word (7+ letters)
+    counts as strong on its own when min_shared is 2, and a
+    single synonym-only overlap never triggers the
+    untriggered strong-match look-back. Returns at most
+    `limit` turns, each capped at MAX_TURN_CHARS, with its
+    exact-log pointer (index) carried for the thread record.
     """
     query_words = content_words(query)
     if not query_words:
         return []
+    query_synonyms = _synonym_words(query_words)
     query_text = (query or "").strip()
     scored = []
     for i, turn in enumerate(turns or []):
         text = turn.get("text") or ""
         if text.strip() == query_text:
             continue
-        shared = query_words & content_words(text)
+        turn_words = content_words(text)
+        shared = query_words & turn_words
+        syn_shared = query_synonyms & _stemmed(turn_words)
+        # A synonym that is also an exact shared word is exact.
+        syn_shared -= _stemmed(shared)
         strong = len(shared) >= min_shared or (
             min_shared > 1
-            and any(len(w) >= 7 for w in shared))
+            and any(len(w) >= 7 for w in shared)) or (
+            len(shared) + len(syn_shared) >= max(min_shared, 2)
+            and bool(shared or len(syn_shared) >= 2)) or (
+            min_shared == 1 and bool(syn_shared))
         if not strong:
             continue
-        scored.append((len(shared), i, turn))
-    scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
+        scored.append((len(shared), len(syn_shared), i, turn))
+    scored.sort(key=lambda s: (s[0], s[1], s[2]), reverse=True)
     out = []
-    for _shared, _i, turn in scored[:limit]:
+    for _shared, _syn, _i, turn in scored[:limit]:
         text = (turn.get("text") or "").strip()
         if len(text) > MAX_TURN_CHARS:
             text = text[:MAX_TURN_CHARS].rstrip() + "…"
         out.append({"date": turn.get("date") or "",
                     "time": turn.get("time") or "",
                     "speaker": turn.get("speaker") or "",
-                    "text": text})
+                    "text": text, "index": _i})
     return out
 
 
@@ -307,7 +345,7 @@ def format_history_block(turns):
 
 
 def history_block_for_turn(text, people_names=None, project_names=None,
-                           chat_log_path=None, limit=MAX_TURNS):
+                           chat_log_path=None, limit=5):
     """The whole look-back in one call: trigger, load, search, format.
 
     Returns "" when the log cannot be read or nothing matches —
@@ -342,8 +380,8 @@ def history_block_for_turn(text, people_names=None, project_names=None,
         return ""
 
 
-RECENT_MAX_TURNS = 6
-RECENT_MAX_CHARS = 1800
+RECENT_MAX_TURNS = 16
+RECENT_MAX_CHARS = 3600
 
 
 def recent_turns_block(chat_log_path, current_text=None,
@@ -420,6 +458,427 @@ def recent_turns_block(chat_log_path, current_text=None,
             used += len(line) + 1
         if not picked:
             return ""
-        return "\n".join([header] + list(reversed(picked)))
+        recent_block = "\n".join(
+            [header] + list(reversed(picked)))
+        # V40.28: the rolling thread record rides with the
+        # recent window — decisions/corrections/open loops
+        # and the summary of what left the window, with
+        # exact-log pointers. Updating it here is what wires
+        # it into every talk turn with no caller change; it
+        # is append-only, idempotent and guarded, so a
+        # record failure never breaks the reply. The record
+        # block is separate (blank line) so the prompt
+        # trimmer can reserve it ahead of static blocks.
+        try:
+            _record = update_thread_record(chat_log_path)
+            _record_block = thread_record_block(_record)
+        except Exception:
+            _record_block = ""
+        if _record_block:
+            return _record_block + "\n\n" + recent_block
+        return recent_block
+    except Exception:
+        return ""
+
+
+# ---------------------------------------------------------------------------
+# Rolling thread record (V40.28 THREAD)
+#
+# The recent window, however large, still ends. What must not
+# end is the thread's shape: what was decided, what was
+# corrected (the correction stands), what is still open, and
+# a rolling summary of the older conversation — each entry
+# carrying an exact-log pointer (turn index + date/time +
+# hash) back to the words themselves in runs/chat.jsonl.
+# The record is persisted (self/thread_record.json beside the
+# tree that owns the log), append-only, and never deleted:
+# a superseded decision stays in the record marked as
+# superseded, an open loop stays until a later entry closes
+# it in words. Casual and task turns are kept in separate
+# lanes so a long casual chat cannot bury a task decision
+# and a task run cannot bury the casual thread. Extraction
+# is deterministic (the door finds it); the brain explains
+# and decides in its own words from the record + exact turns.
+# Updating is idempotent: re-scanning the same log adds
+# nothing twice (dedupe on kind + pointer index + hash).
+# ---------------------------------------------------------------------------
+
+THREAD_RECORD_NAME = "thread_record.json"
+_SUMMARY_CHUNK_TURNS = 12
+_ENTRY_MAX_CHARS = 280
+
+_TASK_MARKERS = re.compile(
+    r"\b(build|built|fix|fixed|make|made|write|wrote|code|"
+    r"coding|file|files|run|running|test|tests|testing|"
+    r"install|download|upload|ship|deploy|buy|order|send|"
+    r"email|research|look up|search for|plan|planned|task|"
+    r"project|app|program|script|bug|error|deadline|"
+    r"appointment|meeting|remind|reminder|schedule|"
+    r"workbench|github|drive|kaggle|gpu)\b", re.I)
+_DECISION_RE = re.compile(
+    r"\b(we (?:decided|picked|chose|agreed)|decided on|"
+    r"let'?s go with|go with|the one we (?:picked|chose|"
+    r"decided)|picked for|chose for|it is settled|"
+    r"final choice|we will use|we'?ll use)\b", re.I)
+_CORRECTION_RE = re.compile(
+    r"\b(no wait|i meant|actually,? (?:make|change|it|the)|"
+    r"forget that|scratch that|instead make|make it instead|"
+    r"not that one|change that to|correction:|"
+    r"the other one)\b", re.I)
+_OPEN_LOOP_RE = re.compile(
+    r"\b(still need|still needs|need to|needs to|"
+    r"don'?t forget|remind me|to-?do|unfinished|"
+    r"later we|we still have to|have to finish|"
+    r"not done yet|still open|waiting on|"
+    r"when you get a chance)\b", re.I)
+
+
+def classify_lane(text):
+    """ "task" when the turn is about doing/building/fixing/
+    arranging something, else "casual". A lane is a filing
+    distinction, never a judgment: both lanes are kept and
+    both reach the brain, separately labelled."""
+    return "task" if _TASK_MARKERS.search(text or "") else "casual"
+
+
+def thread_record_path(chat_log_path):
+    """Where the rolling record lives for a chat log:
+    self/thread_record.json in the tree that owns
+    runs/chat.jsonl; beside the log otherwise (tests)."""
+    p = Path(chat_log_path)
+    if p.parent.name == "runs":
+        return p.parent.parent / "self" / THREAD_RECORD_NAME
+    return p.parent / THREAD_RECORD_NAME
+
+
+def _turn_hash(turn):
+    raw = "%s|%s|%s|%s" % (turn.get("date") or "",
+                           turn.get("time") or "",
+                           turn.get("speaker") or "",
+                           turn.get("text") or "")
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _pointer(index, turn):
+    return {"index": index, "date": turn.get("date") or "",
+            "time": turn.get("time") or "",
+            "speaker": turn.get("speaker") or "",
+            "hash": _turn_hash(turn)}
+
+
+def empty_thread_record():
+    return {"version": 1, "entries": [], "summary_chunks": [],
+            "covered_until": -1, "scanned_until": -1,
+            "scanned_hash": ""}
+
+
+def load_thread_record(record_path):
+    """The persisted record, or an empty one. A corrupt file
+    reads as empty here; update_thread_record quarantines it
+    (never deletes) before writing a fresh one."""
+    try:
+        data = json.loads(
+            Path(record_path).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return empty_thread_record()
+        out = empty_thread_record()
+        if isinstance(data.get("entries"), list):
+            out["entries"] = [e for e in data["entries"]
+                              if isinstance(e, dict)]
+        if isinstance(data.get("summary_chunks"), list):
+            out["summary_chunks"] = [
+                c for c in data["summary_chunks"]
+                if isinstance(c, dict)]
+        for key in ("covered_until", "scanned_until"):
+            try:
+                out[key] = int(data.get(key, -1))
+            except (TypeError, ValueError):
+                out[key] = -1
+        out["scanned_hash"] = str(data.get("scanned_hash") or "")
+        return out
+    except Exception:
+        return empty_thread_record()
+
+
+def _extract_entries(turns, start_index=0):
+    """Decision / correction / open-loop entries from turns,
+    deterministic, each with its exact-log pointer and lane.
+    A correction supersedes earlier standing decisions in
+    the same lane (marked, never deleted) when it names the
+    same topic words — conservatively, only on a shared
+    content word, so an unrelated correction never retires
+    a decision it was not about."""
+    entries = []
+    for i, turn in enumerate(turns or [], start=start_index):
+        text = " ".join((turn.get("text") or "").split())
+        if not text:
+            continue
+        lane = classify_lane(text)
+        kinds = []
+        if _CORRECTION_RE.search(text):
+            kinds.append("correction")
+        if _DECISION_RE.search(text):
+            kinds.append("decision")
+        if _OPEN_LOOP_RE.search(text):
+            kinds.append("open_loop")
+        for kind in kinds:
+            entries.append({
+                "kind": kind, "lane": lane,
+                "text": text[:_ENTRY_MAX_CHARS],
+                "pointer": _pointer(i, turn),
+                "status": "standing" if kind == "decision"
+                          else "open" if kind == "open_loop"
+                          else "recorded",
+            })
+    return entries
+
+
+def _summary_chunk(turns, start, end):
+    """One rolling-summary chunk over turns[start:end+1]:
+    an extractive gist (each turn clipped, in order) with
+    the exact-log range pointer. The gist is a signpost,
+    never a replacement: the exact words stay in the log
+    at the pointer."""
+    pieces = []
+    lanes = {"casual": 0, "task": 0}
+    for turn in turns[start:end + 1]:
+        text = " ".join((turn.get("text") or "").split())
+        if not text:
+            continue
+        lanes[classify_lane(text)] += 1
+        who = "you" if turn.get("speaker") == "owner" else "me"
+        pieces.append("%s: %s" % (who, text[:90]))
+    gist = "; ".join(pieces)[:700]
+    first, last = turns[start], turns[end]
+    return {
+        "gist": gist, "lanes": lanes,
+        "pointer": {
+            "start_index": start, "end_index": end,
+            "start_date": first.get("date") or "",
+            "start_time": first.get("time") or "",
+            "end_date": last.get("date") or "",
+            "end_time": last.get("time") or "",
+            "hash": hashlib.sha256(
+                "|".join(_turn_hash(t)
+                         for t in turns[start:end + 1]
+                         ).encode("utf-8")).hexdigest()[:16],
+        },
+    }
+
+
+def update_thread_record(chat_log_path, turns=None,
+                         record_path=None):
+    """Fold the chat log into the persisted rolling record
+    and return it. Append-only and idempotent; never
+    deletes an entry or a chunk; a corrupt record file is
+    quarantined aside (kept), never overwritten from blank.
+    Never raises — on any failure the in-memory record is
+    returned and the reply path carries on."""
+    try:
+        if turns is None:
+            turns = load_turns(chat_log_path)
+        path = Path(record_path) if record_path else \
+            thread_record_path(chat_log_path)
+        # Corrupt-file guard: existing unreadable bytes are
+        # moved aside, never destroyed.
+        if path.exists():
+            try:
+                json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                try:
+                    kept = path.with_name(
+                        path.name + ".corrupt-"
+                        + hashlib.sha256(
+                            path.read_bytes()).hexdigest()[:8])
+                    if not kept.exists():
+                        os.replace(path, kept)
+                except Exception:
+                    return load_thread_record(path)
+        record = load_thread_record(path)
+        seen = {(e.get("kind"),
+                 (e.get("pointer") or {}).get("index"),
+                 (e.get("pointer") or {}).get("hash"))
+                for e in record["entries"]}
+        # Append-only fast path: only scan turns past the
+        # last scanned pointer, verified by its hash. A log
+        # that shrank or changed under the pointer rescans
+        # whole (dedupe keeps it idempotent, nothing is
+        # ever removed from the record).
+        scanned = record.get("scanned_until", -1)
+        if 0 <= scanned < len(turns) and \
+                record.get("scanned_hash") == \
+                _turn_hash(turns[scanned]):
+            scan_from = scanned + 1
+        elif scanned >= len(turns) and turns and \
+                record.get("scanned_hash") == \
+                _turn_hash(turns[-1]):
+            scan_from = len(turns)
+        else:
+            scan_from = 0
+        fresh = [e for e in _extract_entries(
+                    turns[scan_from:], start_index=scan_from)
+                 if (e["kind"], e["pointer"]["index"],
+                     e["pointer"]["hash"]) not in seen]
+        if turns:
+            record["scanned_until"] = len(turns) - 1
+            record["scanned_hash"] = _turn_hash(turns[-1])
+        if fresh:
+            record["entries"].extend(fresh)
+            record["entries"].sort(
+                key=lambda e: (e.get("pointer") or {})
+                .get("index", 0))
+            # Corrections retire same-lane, same-topic
+            # standing decisions — marked, never deleted.
+            for entry in fresh:
+                if entry.get("kind") != "correction":
+                    continue
+                corr_words = content_words(entry.get("text") or "")
+                for other in record["entries"]:
+                    if other.get("kind") != "decision" or \
+                            other.get("status") != "standing" or \
+                            other.get("lane") != entry.get("lane"):
+                        continue
+                    if (other.get("pointer") or {}).get(
+                            "index", 0) >= \
+                            (entry.get("pointer") or {}).get(
+                                "index", 0):
+                        continue
+                    if corr_words & content_words(
+                            other.get("text") or ""):
+                        other["status"] = "superseded"
+                        other["superseded_by"] = \
+                            entry.get("pointer")
+        # Rolling summary over turns that have left the
+        # recent window and are not covered yet.
+        covered = record.get("covered_until", -1)
+        horizon = len(turns) - RECENT_MAX_TURNS - 1
+        changed = bool(fresh) or scan_from < len(turns)
+        while covered < horizon:
+            end = min(covered + _SUMMARY_CHUNK_TURNS, horizon)
+            record["summary_chunks"].append(
+                _summary_chunk(turns, covered + 1, end))
+            covered = end
+            changed = True
+        record["covered_until"] = covered
+        if changed:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(record, indent=2),
+                           encoding="utf-8")
+            os.replace(tmp, path)
+        return record
+    except Exception:
+        try:
+            return load_thread_record(
+                record_path or thread_record_path(chat_log_path))
+        except Exception:
+            return empty_thread_record()
+
+
+def _pointer_label(pointer):
+    pointer = pointer or {}
+    when = " ".join(x for x in (pointer.get("date") or "",
+                                pointer.get("time") or "")
+                    if x).strip()
+    return "[log #%s%s]" % (pointer.get("index", "?"),
+                            (" " + when) if when else "")
+
+
+def thread_record_block(record, max_chars=1400):
+    """The rolling record as a labelled prompt block:
+    standing decisions, corrections and open loops (casual
+    and task lanes labelled separately), then the latest
+    rolling-summary chunks — every line with its exact-log
+    pointer. "" when the record is empty. Fitted newest-
+    first into max_chars; corrections/decisions/open loops
+    outlive summary gist. Never raises."""
+    try:
+        entries = [e for e in (record or {}).get("entries", [])
+                   if isinstance(e, dict)]
+        chunks = [c for c in
+                  (record or {}).get("summary_chunks", [])
+                  if isinstance(c, dict) and c.get("gist")]
+        if not entries and not chunks:
+            return ""
+        header = ("Thread record — rolling summary, decisions, "
+                  "corrections and open loops from our whole "
+                  "conversation (pointers are exact chat-log "
+                  "turns; a correction stands over what it "
+                  "corrected):")
+        lines = []  # (keep_priority, order, text)
+        order = 0
+        for kind, label, pri in (
+                ("correction", "Correction", 3),
+                ("decision", "Decision", 3),
+                ("open_loop", "Open loop", 3)):
+            picked = [e for e in entries
+                      if e.get("kind") == kind and
+                      e.get("status") != "superseded"][-4:]
+            for e in picked:
+                order += 1
+                lines.append((pri, order,
+                              "- %s (%s thread) %s: %s"
+                              % (label, e.get("lane") or "casual",
+                                 _pointer_label(e.get("pointer")),
+                                 e.get("text") or "")))
+        for chunk in chunks[-2:]:
+            order += 1
+            ptr = chunk.get("pointer") or {}
+            lines.append((1, order,
+                          "- Rolling summary [log #%s-#%s %s]: %s"
+                          % (ptr.get("start_index", "?"),
+                             ptr.get("end_index", "?"),
+                             ptr.get("start_date") or "",
+                             chunk.get("gist") or "")))
+        # Newest/highest-priority first into the budget,
+        # rendered in record order.
+        kept, used = [], len(header)
+        for pri, ord_, line in sorted(
+                lines, key=lambda t: (-t[0], -t[1])):
+            if kept and used + len(line) + 1 > max_chars:
+                continue
+            kept.append((ord_, line))
+            used += len(line) + 1
+        if not kept:
+            return ""
+        kept.sort()
+        return "\n".join([header] + [line for _o, line in kept])
+    except Exception:
+        return ""
+
+
+def decide_thread_context(text, chat_log_path=None,
+                          max_chars=900):
+    """Compact thread context for the decide brain: only on
+    a referential follow-up or correction (the turns whose
+    meaning lives in the thread — "do that again", "change
+    that to blue", "the other one"), the last few exact
+    turns plus the record's decisions/corrections/open
+    loops, capped short for the small decide brain.
+    Ordinary turns get "" — the decide prompt is unchanged
+    for them. Never raises."""
+    try:
+        if not chat_log_path or not is_referential_followup(text):
+            return ""
+        turns = load_turns(chat_log_path)
+        current = (text or "").strip()
+        if turns and current and \
+                turns[-1].get("speaker") != "helper" and \
+                (turns[-1].get("text") or "").strip() == current:
+            turns = turns[:-1]
+        lines = ["Thread context (what this turn points back "
+                 "to — decide from this, not from a guess):"]
+        for turn in turns[-4:]:
+            who = "owner" if turn.get("speaker") == "owner" \
+                else turn.get("speaker") or "helper"
+            lines.append("- %s: %s" % (
+                who, " ".join(
+                    (turn.get("text") or "").split())[:200]))
+        record = update_thread_record(chat_log_path, turns=turns)
+        block = thread_record_block(record, max_chars=500)
+        if block:
+            lines.append(block)
+        out = "\n".join(lines)
+        return out[:max_chars] if len(lines) > 1 else ""
     except Exception:
         return ""

@@ -641,7 +641,8 @@ def test_summary_teaches_v36_means():
 def test_summary_teaches_v36_do_channel_try_and_decider():
     # When to act right there in chat, when to plan on its own
     # first and then do it, when to make a way — plus TRY
-    # (best guess, said plainly) and the bigger brain picking
+    # (ask plainly, never guess the meaning — V40.28) and the
+    # bigger brain picking
     # when the small one is unsure.
     summary = cap.build_capabilities_summary(SOME_ON)
     assert "do it right there when it is a small thing you can " \
@@ -652,7 +653,9 @@ def test_summary_teaches_v36_do_channel_try_and_decider():
     assert "no waiting on the owner to say yes to the plan" \
         in summary
     assert "make a way with the workbench" in summary
-    assert "try your best guess and say so plainly" in summary
+    assert "ask them plainly what they mean instead of guessing" \
+        in summary
+    assert "best guess" not in summary
     assert "the bigger brain can pick for you" in summary
     # The old plan-approval wording is gone from the teaching.
     assert "plan is approved" not in summary
@@ -676,7 +679,9 @@ def test_answer_teaches_v36_means_and_do_channel():
     assert "I plan it out on my own first" in answer
     assert "no waiting on you to say yes to the plan" in answer
     assert "I make a way with the workbench" in answer
-    assert "I try my best guess and say so plainly" in answer
+    assert "I ask you plainly what you mean instead of guessing" \
+        in answer
+    assert "best guess" not in answer
     assert "the bigger brain can pick for me" in answer
     assert "plan is approved" not in answer
     # The switch list quotes the same App control explanation,

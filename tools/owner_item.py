@@ -1,4 +1,6 @@
-"""Owner identification by ITEM (Wave B, V40.11).
+"""NOT LIVE YET (V40.28): no live caller in main/gui/chat; live owner checks do not consult this.
+
+Owner identification by ITEM (Wave B, V40.11).
 
 Bunny's design (brief, "How Wren knows its owner", Dec 8, 2026):
 the owner is known by an ITEM, not by a device — she rejected the

@@ -5,6 +5,15 @@ and the GUI (gui/app.py) need, so the two cannot drift apart.
 These are pure functions of a switches dict — they import
 nothing from gui or main, so either side can use them.
 
+Switch defaults note (V40.28): there is still no single
+registry home for the defaults themselves — main.py
+(_DEFAULT_SWITCHES) and gui/switches_info.py (_DEFAULTS) each
+hold a copy, and moving both onto one import needs main.py,
+which was another worker's file this tier. Until then
+tests/test_v4028_layout.py guards the copies against drift
+(they must match exactly, except gui-only "multimodel").
+This module remains the one home for derived predicates.
+
 eyes_free_active(switches): Eyes-free mode is EFFECTIVE only
 when the eyes_free switch is on. eyes_free ORs into the
 voice, screen-watch and look-and-talk gates, adding the

@@ -217,7 +217,17 @@ FEATURES = {
             "none, the permission gate has none, and the safety "
             "floor has none. The permission gate passes "
             "everything Wren does on its own through it first: "
-            "it asks first, then allows."),
+            "it asks first, then allows. Some built parts are "
+            "not live yet and no switch makes them run: body "
+            "sim, body task learning, connected-systems "
+            "learning, the NVDA bridge, owner-item "
+            "recognition, and reach-out sending — turning "
+            "the reach-out switch on by itself sends nothing, "
+            "because no live part proposes a reach-out yet. "
+            "The initiative switch gates self-started standing "
+            "tasks, change-watch suggestions, taught-sound "
+            "self-storing, and the self-access initiative "
+            "gate; it is not a general start-anything engine."),
         "fallback": (
             "Switches live on the Switches tab. Master is the "
             "main on/off (default ON) — when it is off, everything "

@@ -1,11 +1,8 @@
-# Wren V40.27 (Bunny's copy)
+# Wren V40.28 (Bunny's copy)
 
-## Which download do I pick?
+## Layout and honesty pass (V40.28)
 
-- **Windows PC:** download **wren-v40.27-pc.zip** (about 695 MB). Unzip it, open the folder, and double-click `install-wren.bat`.
-- **Linux:** download **wren-v40.27-linux.zip** (about 688 MB). Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
-- You do **not** need both — each one is the whole Wren for that system.
-- **wren-v40.27-all-in-one.zip** (about 20 MB) is the small single-file/code one, without the bundled offline extras.
+Old patch notes and old test write-ups moved from the top folder to `docs/history/` (they are history, not current behaviour). Seven built-but-not-wired parts are now labelled plainly as not live yet in `SWITCHES_AND_FEATURES.md`, the Switches tab, and help: body sim, body task learning, connected-systems learning, the NVDA bridge, owner-item recognition, reach-out sending, and the tool-call check (tests only). Turning the reach-out switch on by itself sends nothing — no live part proposes a reach-out yet. Packaging must exclude `projects/personal/` (see the V40.28 builder note).
 
 ## Plain-language asks (V40.27)
 
@@ -59,7 +56,7 @@ receive-only — no transmitting, no decrypting, no decoding of
 private communications. No SDR hardware here means analysis works
 from IQ files; GNU Radio is not bundled (it needs a system install),
 so `.grc` files are generated, not run. See `research/SDR_SIGNALS.md`
-and `TESTS_SDR_V4.md`.
+and `docs/history/TESTS_SDR_V4.md`.
 
 **Tips:** put your words in quotes (`"..."`). One command, one answer.
 If it says **NO BRAIN LOADED**, Wren is fine — it just has no model file
@@ -88,7 +85,7 @@ learn-new-things with a hard say-so gate (`learn <topic>
 told to). New commands: `memory verify | search | cold |
 forget | people`. `talk` now learns and corrects first, then
 retrieves live memories as context for the brain. See
-`TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
+`docs/history/TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
 failures, refusal gate still 30/30). Honest limits: retrieval
 is keyword-only until Bunny picks an embedder model; no live
 search is wired; learning-by-watching is not built (downtime
@@ -101,7 +98,7 @@ now detects both `llama-server` and the current `llama.exe`
 (`llama serve`) on Windows; `tools/ollama.py` wires a local Ollama
 over HTTP as an optional backend (`brain generate --backend ollama`);
 `brain vision --image <file> --text "..."` sends a local image to a
-vision model started with `--mmproj`. See `TESTS_PHASE7.md` for the
+vision model started with `--mmproj`. See `docs/history/TESTS_PHASE7.md` for the
 verbatim test outputs. Honest limits, unchanged in kind: the Windows
 run itself is still unproven until Bunny runs it on her T430; no
 real Ollama server and no real vision model was run here — those two
@@ -123,7 +120,7 @@ installed here), `research/TEACHING_NOTE.md`. See also
 fixed, clean-copy end-to-end test passed.** Two real Phase 4-style
 bugs were found and fixed: the router never routed to the uncensored
 reasoner the guide recommended, and a vision route never checked for
-the mmproj file vision needs to see. See `TESTS_PHASE6.md` for the
+the mmproj file vision needs to see. See `docs/history/TESTS_PHASE6.md` for the
 verbatim test outputs. No large model was downloaded in Phase 6
 (the sandbox cannot fit one alongside the 1B model) — the reasoner
 and vision rows are verified file listings, not runs. Nothing from
@@ -131,14 +128,14 @@ Phases 1–5 was removed.
 
 **Phase 5 (2026-11-03): clean-copy generation proven, refusal
 gate tightened, Windows checklist written.** See
-`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+`docs/history/TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
 gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
 step-by-step Windows try-out (NOT run on Windows yet).
 Nothing from Phases 1–4 was removed.
 
 **Phase 5 (2026-11-03): clean-copy generation proven, refusal
 gate tightened, Windows checklist written.** See
-`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+`docs/history/TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
 gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
 step-by-step Windows try-out (NOT run on Windows yet).
 Nothing from Phases 1–4 was removed.
@@ -146,7 +143,7 @@ Nothing from Phases 1–4 was removed.
 **Phase 3 (2026-11-03): a real brain, actually run.** Everything
 from Phases 1–2, PLUS a wired local runner (`tools/runner.py`,
 llama-server, localhost only) and a real generation test with
-Dolphin 1B Q4_K_M. See `TESTS_PHASE3.md` for the verbatim
+Dolphin 1B Q4_K_M. See `docs/history/TESTS_PHASE3.md` for the verbatim
 outputs. Same free-person design, same boundaries — nothing
 from Phases 1–2 was removed, and one real bug was fixed:
 `talk` now enforces the master switch (it did not, before).
@@ -169,7 +166,7 @@ python3 main.py brain generate --task chat --text "What is 2+2? Answer with just
 python3 main.py talk "Say hello in one short sentence."
 ```
 
-Real Phase 3 outputs (this sandbox only, see TESTS_PHASE3.md):
+Real Phase 3 outputs (this sandbox only, see docs/history/TESTS_PHASE3.md):
 "2+2?" → `4`. "What is a helper AI for?" →
 `A helper AI is an assistant or tool designed to provide
 information, support, and assistance to users in their daily
@@ -184,7 +181,7 @@ run would be a worse copy, not a better one.
 **Phase 2 (2026-11-03):** everything from the starter, PLUS the model
 router, `MODEL_GUIDE.md`, and `THINKING.md`. Same tree, same free-person
 design, same boundaries — nothing from Phase 1 was removed. See
-`TESTS_PHASE2.md` for the live Phase 2 tests.
+`docs/history/TESTS_PHASE2.md` for the live Phase 2 tests.
 
 ## Taught sound memory (V40.16)
 
@@ -428,7 +425,7 @@ python3 main.py talk "hello"
   timeline). Live capture needs `--confirm` in the command, a local
   interface, tcpdump, and the raw-socket privilege — otherwise it
   refuses plainly. Reports save as plain files under `projects/`.
-  See TESTS_NETWORK_V4.md.
+  See docs/history/TESTS_NETWORK_V4.md.
 - Online research (V5, gated by the `network` switch, needs
   internet): web search via DuckDuckGo Lite (free, no key) and
   page fetching with stdlib urllib — search and fetch only, never
@@ -512,7 +509,7 @@ digest is the consolidation pass, giving turns the live path
 stored nothing from a second chance in context (a topic repeated
 across the buffer counts), and it never stores the same turn
 twice. Master OFF stops the loop entirely. See
-`TESTS_PHASE9.md` for the tests and the live proof.
+`docs/history/TESTS_PHASE9.md` for the tests and the live proof.
 
 ## What it does NOT do
 - It does NOT break out of Muse safeguards, attack systems without

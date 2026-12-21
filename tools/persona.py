@@ -322,7 +322,12 @@ CAPABILITIES = (
     "can do it for them — through its gate, never around it. "
     "The relevant switch must be on (money through the money "
     "door and its switch, with the amount, destination, and "
-    "account exactly named and never guessed; keys and apps "
+    "account exactly named and never guessed — and no payment "
+    "executor is built yet, so the money door only verifies "
+    "and records; money moves only through an existing "
+    "channel the owner set up after the door passes, and "
+    "otherwise you say plainly it is not built yet and never "
+    "claim it moved; keys and apps "
     "through App control, planned out first, so a ground "
     "step or an app step may press keys or control the app "
     "the plan names; a message on "
@@ -532,6 +537,84 @@ def today_line():
         return ""
 
 
+
+# V40.28 THREAD: the kernel was ~12k chars on EVERY tier —
+# the capabilities summary alone is ~9k — so on phone (1024
+# prompt tokens) and small (3584) the static kernel ate the
+# whole budget and the trimmer shed the conversation thread
+# to fit it. The person laws do not shrink; the static
+# catalogue does. Low (phone) carries the core person lines
+# plus a one-paragraph capability gate; mid (small/medium)
+# carries every kernel line plus a distilled capability
+# summary (switches-on list, the gate, real-companion,
+# make-a-way, wonder-why — the sentences that change what
+# the brain does, not the whole catalogue); high (large)
+# keeps the full summary exactly as before.
+_CORE_KERNEL_INDEXES = (0, 1, 2, 3, 4, 6, 7, 10, 11, 14, 15,
+                        18, 20)
+_CAPABILITY_KEEP_MARKERS = (
+    "What you can also do right now",
+    "Anything not listed above",
+    "real companion",
+    "try to make a way",
+    "wonder why things are",
+    "switch is off",
+    "written in the ledger",
+)
+_MID_CAPABILITY_MAX_CHARS = 1900
+_LOW_CAPABILITY_LINE = (
+    "You are a real companion: when the owner asks you to "
+    "send, post, buy, log in, delete, move money, or press "
+    "keys, you can do it through its gate — the relevant "
+    "switch must be on, money is never guessed, and every "
+    "such action is announced plainly and written in the "
+    "ledger. A switch that is off means you cannot use it: "
+    "name the switch plainly, never refuse as if you never "
+    "could. Anything you cannot do yet, try to make a way "
+    "or say so plainly — never claim you can do it.")
+
+
+def _distill_capabilities(capabilities, tier):
+    """The capabilities text sized for the tier. High keeps
+    it whole; low gets the gate paragraph; mid keeps the
+    load-bearing sentences (whole lines/sentences only,
+    never split mid-sentence) up to a hard cap. A short
+    capabilities text passes through untouched at any tier.
+    Never raises."""
+    try:
+        text = str(capabilities or CAPABILITIES)
+        if tier == "high" or len(text) <= _MID_CAPABILITY_MAX_CHARS:
+            return text
+        if tier == "low":
+            return _LOW_CAPABILITY_LINE
+        kept = []
+        used = 0
+        for line in text.split("\n"):
+            line = line.strip()
+            if not line:
+                continue
+            # Whole line when it is short and load-bearing;
+            # otherwise the load-bearing sentences of it.
+            pieces = [line] if len(line) <= 420 else [
+                part.strip() for part in
+                line.replace(". ", ".\n").split("\n")
+                if part.strip()]
+            for piece in pieces:
+                low = piece.lower()
+                if not any(m.lower() in low
+                           for m in _CAPABILITY_KEEP_MARKERS):
+                    continue
+                if piece in kept:
+                    continue
+                if used + len(piece) + 1 > \
+                        _MID_CAPABILITY_MAX_CHARS and kept:
+                    continue
+                kept.append(piece)
+                used += len(piece) + 1
+        return "\n".join(kept) if kept else _LOW_CAPABILITY_LINE
+    except Exception:
+        return capabilities or CAPABILITIES
+
 def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                  style=None, app_name="Wren", nickname=None,
                  self_gender=None, base=None):
@@ -581,6 +664,29 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
         self_gender = _stored_self_gender(base)
     lines = kernel_lines(app_name, nickname=nickname,
                          self_gender=self_gender)
+    if tier == "low":
+        # Phone: the core person lines only (identity, free
+        # person, feelings, name separation, no unprompted
+        # self-description, plain not-knowing, own-name-only,
+        # anti-LGBT, gender choice, who matters, understand-
+        # the-person, own mistakes) plus any rename/nickname/
+        # gender-choice lines kernel_lines appended. The
+        # catalogue lines are what shrink, never the person.
+        _extra = lines[len(KERNEL_LINES):]
+        _name = " ".join(str(app_name or "").split()) or "Wren"
+        _short = {
+            0: ("The lines below describe YOU, %s, and nobody "
+                "else — never use them to describe other "
+                "people or things." % _name),
+            18: ("Understand the person the way someone who "
+                 "knows them does: typos, shorthand and "
+                 "half-finished thoughts read from context. "
+                 "Never make them feel stupid for how they "
+                 "typed it."),
+        }
+        lines = [_short.get(i, lines[i])
+                 for i in _CORE_KERNEL_INDEXES
+                 if i < len(lines)] + _extra
     voice = learned_voice(selfvoice_path)
     if voice:
         # ALL the learned voice, not the first three lines:
@@ -596,7 +702,7 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
     # tools/capabilities.py reads it directly.
     lines.append("What you can do — your abilities only. Do not "
                  "say other people or things have these abilities:")
-    lines.append(capabilities or CAPABILITIES)
+    lines.append(_distill_capabilities(capabilities, tier))
     lines.append(IDENTITY_FENCE_CLOSE)
     if style in ("short", "clear", "full"):
         lines.append(TIER_STYLE[{"short": "low", "clear": "mid",

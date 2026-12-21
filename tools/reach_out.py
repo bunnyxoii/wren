@@ -1,4 +1,6 @@
-"""Reach out (V40.10, Gate 3): Wren contacting a person on
+"""NOT LIVE YET (V40.28): no live caller proposes a reach-out; the switch alone sends nothing.
+
+Reach out (V40.10, Gate 3): Wren contacting a person on
 its own initiative — the social half of initiative.
 
 The gate is the reach_out switch (default OFF) + the hard

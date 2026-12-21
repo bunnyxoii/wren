@@ -112,7 +112,9 @@ def promote_to_profile(store, profile=None, today=None):
     (promoted_texts, profile). The profile is the store's own
     profile dict (words + pinned list); callers save it."""
     profile = profile if isinstance(profile, dict) else {}
-    pinned = profile.setdefault("pinned", [])
+    if not isinstance(profile.get("pinned"), list):
+        profile["pinned"] = []
+    pinned = profile["pinned"]
     have = {p.get("text") for p in pinned if isinstance(p, dict)}
     promoted = []
     if isinstance(store, dict):
@@ -140,6 +142,10 @@ def build_profile_block(profile, tier="mid"):
               if isinstance(p, dict) and p.get("text")]
     if not pinned:
         return ""
+    # Route tiers and kernel tiers both reach here
+    # (phone/small/medium/large and low/mid/high).
+    tier = {"phone": "low", "small": "mid",
+            "medium": "mid", "large": "high"}.get(tier, tier)
     cap = PROFILE_CHAR_CAPS.get(tier, PROFILE_CHAR_CAPS["mid"])
     lines = ["About you (things that stay true):"]
     used = len(lines[0])
@@ -219,6 +225,8 @@ def build_user_model_block(people, corrections, tier="mid", store=None):
     back to). "" when there is nothing to say. Never
     raises."""
     try:
+        tier = {"phone": "low", "small": "mid",
+                "medium": "mid", "large": "high"}.get(tier, tier)
         cap = PROFILE_CHAR_CAPS.get(tier, PROFILE_CHAR_CAPS["mid"])
         sections = []
         # Relationships: name + first note, most-mentioned

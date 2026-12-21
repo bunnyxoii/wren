@@ -8,7 +8,7 @@ SLOT LOGIC — registry, status, state machine, clamps, refusal
 paths — not that a multi-GB model generates. Live proof against
 real models is out of reach in this sandbox (no torch, no model
 files, 7.75 GiB RAM — below the gate's 8 GiB floor; see
-TESTS_SLOTS_V5.md). Tests never write state into the tree's
+docs/history/TESTS_SLOTS_V5.md). Tests never write state into the tree's
 self/ — switches files and model dirs live in tmp dirs, and the
 CLI tests patch the slot functions instead of starting servers.
 """

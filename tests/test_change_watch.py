@@ -459,7 +459,7 @@ def test_reflection_no_brain_invents_nothing(tmp_path):
 def test_prompts_check_every_angle():
     prompt = cw.reassess_prompt(
         [cw.signal("environment", "x")], goal="g")
-    for angle in ("Bunny's side", "future-you",
+    for angle in ("the owner's side", "future-you",
                   "opposite explanation", "missing"):
         assert angle in prompt
     seen = []

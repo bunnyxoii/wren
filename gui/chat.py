@@ -85,6 +85,28 @@ def brain_fallback_reply(generate_fn=None):
     return phrase_in_own_words("fallback", "", generate_fn=generate_fn)
 
 
+def explain_door_reply(text, reply, enabled=True):
+    """Door finds it, brain explains it (V40.28): one major door
+    result through the say_it chokepoint. Returns the
+    explain_door_result dict — brain words by default when a
+    model is routed, the canned wording labelled
+    source="canned_fallback" when no brain is available.
+    ``enabled=False`` (a tmp-tree/test turn — see chat_turn)
+    keeps the canned wording, labelled, without calling a
+    brain the turn was never wired to. Never raises; a
+    failure leaves the door's words as they were, labelled
+    canned."""
+    if not enabled:
+        return {"text": reply, "source": "canned_fallback",
+                "brain_attempted": False}
+    try:
+        from tools import say_it as _say
+        return _say.explain_door_result_with_brain(text, reply, brain)
+    except Exception:
+        return {"text": reply, "source": "canned_fallback",
+                "brain_attempted": False}
+
+
 def _log_chat(speaker, text, chat_log_path=None, project=None,
               legs=None):
     """Append one turn to runs/chat.jsonl. A failed append is
@@ -973,7 +995,8 @@ def _tree_base(paths):
 
 
 def chat_turn(text, paths=None, owner_rec=None, attachments=None,
-              name_flow=None, reply_to_name=None, body_profile=None):
+              name_flow=None, reply_to_name=None, body_profile=None,
+              explain_doors=None):
     """Run one owner turn and return a result dict:
 
     {"ok": True, "reply": str, "rule_only": bool,
@@ -1006,6 +1029,15 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
     handle() returns handled=False unless the turn names a
     face in view.
     """
+    # Door-result explaining (V40.28) is on for a production
+    # turn (no test paths — the live tree, the live brain).
+    # A tmp-tree turn keeps the canned door wording, labelled
+    # reply_source="canned_fallback", unless the caller opts
+    # in with explain_doors=True (and wires a brain): a test
+    # turn must never load a real model just because a door
+    # answered.
+    if explain_doors is None:
+        explain_doors = paths is None
     paths = paths or {}
     text = (text or "").strip()
     if not text:
@@ -1041,7 +1073,7 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 call()
             except OSError:
                 pass
-        if profile.get("words"):
+        if fm.profile_has_content(profile):
             try:
                 fm.save_profile(profile, paths.get("profile"))
             except OSError:
@@ -1083,11 +1115,15 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
         # The confirmation reply is a message Wren sends the
         # owner — it gets its own chat row too, or it vanishes
         # from the history the moment the window closes.
-        _log_chat("helper", note_result["reply"], paths.get("chat_log"))
+        _explained = explain_door_reply(text, note_result["reply"],
+                                   enabled=explain_doors)
+        _log_chat("helper", _explained["text"], paths.get("chat_log"))
         if note_result["action"] == "stored":
             _save_all()
-        return {"ok": True, "reply": note_result["reply"],
-                "rule_only": False, "model": None, "curiosity": None,
+        return {"ok": True, "reply": _explained["text"],
+                "rule_only": _explained["source"] == "canned_fallback",
+                "reply_source": _explained["source"],
+                "model": None, "curiosity": None,
                 "correction": False, "error": None}
     # Who is talking (V15, #22; Stage 5 S7 owner recognition):
     # the owner says who is talking in plain words. A guest
@@ -1234,11 +1270,24 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
     _cmd_reply = _handle_command_turn(text, store, people, day, paths,
                                       speaker=_trust_speaker)
     if _cmd_reply is not None:
+        # Door finds it, brain explains it (V40.28): the whole
+        # command chain is the major door handlers, and this is
+        # their one chokepoint — the brain explains the result
+        # in its own words by default; the canned wording is
+        # only the labelled fallback (reply_source/rule_only)
+        # when no brain is available. Empty stays empty (the
+        # listen mode's deliberate silence).
+        _explained = explain_door_reply(text, _cmd_reply,
+                                   enabled=explain_doors)
         _log_chat("owner", text, paths.get("chat_log"),
                   project=projectmod.current_slug())
-        _log_chat("helper", _cmd_reply, paths.get("chat_log"))
-        return {"ok": True, "reply": _cmd_reply,
-                "rule_only": False, "model": None, "curiosity": None,
+        if _explained["text"]:
+            _log_chat("helper", _explained["text"],
+                      paths.get("chat_log"))
+        return {"ok": True, "reply": _explained["text"],
+                "rule_only": _explained["source"] == "canned_fallback",
+                "reply_source": _explained["source"],
+                "model": None, "curiosity": None,
                 "correction": False, "error": None}
     # Introductions (Fix 4): explicit introductions record the
     # person, so the next turn knows who this is. Every intro in
@@ -1303,10 +1352,15 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
         _reply = corr["reply_text"]
         if learned.get("ask_back"):
             _reply = _reply + " " + learned["ask_back"]
+        _explained = explain_door_reply(text, _reply,
+                                   enabled=explain_doors)
+        _reply = _explained["text"]
         _log_chat("helper", _reply, paths.get("chat_log"))
         _soak_after_turn(text, True, day, paths)
         return {"ok": True, "reply": _reply,
-                "rule_only": False, "model": None, "curiosity": None,
+                "rule_only": _explained["source"] == "canned_fallback",
+                "reply_source": _explained["source"],
+                "model": None, "curiosity": None,
                 "correction": True, "error": None}
     # memory_write OFF means nothing is filed this turn — the
     # words are still in the chat log, just not in memory.
@@ -1465,14 +1519,23 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
         # style, exactly as before. Guarded, like the rest of
         # this block — a failure leaves the prompt as it was.
         _style = None
+        _guide_block = ""
+        _steer = {}
         try:
             from tools import self_guide as _guidemod
             _steer = _guidemod.steer(text, tier=_tier,
                                      switches=_sw,
                                      base=_tree_base(paths))
             _style = _steer.get("tone")
+            # Guide steering consumed (V40.28): swearing,
+            # dearest, recent actions and the self-question
+            # injection ride in the prompt too — steer() used
+            # to compute them and this path dropped all but
+            # the tone. Empty when the guide is off (Master).
+            _guide_block = _guidemod.steering_block(_steer)
         except Exception:
             _style = None
+            _guide_block = ""
         _profile_block = tiersmod.build_profile_block(profile, tier=_tier)
         # Situation model (Nov 21, deeper understanding,
         # direction 1): what is going on, in plain lines, rides
@@ -1481,12 +1544,17 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
         # record of the situation instead of from what the
         # brain happens to hold. Empty when nothing is
         # recorded. Guarded, like the rest of this block.
-        try:
-            from tools import dialogue_state as _dsmod
-            _situation_block = _dsmod.situation_text(
-                base=_tree_base(paths))
-        except Exception:
-            _situation_block = ""
+        # The situation the guide already read this turn —
+        # consumed from steer(), not re-read behind its back.
+        _situation_block = (_steer.get("situation") or "") \
+            if isinstance(_steer, dict) else ""
+        if not _situation_block:
+            try:
+                from tools import dialogue_state as _dsmod
+                _situation_block = _dsmod.situation_text(
+                    base=_tree_base(paths))
+            except Exception:
+                _situation_block = ""
         # Day ahead (V40.10, Gate 4): one line — the next
         # event only ("Next: dentist, 2pm") — in the trimmable
         # context region beside the situation, shedding before
@@ -1574,7 +1642,7 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + "\n\n" + prompt
+        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + "\n\n" + prompt
     except Exception:
         pass
     _save_last_cited(used_ids, paths.get("last_cited"))
@@ -2065,7 +2133,7 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 base=_tree_base(paths))
     except Exception:
         pass
-    if profile.get("words"):
+    if fm.profile_has_content(profile):
         try:
             fm.save_profile(profile, paths.get("profile"))
         except OSError:

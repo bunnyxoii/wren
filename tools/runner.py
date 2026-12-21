@@ -102,12 +102,12 @@ Deliberate choices, recorded so a later reader can see why:
   The Windows run itself is UNPROVEN until Bunny runs it on her
   T430 — the serve-mode command line is proven here only through
   a shim that logs argv and starts the real Linux server (see
-  TESTS_PHASE7.md). Do not claim a Windows generation happened.
+  docs/history/TESTS_PHASE7.md). Do not claim a Windows generation happened.
 - Vision (Phase 7): generate_vision() starts the same server with
   `--mmproj <projector>` and posts to the OpenAI-compatible
   /v1/chat/completions endpoint with the image as a base64 data
   URI. No vision model was run here (none on disk) — see
-  TESTS_PHASE7.md for what was proven (argv, payload shape,
+  docs/history/TESTS_PHASE7.md for what was proven (argv, payload shape,
   response parsing, cleanup) and what was not (a real VL model
   actually seeing).
 - Multi-model (V4): the server is still one-model-per-process —
@@ -125,7 +125,7 @@ Deliberate choices, recorded so a later reader can see why:
   inside one process tree; this build does NOT use it, because
   it would replace the no-long-lived-server guarantee with a
   persistent dispatcher and needs its own testing first (see
-  TESTS_MULTIMODEL_V4.md for the research verdict).
+  docs/history/TESTS_MULTIMODEL_V4.md for the research verdict).
 """
 import base64
 import hashlib

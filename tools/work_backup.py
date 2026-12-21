@@ -46,7 +46,7 @@ invoked, the daily check looks at the newest backup's date;
 when a day has passed since the last backup, it backs up then
 and says so. A manual ``backup now`` always exists too. The
 coordinator wires the check into the CLI entry point and the
-GUI launch (see PATCH_TRACKER_BACKUP.md); until then the check
+GUI launch (see docs/history/docs/history/PATCH_TRACKER_BACKUP.md); until then the check
 is one call: ``daily_check()``.
 
 Rotation: the last 7 backups are kept. When an 8th is made,
@@ -68,7 +68,7 @@ exists here is left alone.
 Gating: master off blocks every write here
 (backup, prune, restore), plainly — master off means nothing
 is written. The proposed ``auto_backup`` switch (see
-PATCH_TRACKER_BACKUP.md) gates the automatic daily check only,
+docs/history/PATCH_TRACKER_BACKUP.md) gates the automatic daily check only,
 once the coordinator adds it; a manual backup still runs when
 that switch is off, because the owner asked for it out loud.
 A missing key reads as on, so backups work before the switch

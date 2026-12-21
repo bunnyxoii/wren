@@ -1,4 +1,6 @@
-"""Sim-to-real scaffolding (V40.11, Wave D) — Dec 8 report.
+"""NOT LIVE YET (V40.28): no live caller in main/gui/chat; scaffolding only.
+
+Sim-to-real scaffolding (V40.11, Wave D) — Dec 8 report.
 
 The layer training plugs into. NO actual RL training runs in this
 build: training runs happen on the Kaggle GPU lane later (V40.12).

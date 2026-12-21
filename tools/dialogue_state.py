@@ -113,9 +113,55 @@ def _clean_situation(raw):
     return out
 
 
+# V40.28 THREAD: casual and task state are separate lanes.
+# One shared "what" meant a task run overwrote the casual
+# thread (and a casual chat overwrote the task), so returning
+# to either after the other reached the brain with the wrong
+# thread. Each lane keeps its own what/just_happened; the
+# shared situation record above is unchanged for its existing
+# readers, and situation_text renders both lanes, labelled.
+_THREAD_LANES = ("casual", "task")
+
+
+def _blank_thread():
+    return {lane: {"what": "", "just_happened": ""}
+            for lane in _THREAD_LANES}
+
+
+def _clean_thread(raw):
+    out = _blank_thread()
+    try:
+        if isinstance(raw, dict):
+            for lane in _THREAD_LANES:
+                entry = raw.get(lane)
+                if isinstance(entry, dict):
+                    for key in ("what", "just_happened"):
+                        value = entry.get(key)
+                        if isinstance(value, str) and value.strip():
+                            out[lane][key] = " ".join(
+                                value.split()
+                            )[:_SITUATION_SCALAR_MAX]
+    except Exception:
+        return _blank_thread()
+    return out
+
+
+def classify_lane(text):
+    """ "task" for doing/building/fixing/arranging turns,
+    else "casual" — same filing rule as the thread record
+    (tools/history_search.classify_lane), kept local so this
+    module stays import-light. Never raises."""
+    try:
+        from tools import history_search as _hs
+        return _hs.classify_lane(text)
+    except Exception:
+        return "casual"
+
+
 def _blank():
     return {"last_action": None, "last_options": [],
             "pending": None, "situation": _blank_situation(),
+            "thread": _blank_thread(),
             "updated_at": 0}
 
 
@@ -133,6 +179,7 @@ def load_state(base=None, path=None):
         out.update({k: data.get(k) for k in
                     ("last_action", "last_options", "pending")})
         out["situation"] = _clean_situation(data.get("situation"))
+        out["thread"] = _clean_thread(data.get("thread"))
         if not isinstance(out["last_options"], list):
             out["last_options"] = []
         return out
@@ -256,6 +303,15 @@ def situation_text(base=None, path=None):
             items = sit.get(key) or []
             if items:
                 lines.append("- %s: %s" % (label, "; ".join(items)))
+        # Casual/task lanes (V40.28): both threads, labelled,
+        # so neither overwrites the other in the prompt.
+        thread = _clean_thread(
+            load_state(base=base, path=path).get("thread"))
+        for lane, label in (("casual", "Casual thread"),
+                            ("task", "Task thread")):
+            what = thread[lane].get("what") or ""
+            if what and what != (sit.get("what") or ""):
+                lines.append("- %s: %s" % (label, what))
         return "\n".join(lines) if len(lines) > 1 else ""
     except Exception:
         return ""
@@ -376,7 +432,8 @@ def _derive_open_items(text, reply):
         return [], []
 
 
-def record_action(text, reply=None, base=None, path=None):
+def record_action(text, reply=None, base=None, path=None,
+                  lane=None):
     """Remember a turn a door acted on, so "do it again"
     can re-run it. The recorded text is the turn as it ran
     (after correction/alias rewrites). The situation record
@@ -411,6 +468,17 @@ def record_action(text, reply=None, base=None, path=None):
         if (reply or "").strip():
             sit["just_happened"] = " ".join(
                 str(reply).split())[:_SITUATION_SCALAR_MAX]
+        # The lane this turn belongs to keeps its own thread;
+        # the other lane is left exactly as it was.
+        # A door-acted turn is task-lane by default; talk
+        # turns pass their classified lane explicitly.
+        _lane = lane if lane in _THREAD_LANES else "task"
+        thread = _clean_thread(state.get("thread"))
+        thread[_lane]["what"] = _what
+        if (reply or "").strip():
+            thread[_lane]["just_happened"] = " ".join(
+                str(reply).split())[:_SITUATION_SCALAR_MAX]
+        state["thread"] = thread
         questions, commitments = _derive_open_items(text, reply)
         if questions:
             sit["open_questions"] = _merge_open_items(
@@ -444,7 +512,8 @@ def record_talk_turn(text, reply, base=None, path=None):
         current = " ".join((text or "").split())[:_SITUATION_SCALAR_MAX]
         if current and current == (sit.get("what") or ""):
             return False
-        return record_action(text, reply, base=base, path=path)
+        return record_action(text, reply, base=base, path=path,
+                             lane=classify_lane(text))
     except Exception:
         return False
 

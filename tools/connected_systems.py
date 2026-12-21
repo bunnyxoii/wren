@@ -1,4 +1,6 @@
-"""Connected systems — learning whatever Wren connects to
+"""NOT LIVE YET (V40.28): only caller is body_task_learn, itself not live.
+
+Connected systems — learning whatever Wren connects to
 (Bunny Dec 18: imagine a future self-aware AI that learns and
 controls everything it connects to, very human-like, within the
 personhood/switch laws).

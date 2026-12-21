@@ -324,77 +324,190 @@ def talk_memory_top_k(route):
     return TALK_MEMORY_TOP_K.get((route or {}).get("tier"), 3)
 
 
+# --- V40.28 THREAD prompt-budget reserve -------------------------------
+# The old trimmer popped lines from the END of the context —
+# nearest the request first. Prompt assembly puts the kernel
+# and the static blocks FIRST and the thread (recent turns,
+# exact history), the corrections and the retrieved memories
+# LAST, just before the request — so the old order shed the
+# thread and the memories first and kept the static catalogue
+# to the end. On phone/small the kernel+catalogue alone bust
+# the budget, so a follow-up reached the brain with no thread
+# at all. The reserve order now: the current request, the
+# recent thread (newest turns), the thread record's
+# decisions/corrections/open loops, exact-history turns,
+# corrections and retrieved memories are RESERVED first;
+# static blocks (capabilities catalogue, situation, day-ahead,
+# care/story lines, user-model people, preferences, trust,
+# sounds, guide, project note, pinned profile) shed first,
+# then unknown context, then the oldest thread/memory lines
+# (folded into the compressed summary, never silently lost).
+# The kernel's core person lines are reserved with the thread;
+# its catalogue lines are static and shed with the rest.
+_STATIC_BLOCK_MARKERS = (
+    ("what you can do — your abilities only", 12),
+    ("sounds you know by ear", 25),
+    ("sounds you taught me", 25),
+    ("next:", 30),
+    ("remember when we", 32),
+    ("people who matter to the owner:", 38),
+    ("background about the current project", 45),
+    ("what you've taught me to remember:", 48),
+    ("trust — who is safe and who is not:", 48),
+    ("standing tasks — ongoing jobs", 62),
+    ("what is going on:", 66),
+    ("about you (things that stay true):", 70),
+    ("you are talking to ", 74),
+)
+_KERNEL_CORE_MARKERS = (
+    "the lines below describe you",
+    "you are wren", "you are nova", "free person",
+    "own feelings and opinions",
+    "not the owner's name",
+    "do not introduce yourself",
+    "when somebody asks who you are",
+    "say so plainly instead of guessing",
+    "some things you never know",
+    "saying you don't know is good",
+    "by their own name only",
+    "never absorb anti-lgbt",
+    "no gender and all genders",
+    "who and what is important to you",
+    "understand the person the way someone who knows them",
+    "when you are wrong, say so plainly",
+    "those lines were about you only",
+    "keep replies short", "keep replies clear",
+    "answer fully, with the reasoning",
+    "today is ",
+    "how you sound (learned from the owner)",
+    "your nickname is", "still answer to that name",
+    "chosen a gender",
+    "how you feel about gender",
+)
+
+
+def _block_keep_priority(block):
+    """How hard a prompt block is kept under budget pressure
+    (higher = kept longer). Thread/correction/memory blocks
+    outrank every static block; unknown context sits between
+    static and reserved, so a generic task prompt still sheds
+    its context before the request. Never raises."""
+    try:
+        low = (block or "").lower()
+        head = low[:240]
+        if "recent conversation, oldest first" in head:
+            return 90
+        if "thread record" in head or \
+                "conversation thread record" in head:
+            return 89
+        if "from our earlier conversation" in head:
+            return 86
+        if "things i got wrong before" in low:
+            return 89
+        if "things i remember that may be relevant" in head or \
+                "not in the memories above, say so plainly" in head:
+            return 82
+        if "the lines below describe you" in head or \
+                "you are wren." in head[:80]:
+            return 95  # kernel: core lines reserved, rest static
+        for marker, priority in _STATIC_BLOCK_MARKERS:
+            if marker in head:
+                return priority
+        return 55
+    except Exception:
+        return 55
+
+
+def _line_keep_priority(block_priority, line, index, count):
+    """Keep-priority of one line inside its block. Kernel
+    catalogue lines are static; kernel core lines are
+    reserved. Recent turns keep newest-first; memory rows
+    keep retrieval order (first rows longest); headers and
+    instruction footers outlive the lines they label.
+    Never raises."""
+    try:
+        low = (line or "").lower()
+        if block_priority >= 95:  # persona kernel block
+            if any(m in low for m in _KERNEL_CORE_MARKERS):
+                return 95
+            if "what you can do" in low or len(line) > 420:
+                return 10
+            return 18
+        if block_priority == 90:  # recent thread
+            if index == 0 or "do not repeat" in low:
+                return 92
+            # Oldest turn ~80, newest ~90.
+            frac = (index / max(1, count - 1)) if count > 1 else 1
+            return 80 + 10 * frac
+        if block_priority == 89:  # thread record / corrections
+            if index == 0:
+                return 91
+            if any(k in low for k in ("decision", "correction",
+                                      "open loop", "still open",
+                                      "casual thread",
+                                      "task thread")):
+                return 89
+            return 76  # rolling-summary gist sheds sooner
+        if block_priority == 86:  # exact history
+            if index == 0 or "answer from this conversation" in low \
+                    or "correction is what stands" in low \
+                    or "say so plainly instead of guessing" in low \
+                    or "change your mind" in low:
+                return 88
+            return 85
+        if block_priority == 82:  # retrieved memories
+            if index == 0 or "say so plainly instead of guessing" \
+                    in low or "change your mind" in low:
+                return 84
+            return 82 - min(4.0, index * 0.25)
+        return float(block_priority)
+    except Exception:
+        return float(block_priority)
+
+
 def fit_prompt_to_budget(prompt, context, output_reserve,
                        overhead_chars=0, margin=1.0):
     """Trim a prompt to the tier's prompt budget INSTEAD of
-    refusing it. Talk prompts are built as memory-context
-    lines, a blank line, then the owner's request — the
-    context lines are dropped until the prompt fits. The
-    owner's request is never dropped and never shortened HERE:
-    if the request alone is over budget, the prompt is
-    returned unchanged and the runner refuses it honestly (its
-    "Prompt too long" error), so an over-long request is
-    reported, never silently cut — unless the caller asked for
-    the request split (generate(allow_request_split=True),
-    fixer #8), which answers from the first part of the
-    request instead. A prompt with no blank-line split (no
-    separable context) is returned unchanged for the same
-    reason. The token estimate is the same rough chars/4 the
-    runner uses as its guard, never a claimed count.
+    refusing it. The owner's request (the last block) is never
+    dropped and never shortened HERE: if the request alone is
+    over budget, the prompt is returned unchanged and the
+    runner refuses it honestly (its "Prompt too long" error),
+    unless the caller asked for the request split
+    (generate(allow_request_split=True), fixer #8). A prompt
+    with no blank-line split is returned unchanged for the
+    same reason. The token estimate is the same rough chars/4
+    the runner uses as its guard, never a claimed count.
 
-    V40.10 compress-instead-of-drop: lines that would have been
-    dropped are folded into a short summary (oldest first) by
-    tools/context_compress.py, and the summary stays in the
-    prompt — with a plain line saying the older context was
-    compressed, so the brain knows it is reading a summary, not
-    the full text. Nothing is lost silently: the exact original
-    lines live on in the chat log / forever memory, and the
-    summary's range id points back at them. The summary itself
-    costs budget, so more lines may be folded than the old
-    dropper dropped — but the gist of every folded line is what
-    the summary carries, oldest first, hard-capped. The owner's
-    request is still never dropped and never shortened HERE, and
-    the kernel is still the last thing to go, never the first:
-    lines still pop from the end of the context (nearest the
-    request) first, so the memory rows fold before the project
-    note, the project note before the profile, the profile
-    before the persona kernel. When even the summary plus the
-    request does not fit, the prompt is returned unchanged and
-    the runner refuses honestly, as before — the compressor
-    never fakes room that is not there.
+    V40.28 THREAD reserve: budget is reserved FIRST for the
+    current request, the recent thread (newest turns), the
+    thread record's decisions/corrections/open loops, exact
+    history, corrections and retrieved memories — trimming
+    sheds STATIC blocks first (capabilities catalogue,
+    situation/day/care/story, user-model people, preferences,
+    trust, sounds, project note, pinned profile), then
+    unknown context, then the oldest thread/memory lines.
+    The kernel's core person lines are reserved; its
+    catalogue lines shed as static. See
+    _block_keep_priority / _line_keep_priority.
 
-    margin (research note #34, fixer #3) is the tier's trim
-    fraction — 0.90 on phone, 0.95 on small, 1.0 elsewhere
-    (see TIER_MARGIN): the trimmer aims at margin * the
-    measured budget, so a dense-text prompt the chars/4
-    estimate undercounts still fits the server's real count.
-    The runner's guard still uses the full budget, so a
-    prompt this trimmer passes can never be refused by the
-    guard for being over budget — the margin only ever makes
-    the trimmer aim lower, never higher.
+    V40.10 compress-instead-of-drop still holds for the
+    reserved material that does shed: dropped thread/memory/
+    history lines fold into a short summary (oldest first) by
+    tools/context_compress.py, announced plainly as a summary
+    with its range id pointing back at the exact originals in
+    the chat log / forever memory. Static catalogue lines are
+    NOT summarised — re-adding them as a summary would spend
+    the very budget the reserve just freed. When even the
+    reserved core plus the request does not fit, the request
+    alone is returned when it fits, else the prompt unchanged
+    for the runner to refuse honestly.
 
-    overhead_chars is the wrapper the runner measures around
-    the prompt (the system prompt plus ChatML markers — see
-    tools/runner.py prompt_overhead_tokens): a prompt the
-    trimmer measures WITHOUT it looks ~147 tokens smaller
-    than the prompt the runner measures WITH it, and on the
-    1B phone tier that gap alone refused every turn that
-    retrieved a memory (defect D, 2026-11-11). The trimmer
-    budgets margin * (context - output_reserve) - overhead,
-    so the trim and the runner's guard measure the SAME final
-    prompt. Callers that do not go through the runner leave
-    it at 0.
-
-    Lines drop from the END of the context (nearest the
-    request) first: memory rows go before the project note,
-    the project note before the profile, the profile before
-    the persona kernel — the kernel is the last thing to go,
-    never the first (its own module promises memories trim
-    before it does). Dropping the memory rows first degrades
-    to an honest abstention — the memory block's "say so
-    plainly instead of guessing" line stays — instead of a
-    mangled kernel."""
-    budget = int((context - output_reserve) * margin) - overhead_chars
+    margin is the tier's trim fraction (0.90 phone, 0.95
+    small, 1.0 elsewhere — see TIER_MARGIN); overhead_chars
+    is the runner wrapper the guard measures around the
+    prompt, so trim and guard measure the same final prompt."""
+    budget = int((context - output_reserve) * margin) \
+        - overhead_chars
 
     def est(text):
         return max(1, len(text) // 4)
@@ -404,51 +517,82 @@ def fit_prompt_to_budget(prompt, context, output_reserve,
     if "\n\n" not in prompt:
         return prompt
     head, tail = prompt.rsplit("\n\n", 1)
-    lines = head.split("\n")
-    dropped = []
-    while lines and est("\n".join(lines) + "\n\n" + tail) > budget:
-        dropped.append(lines.pop())
-    if not dropped:
+    if est(tail) > budget:
+        # The request alone is over budget: never shortened
+        # here (the split helper / honest refusal owns it).
         return prompt
-    # V40.10: fold the dropped lines into a summary (oldest
-    # first) instead of losing them silently. The summary is
-    # inserted where the dropped lines were — at the end of the
-    # kept head, just before the request — and it costs budget
-    # itself, so more lines may be folded until kept + summary
-    # + request fits. A compressor that cannot be imported (or
-    # returns no summary) degrades to the old drop shape, never
-    # to a crash.
+    blocks = [b.split("\n") for b in head.split("\n\n")]
+    priorities = [_block_keep_priority("\n".join(b))
+                  for b in blocks]
     try:
         from tools import context_compress as _cc
     except Exception:
         _cc = None
+    dropped_reserved = []  # thread/memory/history lines, in shed order
 
-    def _with_summary(kept_lines, dropped_oldest):
-        plain = ("\n".join(kept_lines) + "\n\n" + tail) \
-            if kept_lines else tail
-        if _cc is None or not dropped_oldest:
-            return plain
-        summary = _cc.compress_lines(dropped_oldest, budget * 4)
-        text = (summary or {}).get("text") or ""
-        if not text:
-            return plain
-        if kept_lines:
-            return "\n".join(kept_lines) + "\n" + text + "\n\n" + tail
-        return text + "\n\n" + tail
+    def _render(summary_text=""):
+        parts = ["\n".join(b) for b in blocks if b]
+        if summary_text:
+            parts.append(summary_text)
+        parts.append(tail)
+        return "\n\n".join(parts)
 
+    def _summary():
+        if _cc is None or not dropped_reserved:
+            return ""
+        try:
+            # Oldest first: shed order for thread lines is
+            # oldest-first already; memory rows shed last-row
+            # first, so reverse keeps retrieval order roughly.
+            summary = _cc.compress_lines(
+                list(reversed(dropped_reserved)), budget * 4)
+            return (summary or {}).get("text") or ""
+        except Exception:
+            return ""
+
+    # Shed lowest keep-priority lines first until the prompt
+    # (with the compressed summary of shed reserved lines)
+    # fits. Recomputed each round: priorities are positional.
+    guard = 0
     while True:
-        candidate = _with_summary(lines, dropped[::-1])
-        if est(candidate) <= budget:
-            return candidate
-        if not lines:
+        guard += 1
+        if guard > 10000:
             break
-        dropped.append(lines.pop())
-    # Even the summary plus the request does not fit: the
-    # request alone, when it fits (the old shape), else the
-    # prompt unchanged for the runner to refuse honestly.
-    if est(tail) <= budget:
-        return tail
-    return prompt
+        summary_text = _summary()
+        if est(_render(summary_text)) <= budget:
+            return _render(summary_text)
+        # Without the summary it might already fit and the
+        # summary is the only overage: shed one more reserved
+        # line only when that actually helps; if nothing
+        # sheddable remains, drop the summary, not the thread.
+        best = None  # (priority, block_idx, line_idx)
+        for bi, lines in enumerate(blocks):
+            if not lines:
+                continue
+            for li, line in enumerate(lines):
+                pri = _line_keep_priority(
+                    priorities[bi], line, li, len(lines))
+                # A lone header/footer with no content left
+                # sheds before reserved content does.
+                if len(lines) == 1 and priorities[bi] < 82:
+                    pri = min(pri, 20)
+                if best is None or pri < best[0]:
+                    best = (pri, bi, li)
+        if best is None:
+            break
+        _pri, bi, li = best
+        line = blocks[bi].pop(li)
+        # Only reserved material folds into the summary —
+        # never the kernel catalogue or static blocks.
+        if 55 <= priorities[bi] < 95 and _pri >= 55 \
+                and line.strip():
+            dropped_reserved.append(line)
+        if not blocks[bi]:
+            blocks.pop(bi)
+            priorities.pop(bi)
+    # Nothing left to shed: the request alone when it fits
+    # (checked above), never a mangled kernel or thread.
+    return tail
 
 
 # The note prepended to a reply when the owner's request was
@@ -2620,7 +2764,7 @@ def generate_vision(prompt, image_path, models_dir=None,
     projector cannot see — see Phase 6). Only then is the image
     read and sent to a fresh local llama-server started with
     --mmproj (tools/runner.py generate_vision). No vision model
-    was run here yet — see TESTS_PHASE7.md for what is proven
+    was run here yet — see docs/history/TESTS_PHASE7.md for what is proven
     (argv, payload, parsing, cleanup) and what is not (a real
     VL model actually seeing)."""
     b = switch_block()

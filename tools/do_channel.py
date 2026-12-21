@@ -1110,7 +1110,8 @@ def _self_model_slice(variant="v2", base=None):
     return lines
 
 
-def _decision_prompt(text, shortlist, variant="v2", self_slice=None):
+def _decision_prompt(text, shortlist, variant="v2", self_slice=None,
+                     thread_context=""):
     """The decide prompt. ``self_slice`` is the self-model
     slice lines to inject (None = the fixed lines only, no
     file reads — what direct callers and the training-data
@@ -1131,6 +1132,12 @@ def _decision_prompt(text, shortlist, variant="v2", self_slice=None):
     slice_lines = (list(self_slice) if self_slice is not None
                    else _self_slice_fixed(variant))
     lines.extend("- " + line for line in slice_lines)
+    # V40.28 THREAD: a referential turn ("do that again",
+    # "change that to blue") carries its thread into the
+    # decide prompt, so the decide brain decides from what
+    # was actually said/decided, not from the bare words.
+    if (thread_context or "").strip():
+        lines.extend(["", str(thread_context).strip()])
     lines.extend([
         "",
         "Direct actions you may pick — only these, never any other:",
@@ -1235,7 +1242,8 @@ def _day_decision(text, switches, models_dir=None, desktop_dir=None):
         return None
 
 
-def decide(text, switches, models_dir=None, desktop_dir=None):
+def decide(text, switches, models_dir=None, desktop_dir=None,
+           chat_log_path=None, thread_context=None):
     """One SHORT grammar-constrained call at temp 0 deciding what
     this turn does. Returns {"action", "args", "guess",
     "shortlist", "decision_prompt"}. Never raises; a missing
@@ -1327,9 +1335,23 @@ def decide(text, switches, models_dir=None, desktop_dir=None):
         if _is_indirect_musing(text):
             return _reply_decision(shortlist, "")
         _variant = _decision_prompt_variant(models_dir)
+        # Thread context for the decide brain (V40.28): only
+        # referential/correction turns pay for it, capped
+        # short; ordinary decide prompts are byte-identical.
+        _thread = thread_context
+        if _thread is None:
+            try:
+                from tools import history_search as _hs
+                _log = chat_log_path or (
+                    Path(__file__).resolve().parent.parent
+                    / "runs" / "chat.jsonl")
+                _thread = _hs.decide_thread_context(text, _log)
+            except Exception:
+                _thread = ""
         prompt = _decision_prompt(
             text, shortlist, variant=_variant,
-            self_slice=_self_model_slice(variant=_variant))
+            self_slice=_self_model_slice(variant=_variant),
+            thread_context=_thread or "")
         if _brain is None:
             return _reply_decision(shortlist, prompt)
         if not _decision_brain_loadable(models_dir):

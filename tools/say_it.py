@@ -81,6 +81,16 @@ _PROMPTS = {
         "Never give a status report, never list steps, never "
         "sound like a machine reading a log.\n"
         + _SPEAK_LIKE_A_PERSON),
+    "door_result": (
+        "The owner asked: {facts}\n"
+        "Explain what was found or done in your own words, "
+        "like a person telling them — never read a report "
+        "out loud, never use a label or a template. Keep "
+        "every fact exactly: every number, amount, date, "
+        "name, link, and quoted word stays as it is, nothing "
+        "dropped and nothing invented. If the facts ask the "
+        "owner a question or offer a choice, keep asking it.\n"
+        + _SPEAK_LIKE_A_PERSON),
     "fallback": (
         "You were asked something and you have no reply to give "
         "right now. Say so in your own words, briefly and "
@@ -203,3 +213,119 @@ def addresses_by_name_naturally(text, name):
     if has_canned_markers(text):
         return False
     return name in text
+
+
+# --- Door results: door finds it, brain explains it (V40.28) -----
+# The chokepoint every major door handler's result goes through
+# before it is shown as Wren speaking. The door's canned wording
+# is FACTS for the brain, not the reply: the brain explains it in
+# its own words by default. The canned wording itself is shown
+# only as a labelled fallback when the brain is unavailable or
+# its explanation drops a fact that must never be lost (a
+# number, an amount, a link, the question being asked). Long or
+# exact results (lists, file contents, citations) are never
+# rephrased away: the brain adds a short own-words lead-in and
+# the exact result follows verbatim.
+
+DOOR_FALLBACK_LABEL = "Plain result (my brain could not explain it just now):"
+_EXACT_CHARS = 1200
+_EXACT_LINES = 12
+_SALIENT_RE = re.compile(
+    r"https?://\S+|\S+@\S+\.\S+|\$?\d[\d,]*(?:\.\d+)?%?")
+
+
+def _salient_tokens(text):
+    """Numbers, amounts, links and addresses that an explanation
+    must never drop or alter."""
+    return [tok.rstrip(".,;:") for tok in _SALIENT_RE.findall(text or "")]
+
+
+def _labelled_fallback(door_result):
+    return DOOR_FALLBACK_LABEL + "\n" + str(door_result).strip()
+
+
+def explain_door_result(user_text, door_result, generate_fn=None):
+    """Explain one door result in the brain's own words.
+
+    ``generate_fn(prompt)`` is the brain seam (runner-style dict
+    or plain string), or None when no brain is available.
+    Returns {"text", "source", "brain_attempted"} where source
+    is "brain", "brain_lead_in" (exact result kept verbatim
+    under a brain lead-in), "canned_fallback" (the labelled
+    plain result), or "empty" (silence stays silence — a door
+    that deliberately said nothing is never filled in).
+    Never raises."""
+    result = str(door_result or "")
+    if not result.strip():
+        return {"text": result, "source": "empty",
+                "brain_attempted": False}
+    if generate_fn is None:
+        return {"text": _labelled_fallback(result),
+                "source": "canned_fallback",
+                "brain_attempted": False}
+    exact = (len(result) > _EXACT_CHARS
+             or result.count("\n") >= _EXACT_LINES
+             or "```" in result)
+    facts = ("Owner asked: %s\nWhat the door found or did: %s"
+             % (" ".join(str(user_text or "").split()) or "(not stated)",
+                result.strip()))
+    if exact:
+        facts += ("\nThis result is long or exact, so it will be "
+                  "shown word for word under your words. Give "
+                  "only a short lead-in in your own words saying "
+                  "what it is — do not repeat or summarise the "
+                  "result itself.")
+    words = phrase_with_brain(generate_fn, "door_result", facts)
+    if not words:
+        return {"text": _labelled_fallback(result),
+                "source": "canned_fallback",
+                "brain_attempted": True}
+    if exact:
+        return {"text": words.rstrip() + "\n" + result.strip(),
+                "source": "brain_lead_in",
+                "brain_attempted": True}
+    # The explanation must carry every salient fact and keep
+    # any question the door was asking; otherwise the labelled
+    # plain result is safer than a varied-but-wrong reply.
+    # Facts the door introduced (not ones the owner just said —
+    # an answer need not repeat the question's own numbers).
+    asked = set(_salient_tokens(user_text))
+    missing = [tok for tok in _salient_tokens(result)
+               if tok not in asked and tok not in words]
+    if missing or ("?" in result and "?" not in words):
+        return {"text": _labelled_fallback(result),
+                "source": "canned_fallback",
+                "brain_attempted": True}
+    return {"text": words, "source": "brain",
+            "brain_attempted": True}
+
+
+def explain_door_result_with_brain(user_text, door_result,
+                                   brain_module):
+    """``explain_door_result`` wired to a brain module (the
+    talk paths' shared adapter): the brain explains by default
+    when a model is routed; with no model routed the canned
+    wording comes back unlabelled in the text but labelled in
+    the result — source "canned_fallback", brain_attempted
+    False — so callers can mark it rule-only instead of
+    dressing it up as the brain's words, and exact results
+    stay exact on a brainless machine. A routed brain that
+    fails or drops a fact yields the labelled plain result.
+    Never raises."""
+    result = str(door_result or "")
+    if not result.strip():
+        return {"text": result, "source": "empty",
+                "brain_attempted": False}
+    try:
+        route = brain_module.route("chat")
+        model = route.get("model") if isinstance(route, dict) else None
+    except Exception:
+        model = None
+    if not model:
+        return {"text": result, "source": "canned_fallback",
+                "brain_attempted": False}
+
+    def _gen(prompt):
+        return brain_module.generate("chat", prompt, max_tokens=300)
+
+    return explain_door_result(user_text, result, generate_fn=_gen)

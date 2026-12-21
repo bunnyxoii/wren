@@ -1690,6 +1690,22 @@ def prompt_with_thread(prompt, query=None, switches=None,
         return prompt
 
 
+def _live_capabilities(switches_path=None):
+    """The live CAN list for a voice reply (V40.28 voice
+    parity): the same switch-built capabilities summary the
+    typed chat and CLI talk paths put in the kernel, so the
+    brain heard by voice knows what is on and off exactly
+    as the brain read in chat does — not the static kernel
+    line. None when it cannot be built (the kernel's own
+    line then stands). Never raises."""
+    try:
+        from tools import capabilities as _capmod
+        return _capmod.build_capabilities_summary(
+            _read_switches(switches_path))
+    except Exception:
+        return None
+
+
 def _brain_reply_stream(prompt, on_sentence, job_id=None):
     """Streaming twin of _brain_reply for a heard phrase:
     sentences reach the caller through on_sentence(sentence,
@@ -1718,6 +1734,7 @@ def _brain_reply_stream(prompt, on_sentence, job_id=None):
         _store = _fm.load_memories()
         prompt = _personamod.prompt_with_persona(
             prompt_with_thread(prompt, store=_store),
+            capabilities=_live_capabilities(),
             app_name=_fm.app_name(_store),
             nickname=_fm.app_nickname(_store))
     except Exception:
@@ -1803,6 +1820,7 @@ def _brain_reply(text):
         _store = _fm.load_memories()
         prompt = _personamod.prompt_with_persona(
             prompt_with_thread(text, store=_store),
+            capabilities=_live_capabilities(),
             app_name=_fm.app_name(_store),
             nickname=_fm.app_nickname(_store))
     except Exception:

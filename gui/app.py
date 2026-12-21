@@ -6775,7 +6775,11 @@ class WrenGui:
             # Exactly one action-ledger record per reply,
             # streamed or whole — the loop fires this hook
             # once per reply, never twice, never silently.
-            on_reply_complete=self._always_listening_record_reply)
+            on_reply_complete=self._always_listening_record_reply,
+            # Stop-think-decide (V40.28): an ambiguous room
+            # turn goes to the brain, which decides itself
+            # whether to speak or stay silent.
+            decide_fn=almod.brain_speaking_generate)
         self._always_listening_loop = loop
         self._append_chat(
             "Wren",
@@ -6969,7 +6973,7 @@ class WrenGui:
                 call()
             except OSError:
                 pass
-        if profile.get("words"):
+        if fm.profile_has_content(profile):
             try:
                 fm.save_profile(profile)
             except OSError:

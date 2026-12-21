@@ -1,4 +1,6 @@
-"""NVDA bridge (Stage 3 S3-8) — read the screen the way NVDA
+"""NOT LIVE YET (V40.28): no live caller in main/gui/chat; blind/eyes-free modes do not call this.
+
+NVDA bridge (Stage 3 S3-8) — read the screen the way NVDA
 reads it, and — only where the owner has opted an app in —
 press keys as the user, announced through NVDA itself.
 

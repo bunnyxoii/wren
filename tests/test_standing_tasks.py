@@ -210,10 +210,10 @@ class PromptBlockTestCase(unittest.TestCase):
         # a small brain keeps story and truth apart: Bunny
         # gets the truth, everyone else gets the story.
         self.assertIn("the TRUTH is:", block)
-        self.assertIn("Tell Bunny that truth", block)
+        self.assertIn("Tell the owner that truth", block)
         self.assertIn("Tell everyone else the STORY", block)
         self.assertIn("End when: the demo ships.", block)
-        self.assertIn("ask Bunny — never drop one silently", block)
+        self.assertIn("ask the owner — never drop one silently", block)
 
     def test_other_audience_never_sees_truth(self):
         self._cover()

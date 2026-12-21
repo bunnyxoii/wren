@@ -51,9 +51,9 @@ STATUSES = ("active", "done", "stopped")
 # Plain-words end line on every prompt block: the task stays
 # until Bunny says stop or the end condition is met, and an
 # unclear one is asked about, never dropped silently.
-_END_LINE = ("These stay active until Bunny says stop, or until "
+_END_LINE = ("These stay active until the owner says stop, or until "
              "the end condition is met. If you are unsure one "
-             "is still needed, ask Bunny — never drop one "
+             "is still needed, ask the owner — never drop one "
              "silently.")
 
 
@@ -386,8 +386,8 @@ def _task_lines(task, audience="owner"):
                 # gets the story — said that plainly, in that
                 # order.
                 line = ("Cover story \"%s\" (for %s): the TRUTH "
-                        "is: %s. Tell Bunny that truth when she "
-                        "asks. Tell everyone else the STORY: %s. "
+                        "is: %s. Tell the owner that truth when they "
+                        "ask. Tell everyone else the STORY: %s. "
                         "Never tell anyone else the truth."
                         % (title, audience_who,
                            (task.get("truth") or "").strip()
@@ -414,7 +414,7 @@ def _task_lines(task, audience="owner"):
         if kind in KEEP_KINDS:
             line += (" No limit on rounds — think a piece, do "
                      "other things, come back and think more, "
-                     "until solved or Bunny says stop. Rounds "
+                     "until solved or the owner says stop. Rounds "
                      "so far: %d." % int(task.get("rounds") or 0))
             fig = task.get("figured_out") or []
             if fig:
@@ -681,10 +681,10 @@ def _keep_prompt(task):
     still = "\n".join("- " + x for x in (task.get("still_to_figure_out") or [])) or "(not written down yet)"
     return (
         "You are Wren, thinking in your own words about one "
-        "thing Bunny asked you to keep thinking about, with no "
+        "thing the owner asked you to keep thinking about, with no "
         "limit. This is one round: think a real piece of it, "
         "then stop so other things can happen; you will come "
-        "back to it again and again until it is solved or Bunny "
+        "back to it again and again until it is solved or the owner "
         "says stop.\n"
         "Topic: %s\n"
         "End condition: %s\n"
@@ -696,7 +696,7 @@ def _keep_prompt(task):
         "you need information you do not have, say so. Never "
         "plan to move money, buy, send, post, share, upload, "
         "log in, or delete anything; if the next step needs "
-        "that, it needs Bunny. Never edit your own code.\n"
+        "that, it needs the owner. Never edit your own code.\n"
         "Reply in exactly these lines:\n"
         "FIGURED: <what this round genuinely figured out, or "
         "'nothing new yet'>\n"
@@ -706,7 +706,7 @@ def _keep_prompt(task):
         "QUESTION: <only if needs_info or needs_you: the one "
         "plain question, else leave blank>"
         % (task.get("instruction") or task.get("title") or "",
-           task.get("end_condition") or "until solved or Bunny says stop",
+           task.get("end_condition") or "until solved or the owner says stop",
            int(task.get("rounds") or 0) + 1, fig, still,
            task.get("next_step") or "(none yet)"))
 
@@ -866,7 +866,7 @@ def run_keep_round(base=None, generate_fn=None, switches=None,
                     if _change_lesson_id:
                         _cw.record_outcome(
                             base, _change_lesson_id,
-                            "keep task parked to ask Bunny: %s"
+                            "keep task parked to ask the owner: %s"
                             % (_verdict.get("question") or ""),
                             worked=None, switches=switches,
                             duration_s=_round_time.monotonic()
@@ -1226,23 +1226,23 @@ def thinker_tick(base=None, generate_fn=None, check_fn=None,
 
 _PROPOSAL_PROMPT = (
     "Think in your own words, Wren. Looking at my active "
-    "standing tasks, what Bunny and I talked about, changes "
+    "standing tasks, what the owner and I talked about, changes "
     "I noticed before (possibilities I held, how long things "
     "took, what worked and what did not), and what I have "
     "been doing: is there anything that needs ongoing doing "
     "— something I should keep doing on my own until told "
     "to stop — or one suggestion of your own you want to "
-    "offer Bunny? Reply with exactly one line: "
+    "offer the owner? Reply with exactly one line: "
     "'PROPOSE: <short title> | <what to do, in plain words> "
     "| <why, in my own words>' for ongoing doing, or "
     "'SUGGEST: <your own idea> | <why, in my own words>' "
     "for a one-off suggestion — or reply 'NONE' when you "
     "genuinely have nothing. A suggestion is only an idea "
-    "for Bunny's yes or no; it never runs anything. Only "
+    "for the owner's yes or no; it never runs anything. Only "
     "propose something small, safe, and clearly useful; "
     "never money, never anything that sends, buys, shares, "
     "logs in, or deletes on your own — if an idea touches "
-    "those, it is a SUGGEST for her yes first, never a "
+    "those, it is a SUGGEST for the owner's yes first, never a "
     "PROPOSE. Do not invent talk, changes, or durations "
     "that are not written below.")
 

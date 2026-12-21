@@ -425,7 +425,7 @@ huggingface-cli download second-state/All-MiniLM-L6-v2-Embedding-GGUF --include 
 
 Check it: `python3 main.py memory search --smart --text "..."` says
 smart search when the file is there, and keyword-only when it is
-not (see PATCH_VECTOR_SEARCH.md for the wiring). `vector status`
+not (see docs/history/PATCH_VECTOR_SEARCH.md for the wiring). `vector status`
 reports the file, its checksum against the tested one above, and
 whether the llama-server binary was found.
 

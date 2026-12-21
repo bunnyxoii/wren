@@ -462,7 +462,7 @@ def _conversation_block(conversation_topics):
     if not rows:
         return ""
     return (
-        "\nWhat you and Bunny talked about that touches this "
+        "\nWhat you and the owner talked about that touches this "
         "(from your memory — use it, and do not invent talk "
         "that is not written here):\n" + "\n".join(rows) + "\n")
 
@@ -539,9 +539,9 @@ def reassess_prompt(signals, goal="", done=(), remaining=(),
         and not _master_off(switches)
     _suggest_ask = (
         "You may also offer ONE suggestion of your own — "
-        "your own idea, not something Bunny asked for — if "
+        "your own idea, not something the owner asked for — if "
         "you genuinely have one; say 'none' if not. A "
-        "suggestion is only an idea for Bunny to say yes "
+        "suggestion is only an idea for the owner to say yes "
         "or no to: it never runs anything, and never "
         "moves money, sends, shares, logs in, or deletes "
         "on its own.\n") if _may_suggest else ""
@@ -577,10 +577,10 @@ def reassess_prompt(signals, goal="", done=(), remaining=(),
         "%s"
         "Decide ONE: continue (the change does not affect the "
         "plan), replan (the remaining plan is stale — give new "
-        "steps for what is still to do), ask (you need Bunny), or "
+        "steps for what is still to do), ask (you need the owner), or "
         "stop (the goal is met, gone, or should not go on). A "
         "person interrupting wins over the job. Look at it from "
-        "every angle before deciding: your side, Bunny's side, "
+        "every angle before deciding: your side, the owner's side, "
         "any other person here, the body/environment's side, "
         "and future-you living with the result. Ask what you "
         "could be missing and what the opposite explanation "
@@ -589,7 +589,7 @@ def reassess_prompt(signals, goal="", done=(), remaining=(),
         "delete anything, and never edit your own code; if the "
         "way forward needs that, ask. That goes for the "
         "actions-necessary list too: if one of those is truly "
-        "necessary, the necessary action is to ask Bunny, "
+        "necessary, the necessary action is to ask the owner, "
         "never to do it on your own. A switch that is OFF means "
         "you cannot use that thing. If the change is your own "
         "mistake, own it plainly and fix it — never carry on as "
@@ -1257,7 +1257,7 @@ def reassess(signals, goal="", done=(), remaining=(), next_step="",
         if hits:
             decision = "ask"
             result["guarded"] = ("the new plan named %s — that "
-                                 "needs Bunny's yes first"
+                                 "needs the owner's yes first"
                                  % ", ".join(sorted(set(hits))))
             result["question"] = result["question"] or (
                 "The way forward from here would need %s. "

@@ -1,4 +1,6 @@
-"""Learn a brand-new task by trying it (V40.13).
+"""NOT LIVE YET (V40.28): no live caller in main/gui/chat; the body-learning switch does not start this.
+
+Learn a brand-new task by trying it (V40.13).
 
 Bunny's order, Dec 9 2026: when Wren meets a task it has never
 done — say, picking up a glass and putting it in the

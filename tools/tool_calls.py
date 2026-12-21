@@ -1,4 +1,6 @@
-"""The Stage 1 tool-call verification test (audit gap 2).
+"""TESTS ONLY (V40.28): verification harness, not a user feature; never runs in normal use.
+
+The Stage 1 tool-call verification test (audit gap 2).
 
 The steps engine asks the brain to draft a plan whose steps name
 their tool ("Search for fence prices (tool: search)"), and the

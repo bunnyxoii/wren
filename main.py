@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.27"
+VERSION = "Wren V40.28"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -1409,7 +1409,7 @@ def cmd_memory(a):
         _try_save(lambda: fm.save_memories(store), "memories")
         _try_save(lambda: fm.save_corrections(log), "corrections")
         _try_save(lambda: fm.save_people(people), "people")
-        if profile.get("words"):
+        if fm.profile_has_content(profile):
             _try_save(lambda: fm.save_profile(profile),
                       "the learned importance profile")
         print(corr.get("reply_text")
@@ -3160,6 +3160,26 @@ def cmd_sync(a):
     return 2
 
 
+def _explain_door_reply(text, reply):
+    """Door finds it, brain explains it (V40.28) — the CLI
+    half of gui/chat.py explain_door_reply: the say_it
+    chokepoint, brain words by default when a model is
+    routed, canned wording labelled source="canned_fallback"
+    when no brain is available. A tmp-tree turn (BASE
+    pointed at a copied tree, as tests do) keeps the canned
+    wording labelled and never calls a brain — same gate as
+    the GUI half. Never raises."""
+    if BASE != Path(__file__).resolve().parent:
+        return {"text": reply, "source": "canned_fallback",
+                "brain_attempted": False}
+    try:
+        from tools import say_it as _say
+        return _say.explain_door_result_with_brain(text, reply, brain)
+    except Exception:
+        return {"text": reply, "source": "canned_fallback",
+                "brain_attempted": False}
+
+
 def cmd_talk(a):
     s = switches()
     b = blocked()
@@ -3235,10 +3255,11 @@ def cmd_talk(a):
         _log_chat("owner", a.text, project=projectmod.current_slug())
         # The confirmation reply is Wren's message to the owner —
         # it gets its own chat row, like every other reply.
-        _log_chat("helper", note_result["reply"])
+        _explained = _explain_door_reply(a.text, note_result["reply"])
+        _log_chat("helper", _explained["text"])
         if note_result["action"] == "stored":
             _try_save(lambda: fm.save_memories(store), "memories")
-        print(note_result["reply"])
+        print(_explained["text"])
         return 0
     # Who is talking (V15, #22): the owner says who is talking
     # in plain words ("talking as Violet", "that is me again").
@@ -3289,9 +3310,14 @@ def cmd_talk(a):
     _cmd_reply = _handle_command_turn(
         a.text, store, people, profile, day, s, speaker=_trust_speaker)
     if _cmd_reply is not None:
+        # Door finds it, brain explains it (V40.28): the whole
+        # command chain through the one chokepoint, same as
+        # the GUI half. Empty stays empty (listen silence).
+        _explained = _explain_door_reply(a.text, _cmd_reply)
         _log_chat("owner", a.text, project=projectmod.current_slug())
-        _log_chat("helper", _cmd_reply)
-        print(_cmd_reply)
+        if _explained["text"]:
+            _log_chat("helper", _explained["text"])
+            print(_explained["text"])
         return 0
     # Introductions (Fix 4): explicit introductions record the
     # person, so the next turn knows who this is. Every intro in
@@ -3353,7 +3379,7 @@ def cmd_talk(a):
         _try_save(lambda: fm.save_memories(store), "memories")
         _try_save(lambda: fm.save_corrections(log), "corrections")
         _try_save(lambda: fm.save_people(people), "people")
-        if profile.get("words"):
+        if fm.profile_has_content(profile):
             _try_save(lambda: fm.save_profile(profile),
                       "the learned importance profile")
         try:
@@ -3366,6 +3392,7 @@ def cmd_talk(a):
         _reply = corr["reply_text"]
         if learned.get("ask_back"):
             _reply = _reply + " " + learned["ask_back"]
+        _reply = _explain_door_reply(a.text, _reply)["text"]
         _log_chat("helper", _reply)
         print(_reply)
         return 0
@@ -3539,23 +3566,34 @@ def cmd_talk(a):
         # prompt on an ordinary turn. An empty summary leaves
         # the tier's own style, exactly as before.
         _style = None
+        _guide_block = ""
+        _steer = {}
         try:
             from tools import self_guide as _guidemod
             _steer = _guidemod.steer(a.text, tier=_tier, switches=s,
                                      base=BASE)
             _style = _steer.get("tone")
+            # Guide steering consumed (V40.28), same as the GUI
+            # half: swearing, dearest, recent actions and the
+            # self-question injection ride in the prompt, not
+            # just the tone. Empty when the guide is off.
+            _guide_block = _guidemod.steering_block(_steer)
         except Exception:
             _style = None
+            _guide_block = ""
         _profile_block = tiersmod.build_profile_block(profile, tier=_tier)
         # Situation model (Nov 21, deeper understanding,
         # direction 1): what is going on, in plain lines, rides
         # in the brain's context — the record is re-injected
         # every turn. Empty when nothing is recorded. Guarded.
-        try:
-            from tools import dialogue_state as _dsmod
-            _situation_block = _dsmod.situation_text(base=BASE)
-        except Exception:
-            _situation_block = ""
+        _situation_block = (_steer.get("situation") or "") \
+            if isinstance(_steer, dict) else ""
+        if not _situation_block:
+            try:
+                from tools import dialogue_state as _dsmod
+                _situation_block = _dsmod.situation_text(base=BASE)
+            except Exception:
+                _situation_block = ""
         # Day ahead (V40.10, Gate 4): one line — the next
         # event only ("Next: dentist, 2pm") — in the trimmable
         # context region beside the situation, shedding before
@@ -3639,7 +3677,7 @@ def cmd_talk(a):
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + "\n\n" + prompt
+        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + "\n\n" + prompt
     except Exception:
         pass
     # Do-channel observation (V36): something the do-channel
@@ -3997,7 +4035,7 @@ def cmd_talk(a):
             except Exception:
                 pass
             _try_save(lambda: fm.save_memories(store), "memories")
-            if profile.get("words"):
+            if fm.profile_has_content(profile):
                 _try_save(lambda: fm.save_profile(profile),
                           "the learned importance profile")
             if g.get("continuations_used"):
@@ -4143,7 +4181,7 @@ def cmd_talk(a):
         pass
     # Save the learned profile once, at the end of the command
     # (signal 2 bumps from learn_turn live here).
-    if profile.get("words"):
+    if fm.profile_has_content(profile):
         _try_save(lambda: fm.save_profile(profile),
                   "the learned importance profile")
     # Situation model (Phase 2 fix round, D18): same as the GUI —

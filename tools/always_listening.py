@@ -349,6 +349,126 @@ def decide(report, text, context):
             "reason": "not clearly meant for Wren"}
 
 
+def speaking_decision_prompt(report, text, context):
+    """The stop-think-decide prompt for an ambiguous room
+    turn: the facts, then the brain's own decision. Never
+    raises."""
+    context = context or {}
+    who = "the owner" if context.get("is_owner") else "someone in the room"
+    lines = [
+        "Stop, think, and decide for yourself whether to speak.",
+        "%s just said: \"%s\"" % (who, (text or "").strip()),
+        "It is not clear whether it was meant for you.",
+    ]
+    if context.get("silent"):
+        lines.append("The room is quiet and no conversation "
+                     "with you is live.")
+    else:
+        lines.append("A conversation in the room is live.")
+    if context.get("speaking"):
+        lines.append("You are speaking right now.")
+    lines.append(
+        "A person does not interrupt people talking to each "
+        "other, and never answers a TV or a screen. Speak "
+        "only when you are addressed, when you genuinely "
+        "have something to add, or at a natural opening. "
+        "Staying silent is a real decision, not a failure.\n"
+        "Reply with exactly one word: SPEAK if you decide "
+        "to speak, or SILENT if you decide to stay silent.")
+    return "\n".join(lines)
+
+
+def decide_speaking(report, text, context, generate_fn=None):
+    """Should Wren speak — stop, think, decide (V40.28).
+
+    Clear cases stay clear and never wait on a brain: not
+    meant for Wren is silence, meant for Wren is answered,
+    an urgent/critical turn interrupts as graded. The
+    AMBIGUOUS case — not clearly meant for Wren — goes to
+    the brain, which decides in its own judgment whether to
+    speak or stay silent, instead of a rule deciding for
+    it. ``generate_fn(prompt)`` is the brain seam (plain
+    text or a runner-style dict), or None when no brain is
+    wired: then, and when the brain gives no usable
+    decision, the plain rule in decide() is the labelled
+    fallback (source="rule_fallback"). The decision dict
+    is decide()'s shape plus "source" and "ambiguous".
+    Never raises."""
+    context = context or {}
+    addressee = context.get("addressee") \
+        or (report or {}).get("addressee") or "uncertain"
+    importance = context.get("importance") or "low"
+    clear = (addressee in ("for Wren", "not for Wren")
+             or importance in ("high", "critical"))
+    if clear or generate_fn is None:
+        out = decide(report, text, context)
+        out["source"] = "rule" if clear else "rule_fallback"
+        out["ambiguous"] = not clear
+        return out
+    try:
+        raw = generate_fn(
+            speaking_decision_prompt(report, text, context))
+    except Exception:
+        raw = None
+    if isinstance(raw, dict):
+        raw = raw.get("text") if raw.get("ok", True) else None
+    if raw is None:
+        out = decide(report, text, context)
+        out["source"] = "rule_fallback"
+        out["ambiguous"] = True
+        return out
+    word = ""
+    for tok in re.findall(r"[A-Za-z]+", str(raw)):
+        if tok.upper() in ("SPEAK", "SILENT"):
+            word = tok.upper()
+            break
+    if not word:
+        # The brain said nothing usable — silence from the
+        # brain is a decision only when it is actually
+        # silence; other words are no decision, so the rule
+        # decides, labelled.
+        if str(raw).strip():
+            out = decide(report, text, context)
+            out["source"] = "rule_fallback"
+            out["ambiguous"] = True
+            return out
+        word = "SILENT"
+    speaking = bool(context.get("speaking"))
+    if word == "SPEAK":
+        return {"speak": True,
+                "interrupt": "after_sentence" if speaking else "none",
+                "reply_style": "normal",
+                "stream": _stream_for_turn(
+                    text, context.get("stream_mode", "auto")),
+                "reason": "ambiguous turn — the brain decided "
+                          "to speak",
+                "source": "brain", "ambiguous": True}
+    return {"speak": False,
+            "interrupt": "wait" if speaking else "none",
+            "reply_style": "normal", "stream": False,
+            "reason": "ambiguous turn — the brain decided to "
+                      "stay silent",
+            "source": "brain", "ambiguous": True}
+
+
+def brain_speaking_generate(prompt):
+    """The production brain seam for decide_speaking: one
+    short generation when a model is routed, None when no
+    brain is available (the rule fallback then decides,
+    labelled). Never raises."""
+    try:
+        from tools import brain as _brain
+        route = _brain.route("chat")
+        if not (isinstance(route, dict) and route.get("model")):
+            return None
+        out = _brain.generate("chat", prompt, max_tokens=20)
+        if isinstance(out, dict) and out.get("ok"):
+            return out.get("text") or ""
+        return None
+    except Exception:
+        return None
+
+
 def build_reply_prompt(speaker_display, text, addressee, context=None):
     """The prompt the brain answers from for a room turn. Short
     on purpose — the small brain's prompt budget is tight. The
@@ -653,12 +773,18 @@ class AlwaysListeningLoop:
                  trust_base=None, loopback_listener=None,
                  voice_doors_fn=None, name_flow=None,
                  mouth_fn=None, reply_stream_fn=None,
-                 on_reply_complete=None,
+                 on_reply_complete=None, decide_fn=None,
                  turn_seconds=TURN_SECONDS, max_turns=None):
         self.session = session
         self._hear_fn = hear_fn
         self._transcribe_fn = transcribe_fn or _default_transcribe
         self._reply_fn = reply_fn or _default_reply
+        # Stop-think-decide (V40.28): the brain seam for an
+        # ambiguous speaking decision. None means no brain
+        # is wired for deciding and the plain rule decides,
+        # labelled rule_fallback; production (gui/app.py)
+        # passes brain_speaking_generate.
+        self._decide_fn = decide_fn
         self._speak_fn = speak_fn
         self._stop_speak_fn = stop_speak_fn
         self._remember_fn = remember_fn
@@ -1684,14 +1810,17 @@ class AlwaysListeningLoop:
                 "stream_replies", "auto")
         except Exception:
             stream_mode = "auto"
-        decision = decide(report, text, {
+        # Speaking decision only (V40.28): clear cases by
+        # rule, an ambiguous turn by the brain deciding
+        # speak-or-silent for itself.
+        decision = decide_speaking(report, text, {
             "speaking": self._speaking,
             "silent": self._is_silent(),
             "importance": importance,
             "is_owner": is_owner,
             "addressee": addressee,
             "stream_mode": stream_mode,
-        })
+        }, generate_fn=self._decide_fn)
         if not decision.get("speak"):
             return None
         if decision.get("interrupt") in ("now", "after_sentence"):
