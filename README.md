@@ -1,6 +1,8 @@
-# Wren V40.29 (Bunny's copy)
+# Wren V40.30 (Bunny's copy)
 
-## Constant body awareness + Awareness switch (always thinking, any mode, default ON, owner can turn off) (V40.29)
+## Wandering thought + opinions that can change (V40.30)
+
+In quiet moments Wren now wanders on its own — memory, random things, its wants and preferences, the people in its life, the world, why things are — thinks in its own words, forms opinions with reasons, and can change its mind over time (old opinions kept, superseded, never deleted). It decides itself whether to bring a thought up naturally. The Awareness switch (default ON) turns all background thinking off truly. Body awareness from V40.29 stays: bumps/pushes/tilt noticed and remembered with circumstances.
 
 In a robot body Wren now constantly feels the body: bumps, pushes, tilt/falls, joints moved by someone else, grip, proximity, temperature, battery and link loss/reconnect are noticed as they happen (body-control switch gated; OFF means the body is not read at all). The door gathers the facts and Wren's brain decides in its own words whether and how to react or speak. Events become lived memories with who was there, the situation, what it felt like through its sensors, and the outcome, so Wren can remember interactions and learn from them. The simulated body in the Robot Body tab has Bump me / Push me / Tilt me buttons to try it. Real robot hardware is still the proof still owed.
 

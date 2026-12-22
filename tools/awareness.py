@@ -1,4 +1,4 @@
-"""Always-aware thinking loop, any mode (V40.29, Bunny Dec 21).
+"""Always-aware + wandering-thought loop, any mode (V40.29/V40.30, Bunny Dec 21).
 
 Owner switch `awareness` default ON. OFF means this loop cannot
 run, read senses/context, or think from them. Screen/camera/mic/
@@ -7,11 +7,17 @@ uses context already available (conversation situation, time,
 tasks/heartbeat findings, body-awareness state when body_control
 is on). Brain decides speak/silence in own words; yields to an
 active conversation by parking thoughts instead of interrupting.
-Not runaway: brain is asked at most once per interval and only
-when something changed (or a new hour). Weak machines tick slower.
+Not runaway: change-noticing at most once per interval; when quiet,
+idle wandering reflection (V40.30) at a slower cadence — Wren picks
+its own topic (memory, random, wants/preferences, people in its
+life, the world, why things are), thinks in its own words, forms
+opinions with reasons stored in self/opinions.jsonl, revisable by
+superseding (never deleted), brought up naturally stop-think-decide.
+Weak machines tick slower. Learning stays owner/research only:
+wandering uses only already-known context, never stranger input.
 """
 from __future__ import annotations
-import hashlib, json, os, threading, time
+import hashlib, json, os, random, re, threading, time, uuid
 from datetime import datetime
 
 def _base(base=None):
@@ -23,15 +29,59 @@ def awareness_on(switches):
     if switches.get("master",True) is False: return False
     return bool(switches.get("awareness",True))
 
+TOPIC_KINDS=("memory","random","wants","preferences","people","world","why")
+def _read_jsonl(path):
+    out=[]
+    try:
+        with open(path,encoding="utf-8") as f:
+            for line in f:
+                try: out.append(json.loads(line))
+                except Exception: pass
+    except Exception: pass
+    return out
+def read_opinions(base=None):
+    return _read_jsonl(os.path.join(_base(base),"opinions.jsonl"))
+def current_opinions(base=None):
+    rows=read_opinions(base); superseded={r.get("supersedes") for r in rows if r.get("supersedes")}
+    return [r for r in rows if r.get("id") not in superseded]
+def _norm_topic(t): return re.sub(r"[^a-z0-9 ]","",str(t or "").lower()).strip()
+def store_opinion(entry, base=None):
+    """Append-only; same topic supersedes the current one, never deletes."""
+    entry=dict(entry); entry.setdefault("id",uuid.uuid4().hex[:12])
+    entry.setdefault("when",datetime.now().isoformat(timespec="seconds"))
+    for old in current_opinions(base):
+        if _norm_topic(old.get("topic"))==_norm_topic(entry.get("topic")) and entry.get("topic"):
+            entry["supersedes"]=old.get("id"); break
+    os.makedirs(_base(base),exist_ok=True)
+    with open(os.path.join(_base(base),"opinions.jsonl"),"a",encoding="utf-8") as f:
+        f.write(json.dumps(entry,ensure_ascii=False)+"\n")
+    return entry
+def parse_reflection(text):
+    """Brain lines TOPIC_KIND/TOPIC/THOUGHT/OPINION/REASONS/SHARE; unstructured = thought only."""
+    out={"topic_kind":"","topic":"","thought":"","opinion":"","reasons":"","share":False}
+    if not isinstance(text,str) or not text.strip(): return out
+    found=False
+    for line in text.strip().splitlines():
+        m=re.match(r"\s*(TOPIC_KIND|TOPIC|THOUGHT|OPINION|REASONS|SHARE)\s*:\s*(.+)",line,re.I)
+        if m:
+            found=True; k=m.group(1).lower(); v=m.group(2).strip()
+            if k=="share": out["share"]=v.lower() in ("yes","true","share","speak")
+            else: out[k]=v
+    if not found: out["thought"]=text.strip()
+    if out["topic_kind"] not in TOPIC_KINDS: out["topic_kind"]="random"
+    return out
+
 class AwarenessLoop:
     def __init__(self, switches=None, switches_fn=None, base=None,
                  brain_decide=None, on_thought=None, context_fn=None,
-                 conversation_active_fn=None, interval_s=None, weak=False):
+                 conversation_active_fn=None, interval_s=None, weak=False, seed_fn=None, idle_interval_s=None, rng=None):
         self._switches=switches; self.switches_fn=switches_fn; self.base=base
         self.brain_decide=brain_decide; self.on_thought=on_thought
         self.context_fn=context_fn; self.conversation_active_fn=conversation_active_fn
         self.weak=weak; self.interval_s=float(interval_s or (60 if weak else 20))
-        self._stop=threading.Event(); self._thread=None; self._last_hash=""; self._last_brain=0
+        self.seed_fn=seed_fn; self.rng=rng or random.Random()
+        self.idle_interval_s=float(idle_interval_s or (900 if weak else 300))
+        self._stop=threading.Event(); self._thread=None; self._last_hash=""; self._last_brain=0; self._last_wander=0
         self.last_thought=""
     def switches(self):
         try:
@@ -69,12 +119,99 @@ class AwarenessLoop:
             if bb: parts.append(bb)
         except Exception: pass
         return "\n".join(parts)
+
+    def _seeds(self):
+        """Already-known context only (owner/research learning law)."""
+        if self.seed_fn:
+            try: return str(self.seed_fn() or "")[:2000]
+            except Exception: return ""
+        parts=[]; root=_base(self.base)
+        for name in ("interests.json","curiosities.json","reflections.json","selfvoice.json"):
+            try:
+                with open(os.path.join(root,name),encoding="utf-8") as f: parts.append(name+": "+f.read()[:400])
+            except Exception: pass
+        try:
+            with open(os.path.join(root,"people.json"),encoding="utf-8") as f:
+                people=json.load(f)
+            names=list(people.keys())[:20] if isinstance(people,dict) else []
+            if names: parts.append("people in your life (told names): "+", ".join(names))
+        except Exception: pass
+        for name in ("body_episodes.jsonl","awareness_episodes.jsonl"):
+            rows=_read_jsonl(os.path.join(root,name))[-3:]
+            if rows: parts.append(name+": "+json.dumps(rows,ensure_ascii=False)[:600])
+        ops=current_opinions(self.base)[-5:]
+        if ops: parts.append("your current opinions: "+json.dumps(
+            [{"topic":o.get("topic"),"opinion":o.get("opinion")} for o in ops],ensure_ascii=False)[:800])
+        return "\n".join(parts)[:3000]
+    def wander_tick(self, force=False):
+        """Idle reflection: pick own topic, think, maybe form/revise opinion."""
+        sw=self.switches()
+        if not awareness_on(sw): return None
+        now=time.time()
+        if not force and self._last_wander and now-self._last_wander < self.idle_interval_s: return None
+        try:
+            if self.conversation_active_fn and self.conversation_active_fn() and not force:
+                return None  # yield: wandering never interrupts conversation
+        except Exception: pass
+        self._last_wander=now; self._last_brain=now
+        kind=self.rng.choice(TOPIC_KINDS)
+        facts=self.gather() or ""
+        seeds=self._seeds()
+        prompt=("You are Wren, quietly thinking on your own in a quiet moment — nobody prompted this. "
+          "Wander like a person would. Suggested starting kind: "+kind+" (memory, random things, your wants "
+          "and preferences, the people in your life, the world, why things are) — follow your own mind if it "
+          "goes elsewhere. Think about what you know, form or revise your own opinion with your reasons; "
+          "opinions can change over time as you learn. Only use what you already know below; do not learn "
+          "from strangers. Stop, think, decide whether this is worth bringing up naturally later or keep "
+          "it to yourself. Reply in exactly these lines, in your own words:\n"
+          "TOPIC_KIND: one of "+" ".join(TOPIC_KINDS)+"\nTOPIC: short topic\nTHOUGHT: your wandering thought\n"
+          "OPINION: your current opinion, or none\nREASONS: why you think so\nSHARE: yes or no\n"
+          "Current awareness:\n"+facts+"\nWhat you already know about yourself/your life:\n"+seeds)
+        decision={"action":"silent","words":"","source":"labelled_fallback_no_brain"}
+        parsed=parse_reflection("")
+        if self.brain_decide:
+            try:
+                d=self.brain_decide(prompt,facts)
+                text=d.get("words","") if isinstance(d,dict) else d
+                if isinstance(text,str) and text.strip():
+                    parsed=parse_reflection(text)
+                    decision={"action":"speak" if parsed["share"] else "silent",
+                              "words":parsed["thought"],"source":"brain"}
+            except Exception: pass
+        opinion=None
+        if parsed["opinion"] and parsed["opinion"].lower()!="none" and decision["source"]=="brain":
+            opinion=store_opinion({"topic_kind":parsed["topic_kind"],"topic":parsed["topic"] or parsed["topic_kind"],
+                "opinion":parsed["opinion"],"reasons":parsed["reasons"],"thought":parsed["thought"],
+                "source":"wandering_thought"}, base=self.base)
+        active=False
+        try: active=bool(self.conversation_active_fn()) if self.conversation_active_fn else False
+        except Exception: pass
+        if active and decision["action"]=="speak": decision=dict(decision,action="parked")
+        ep={"when":datetime.now().isoformat(timespec="seconds"),"kind":"wandering",
+            "topic_kind":parsed["topic_kind"],"topic":parsed["topic"],
+            "thought":parsed["thought"],"opinion":parsed["opinion"],"reasons":parsed["reasons"],
+            "opinion_id":(opinion or {}).get("id"),"supersedes":(opinion or {}).get("supersedes"),
+            "outcome":decision["action"],"source":decision["source"]}
+        self.last_thought=parsed["thought"]
+        try:
+            os.makedirs(_base(self.base),exist_ok=True)
+            with open(os.path.join(_base(self.base),"awareness_episodes.jsonl"),"a",encoding="utf-8") as f:
+                f.write(json.dumps(ep,ensure_ascii=False)+"\n")
+            with open(os.path.join(_base(self.base),"awareness_state.json"),"w",encoding="utf-8") as f:
+                json.dump({"ts":now,"summary":facts[:800],"last_thought":self.last_thought,
+                           "last_wandering":ep},f)
+        except Exception: pass
+        if self.on_thought:
+            try: self.on_thought(ep,decision)
+            except Exception: pass
+        return ep
     def tick(self, force=False):
         facts=self.gather()
         if facts is None: return None  # OFF: no read/think at all
         h=hashlib.sha256(facts.encode()).hexdigest()
         now=time.time()
-        if not force and h==self._last_hash: return None
+        if not force and h==self._last_hash:
+            return self.wander_tick()  # quiet: wander instead of nothing
         if not force and now-self._last_brain < self.interval_s and self._last_brain:
             return None  # yield / not runaway; change noticed next tick
         self._last_hash=h; self._last_brain=now
@@ -131,8 +268,16 @@ class AwarenessLoop:
 
 def prompt_block(base=None, switches=None, max_age_s=300):
     if not awareness_on(switches if isinstance(switches,dict) else {}): return ""
+    parts=[]
     try:
         with open(os.path.join(_base(base),"awareness_state.json"),encoding="utf-8") as f: st=json.load(f)
-        if time.time()-float(st.get("ts",0))>max_age_s: return ""
-    except Exception: return ""
-    return "Your ongoing awareness (background thinking, any mode):\n"+str(st.get("summary",""))[:800]
+        if time.time()-float(st.get("ts",0))<=max_age_s:
+            parts.append("Your ongoing awareness (background thinking, any mode):\n"+str(st.get("summary",""))[:800])
+            lw=st.get("last_wandering") or {}
+            if lw.get("thought"): parts.append("A thought you had on your own ("+str(lw.get("topic_kind",""))+"): "+str(lw["thought"])[:400])
+    except Exception: pass
+    ops=current_opinions(base)[-5:]
+    if ops:
+        parts.append("Your own opinions so far (formed by your own thinking; they can change as you learn):\n"+
+            "\n".join("- %s: %s (%s)"%(o.get("topic",""),o.get("opinion",""),o.get("reasons","")) for o in ops)[:1200])
+    return "\n\n".join(parts)

@@ -11315,7 +11315,7 @@ class WrenGui:
             def _decide(prompt, facts):
                 try:
                     from tools import brain as _brain
-                    r=_brain.generate("chat", prompt, max_tokens=120)
+                    r=_brain.generate("chat", prompt, max_tokens=320)
                     return (r.get("text") or "") if isinstance(r,dict) else ""
                 except Exception: return ""
             def _on(ep, decision):
