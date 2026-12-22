@@ -106,7 +106,7 @@ Nothing in this checklist asks for those.
 
 1. Install Ollama (`winget install --id Ollama.Ollama -e`,
    or OllamaSetup.exe), then pull one small model:
-   `ollama pull <tag>` — ask Noor which tag if unsure.
+   `ollama pull <tag>` — check the README which tag if unsure.
 2. Type: `python main.py brain status` — it now has an
    `ollama:` line. It should say running, and list the
    model you pulled.
