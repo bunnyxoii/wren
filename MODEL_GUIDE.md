@@ -322,8 +322,8 @@ disguises the failure as "I don't know".
 |---|---|---|---|
 | Bunny, phone copy | Rule-tools-only, honestly — no brain fits the phone yet: the 4B starter needs about 3 GB free and the Galaxy A16 has 3.4 GB of RAM total, and that has not been proven to work, so no brain is claimed here | Whisper tiny (75 MB) for voice | Anything 4B+ (does not fit — unproven) |
 | Bunny, T430 copy | Qwen 4B abliterated Q4 (2.71 GB) — the starter | Qwen2.5-Coder 7B Q4 (for code jobs, one at a time) | 14B, 24B, 70B |
-| Noor, desktop CPU | Dolphin 8B Q4 (4.92 GB) | Qwen2.5-Coder 7B Q4, then R1-Distill 7B for reasoning | 24B+ until a GPU exists |
-| Noor, desktop GPU 12–16 GB | Dolphin 8B Q4 + Qwen2.5-Coder 7B Q4 | R1-Distill 14B abliterated Q4 (uncensored, tensorblock), Qwen2.5-VL 7B abliterated (both files: GGUF + mmproj) | 70B |
+| Mentor, desktop CPU | Dolphin 8B Q4 (4.92 GB) | Qwen2.5-Coder 7B Q4, then R1-Distill 7B for reasoning | 24B+ until a GPU exists |
+| Mentor, desktop GPU 12–16 GB | Dolphin 8B Q4 + Qwen2.5-Coder 7B Q4 | R1-Distill 14B abliterated Q4 (uncensored, tensorblock), Qwen2.5-VL 7B abliterated (both files: GGUF + mmproj) | 70B |
 | Overnight / deep work (any GPU machine) | The 14B reasoner, run as a batch job | Dolphin3-Cyber 8B for lab explanation | A 70B "just to try it" — it will not finish in a useful time on these machines |
 
 Disk rule: one brain resident at a time for interactive work.
@@ -425,7 +425,7 @@ huggingface-cli download second-state/All-MiniLM-L6-v2-Embedding-GGUF --include 
 
 Check it: `python3 main.py memory search --smart --text "..."` says
 smart search when the file is there, and keyword-only when it is
-not (see docs/history/PATCH_VECTOR_SEARCH.md for the wiring). `vector status`
+not (see PATCH_VECTOR_SEARCH.md for the wiring). `vector status`
 reports the file, its checksum against the tested one above, and
 whether the llama-server binary was found.
 
