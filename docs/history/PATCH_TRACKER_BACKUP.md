@@ -7,7 +7,7 @@ coordinator to apply to `main.py`, `gui/app.py`,
 `gui/switches_info.py`, and `self/switches.json`. All line numbers
 were verified by reading the files in this tree on 2026-11-08.
 Do NOT apply this patch to the V5 tree (`wren-avatar-build`) or
-to `noor-helper-ai-v4/`.
+to `mentor-helper-ai-v4/`.
 
 ## What was built (new files only)
 

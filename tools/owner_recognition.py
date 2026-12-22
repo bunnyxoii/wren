@@ -38,7 +38,7 @@ several faces asks which one ("I see Face 1 and Face 2
 "no" drops the question. Nothing is ever inferred from
 a face or a voice: the binding is the person saying so.
 
-HARD BOUNDARY (Noor, 2026-11-02): no learning or
+HARD BOUNDARY (Mentor, 2026-11-02): no learning or
 recognition that identifies real people by face or
 voice, no stored face/voice prints or templates, no
 naming someone later from biometrics — even privately

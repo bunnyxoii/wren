@@ -3,7 +3,7 @@
 T2 Terminator learns to protect and care. Wren is a
 guardian and has a trust model, but does it notice when
 Bunny is tired, upset, or confused — and slow down,
-re-explain, or just be gentle? Noor does this for Bunny
+re-explain, or just be gentle? Mentor does this for Bunny
 (go slow, one step at a time, never make her feel stupid).
 Wren should have it too: emotional attunement, not just
 information.
@@ -17,7 +17,7 @@ the text; it does not hear tone — that is not built) and
 NOT face/body reading (the camera exists, but Wren does
 not read expressions or body language — that is not built
 either, and the biometric boundary forbids IDENTIFYING
-people by face). It reads her WORDS, the way Noor does.
+people by face). It reads her WORDS, the way Mentor does.
 
 The line is a fact for the brain, never words to read out:
 the brain phrases its own gentleness in its own words.

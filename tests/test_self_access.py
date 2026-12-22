@@ -464,7 +464,7 @@ def test_letter_one_per_topic(tmp_path):
     _seed_spark(tmp_path)
     res = sa._do_letter(sw, tmp_path)
     assert res["verdict"] == "done", res
-    outbox = tmp_path / "self" / "noor" / "outbox"
+    outbox = tmp_path / "self" / "mentor" / "outbox"
     letters = list(outbox.glob("*.md"))
     assert len(letters) == 1
     assert "garden fence" in letters[0].read_text().lower()
@@ -662,7 +662,7 @@ def test_chat_undo_and_dont_again(tmp_path):
     reply = sa.handle_chat_turn("undo that", switches=sw,
                                 base=tmp_path)
     assert "took that letter back" in reply
-    outbox = tmp_path / "self" / "noor" / "outbox"
+    outbox = tmp_path / "self" / "mentor" / "outbox"
     assert list(outbox.glob("*.md")) == []
     # A named brush-off: "don't write letters again" drops the
     # whole kind, and the letter is never drafted again.

@@ -41,7 +41,7 @@ Shape, exactly as ordered:
   themselves stay on the letters page — only the offer and
   the walkthrough happen in chat/voice.
 - No new switches. No changes to the letters format, statuses,
-  or the Noor-channel gate. The GUI owns the speaking and the
+  or the Mentor-channel gate. The GUI owns the speaking and the
   turn interception; this module is pure logic + the offered
   record, so it can be tested with fake letters and fake
   switches. Never raises.

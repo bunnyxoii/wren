@@ -208,7 +208,7 @@ holds, empty corrections/people/curiosities/skills).
 ## 5. Packaging
 
 Zip code + docs only, excluding `models/` (771 MB) and `bin/`
-(Linux binary), as in Phases 3–7: `noor-helper-ai.zip` in
+(Linux binary), as in Phases 3–7: `mentor-helper-ai.zip` in
 `~/workspace/your_files/`. Run it from a fresh extract with a
 model in `models/` + a llama-server binary (see README.md);
 rule tools and memory work with no brain loaded. No zip or

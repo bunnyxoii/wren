@@ -609,43 +609,14 @@ def save_people(book: dict, path: str | Path | None = None) -> None:
 # exactly as before. Shape:
 #   {"version": 1,
 #    "words": {"<content-word>": {"up": int, "down": int}},
-#    "pinned": [{"text": str, "reason": str, "row_id": int,
-#                "promoted": "YYYY-MM-DD"}],
-#    "values": {"date": "YYYY-MM-DD", "values": [...]},
 #    "updated": "YYYY-MM-DD"}
-# The pinned profile (tools/memory_tiers.py) and the values
-# synthesis live in THIS file, beside the learned words. V40.28
-# fix: load_profile used to return only version/words/updated,
-# silently dropping "pinned" and "values" on every load — so
-# the weekly promotion wrote them, the next load threw them
-# away, and the next save (guarded on words alone in several
-# callers) erased them from disk. The profile block therefore
-# never survived a restart. Load now preserves pinned, values,
-# and any other keys a newer writer added (never delete what
-# this version does not understand), and save keeps them.
 # Content words only: lowercase, stemmed, length 3+, stopwords
 # dropped (see _profile_words). Each word's up/down counts clamp
 # at 5; the judge's total learned adjustment clamps at [-10, +10].
 
 
 def empty_profile() -> dict:
-    return {"version": 1, "words": {}, "pinned": [],
-            "values": {"date": today(), "values": []},
-            "updated": today()}
-
-
-def _clean_pinned(raw) -> list:
-    """The pinned list in its known shape: dicts with text.
-    A malformed entry is dropped, never a crash; a well-formed
-    entry keeps every field it carries (reason, row_id,
-    promoted, and anything a newer writer added)."""
-    out = []
-    if isinstance(raw, list):
-        for entry in raw:
-            if isinstance(entry, dict) \
-                    and str(entry.get("text") or "").strip():
-                out.append(dict(entry))
-    return out
+    return {"version": 1, "words": {}, "updated": today()}
 
 
 def load_profile(path: str | Path | None = None) -> dict:
@@ -672,59 +643,14 @@ def load_profile(path: str | Path | None = None) -> dict:
             except (TypeError, ValueError):
                 continue
             words[str(word)] = {"up": up, "down": down}
-    # Preserve everything else the file carries — pinned,
-    # values, and keys this version does not know — so a
-    # load/save round-trip can never erase another writer's
-    # record (V40.28 pinned-profile bug).
-    profile = dict(data)
-    profile["version"] = 1
-    profile["words"] = words
-    profile["pinned"] = _clean_pinned(data.get("pinned"))
-    if not isinstance(profile.get("values"), dict):
-        profile["values"] = {"date": today(), "values": []}
-    profile["updated"] = data.get("updated") or today()
-    return profile
+    return {"version": 1, "words": words,
+            "updated": data.get("updated") or today()}
 
 
 def save_profile(profile: dict, path: str | Path | None = None) -> None:
     path = Path(path) if path else IMPORTANCE_PATH
-    if not isinstance(profile, dict):
-        profile = empty_profile()
-    # A caller that built a bare {"words": ...} dict must not
-    # erase the pinned profile / values already on disk: fill
-    # any missing section from the stored file before writing.
-    # Sections the caller DID supply (even empty lists, an
-    # explicit clear) are written as supplied.
-    if "pinned" not in profile or "values" not in profile:
-        try:
-            stored = load_profile(path) if path.exists() else {}
-        except Exception:
-            stored = {}
-        if "pinned" not in profile and stored.get("pinned"):
-            profile["pinned"] = stored["pinned"]
-        if "values" not in profile and stored.get("values"):
-            profile["values"] = stored["values"]
-    profile.setdefault("version", 1)
-    profile.setdefault("words", {})
-    profile["pinned"] = _clean_pinned(profile.get("pinned"))
-    if not isinstance(profile.get("values"), dict):
-        profile["values"] = {"date": today(), "values": []}
     profile["updated"] = today()
     _atomic_save(path, profile)
-
-
-def profile_has_content(profile) -> bool:
-    """True when a profile carries anything worth saving —
-    learned words OR pinned facts OR a values synthesis.
-    Callers used to guard saves on ``profile.get("words")``
-    alone, which skipped (and on the next words-save erased)
-    a profile whose only content was pinned (V40.28)."""
-    if not isinstance(profile, dict):
-        return False
-    if profile.get("words") or profile.get("pinned"):
-        return True
-    values = profile.get("values")
-    return bool(isinstance(values, dict) and values.get("values"))
 
 
 def _profile_words(text: str) -> list[str]:
@@ -6143,170 +6069,7 @@ def correct(store: dict, text: str, speaker: str = "owner",
 # ---------------------------------------------------------------------------
 
 
-# Semantic-ish synonym expansion (V40.28 THREAD): keyword
-# retrieval missed a row worded differently from the question
-# ("what does she earn?" vs a row saying "salary"; "the car"
-# vs "truck"). A small curated synonym table expands the
-# QUERY side only, at half weight, so an exact-word row still
-# outranks a synonym-only row and the abstention gate keeps
-# its meaning. Groups are plain everyday words, stemmed with
-# the same stemmer as both sides of every comparison. This is
-# a bridge until/unless the vector leg runs — it never
-# replaces exact matching, and a word with no group expands
-# to itself alone.
-_SYNONYM_GROUPS = (
-    ("car", "truck", "vehicle", "auto", "automobile", "van"),
-    ("job", "work", "career", "occupation", "employment"),
-    ("salary", "pay", "wage", "wages", "earn", "earns",
-     "income", "paid"),
-    ("house", "home", "apartment", "flat", "place"),
-    ("dog", "puppy", "pup"),
-    ("cat", "kitten", "kitty"),
-    ("kid", "child", "children", "son", "daughter"),
-    ("mom", "mother", "mum", "mama"),
-    ("dad", "father", "papa"),
-    ("friend", "mate", "pal", "buddy"),
-    ("like", "love", "enjoy", "adore", "favourite", "favorite"),
-    ("hate", "dislike", "detest", "loathe"),
-    ("big", "large", "huge", "enormous"),
-    ("small", "little", "tiny"),
-    ("happy", "glad", "joyful", "pleased", "delighted"),
-    ("sad", "unhappy", "down", "blue", "miserable"),
-    ("sick", "ill", "unwell", "poorly"),
-    ("doctor", "gp", "physician", "clinic"),
-    ("money", "cash", "dollars", "bucks"),
-    ("buy", "bought", "purchase", "purchased", "get", "got"),
-    ("make", "build", "built", "create", "created"),
-    ("fix", "repair", "repaired", "mend"),
-    ("photo", "picture", "image", "photograph"),
-    ("song", "music", "track", "tune", "album"),
-    ("food", "meal", "eat", "eating", "dinner", "lunch",
-     "breakfast"),
-    ("colour", "color", "shade"),
-    ("garden", "yard"),
-    ("phone", "mobile", "cellphone", "smartphone"),
-    ("computer", "pc", "laptop", "machine"),
-    ("school", "college", "university", "class"),
-    ("town", "city", "village"),
-    ("road", "street", "avenue", "lane"),
-    ("shop", "store", "market"),
-    ("bike", "bicycle", "motorbike", "motorcycle"),
-    ("boat", "ship", "sailboat"),
-    ("remember", "recall", "recollect"),
-    ("name", "called"),
-    ("live", "lives", "living", "stay", "stays"),
-    ("want", "wish", "hope"),
-    ("need", "require"),
-    ("start", "begin", "began"),
-    ("finish", "finished", "done", "complete", "completed"),
-    ("quick", "fast", "quickly", "rapidly"),
-    ("old", "elderly", "aged"),
-    ("young", "youthful"),
-    ("beautiful", "pretty", "lovely", "gorgeous"),
-    ("scared", "afraid", "frightened", "terrified"),
-    ("angry", "mad", "furious", "annoyed"),
-    ("tired", "exhausted", "sleepy", "worn"),
-    ("gift", "present"),
-    ("party", "celebration", "gathering"),
-    ("wedding", "marriage", "married"),
-    ("baby", "infant", "newborn"),
-    ("book", "novel", "story"),
-    ("film", "movie"),
-    ("game", "games", "gaming"),
-    ("art", "drawing", "painting", "sketch"),
-    ("write", "writing", "wrote", "author"),
-    ("sing", "singer", "singing", "vocals"),
-    ("dance", "dancing", "dancer"),
-    ("travel", "trip", "journey", "holiday", "vacation"),
-    ("weather", "rain", "raining", "sunny", "snow", "storm"),
-    ("morning", "dawn", "sunrise"),
-    ("night", "evening", "midnight"),
-    ("allergies", "allergy", "allergic"),
-    ("medicine", "medication", "pills", "prescription"),
-    ("pain", "hurt", "hurts", "ache", "sore"),
-    ("help", "assist", "support"),
-    ("ask", "asked", "question"),
-    ("tell", "told", "say", "said"),
-    ("meet", "met", "meeting"),
-    ("visit", "visited", "visiting"),
-    ("move", "moved", "moving", "relocated"),
-    ("lose", "lost", "missing"),
-    ("find", "found", "discover", "discovered"),
-    ("choose", "chose", "chosen", "pick", "picked", "decide",
-     "decided", "decision"),
-    ("change", "changed", "different", "instead"),
-    ("keep", "kept", "hold", "holding"),
-    ("give", "gave", "given", "gifted"),
-    ("take", "took", "taken", "grab", "grabbed"),
-    ("show", "showed", "shown", "display"),
-    ("look", "looking", "see", "saw", "watch", "watching"),
-    ("hear", "heard", "listen", "listening", "sound"),
-    ("talk", "talking", "chat", "chatting", "conversation",
-     "speak", "speaking"),
-    ("think", "thinking", "believe", "believes", "opinion"),
-    ("know", "knows", "knew", "understand", "understood"),
-    ("feel", "feels", "felt", "feeling", "feelings"),
-    ("important", "matters", "matter", "significant"),
-    ("problem", "issue", "trouble", "difficulty"),
-    ("idea", "plan", "plans", "planned"),
-    ("project", "projects", "work"),
-    ("shed", "barn", "outbuilding", "workshop"),
-    ("door", "gate", "entrance"),
-    ("window", "windows"),
-    ("roof", "rooftop"),
-    ("paint", "painted", "painting", "colour", "color"),
-    ("wood", "wooden", "timber", "boards", "planks"),
-    ("garden", "gardening", "plants", "flowers"),
-    ("chicken", "chickens", "hen", "hens", "coop"),
-    ("egg", "eggs"),
-    ("cake", "cakes", "baking", "baked", "bread"),
-    ("coffee", "tea", "drink", "drinks"),
-    ("beer", "wine", "alcohol"),
-    ("smoke", "smoking", "cigarette", "cigarettes"),
-    ("dress", "skirt", "clothes", "clothing", "outfit",
-     "wearing", "wear", "wears"),
-    ("hair", "hairstyle"),
-    ("tattoo", "tattoos", "ink"),
-    ("piercing", "piercings"),
-    ("guitar", "guitars"),
-    ("band", "bands", "group"),
-    ("concert", "gig", "show", "performance"),
-    ("neighbour", "neighbor", "neighbours", "neighbors"),
-    ("brother", "brothers", "sister", "sisters", "sibling",
-     "siblings"),
-    ("girlfriend", "boyfriend", "partner", "wife", "husband",
-     "spouse"),
-    ("grandma", "grandmother", "granny", "nan"),
-    ("grandpa", "grandfather", "granddad"),
-)
-_SYNONYMS: dict[str, frozenset] = {}
-for _group in _SYNONYM_GROUPS:
-    _stemmed = frozenset(_stem(w) for w in _group)
-    for _w in _stemmed:
-        _SYNONYMS[_w] = _SYNONYMS.get(_w, frozenset()) | _stemmed
-
-
-def expand_query_tokens(query_tokens):
-    """(tokens, weights): the query tokens at weight 1.0 plus
-    each token's synonyms at weight 0.5. Exact words always
-    outrank synonym-only matches; duplicates collapse to the
-    highest weight. Never raises."""
-    weights: dict[str, float] = {}
-    try:
-        for token in query_tokens or []:
-            if token:
-                weights[token] = 1.0
-        for token in list(weights):
-            for syn in _SYNONYMS.get(token, ()):
-                if weights.get(syn, 0.0) < 0.5:
-                    weights[syn] = 0.5
-    except Exception:
-        pass
-    return list(weights), weights
-
-
-def _bm25_scores(rows: list[dict], query_tokens: list[str],
-                 weights: dict | None = None) -> dict[int, float]:
+def _bm25_scores(rows: list[dict], query_tokens: list[str]) -> dict[int, float]:
     """BM25-lite over row text + topic + contextual prefix. Stdlib
     only. The prefix is part of the document: a row about Sam is
     findable by Sam's name even when the row's own words never
@@ -6337,8 +6100,7 @@ def _bm25_scores(rows: list[dict], query_tokens: list[str],
             idf = math.log((n - df.get(token, 0) + 0.5) /
                            (df.get(token, 0) + 0.5) + 1.0)
             tf = counts[token]
-            total += (weights or {}).get(token, 1.0) * idf * \
-                (tf * (k1 + 1)) / (
+            total += idf * (tf * (k1 + 1)) / (
                 tf + k1 * (1 - b + b * (len(tokens) / avg_len if avg_len else 1)))
         if total > 0:
             scores[row_id] = total
@@ -6548,9 +6310,7 @@ def retrieve(store: dict, query: str, top_k: int = 5,
             graph = None
             _graph_mod = None
     query_tokens = _tokens(query)
-    _expanded, _weights = expand_query_tokens(query_tokens)
-    keyword_scores = _bm25_scores(candidates, _expanded,
-                                  weights=_weights)
+    keyword_scores = _bm25_scores(candidates, query_tokens)
     keyword_ranking = [rid for rid, _ in
                        sorted(keyword_scores.items(), key=lambda kv: -kv[1])[:20]]
 
@@ -6748,7 +6508,7 @@ def memory_block_line(row: dict) -> str:
     the row's source travels with the fact, so the brain can say
     plainly where it learned it. A letter-learned fact reads
     'From a letter ...' (voice-note style: the letter's sender
-    and date come straight from its source value, 'noor letter
+    and date come straight from its source value, 'mentor letter
     <date>'); any other source travels as its own value; a row
     with no source keeps the old shape. A guest turn carries
     its day and time ('heard_at'): the line says a guest said

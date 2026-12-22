@@ -2,7 +2,7 @@
 Schedule C year summary, the four thin-record flags, and
 receipt attachment on expense rows.
 
-The definition of "thin" is Noor's call (Nov 12
+The definition of "thin" is Mentor's call (Nov 12
 talk-through): missing amount, missing date, missing
 counterparty, missing receipt (expenses only). A thin
 record is a nudge, not an error — the books still balance

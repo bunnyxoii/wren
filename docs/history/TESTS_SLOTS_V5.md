@@ -2,7 +2,7 @@
 
 Date: 2026-11-08. Worker: slots tree only (registry + music/picture
 runners + CLI + Models-tab tree). No model was downloaded, nothing
-was uploaded or shared, and `~/workspace/noor-helper-ai-v4/` was
+was uploaded or shared, and `~/workspace/mentor-helper-ai-v4/` was
 not touched. `VERSION` in main.py was left alone.
 
 ## Files added

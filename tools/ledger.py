@@ -6,7 +6,7 @@ against invoices, credit notes, and reversals. The end-of-month
 business close pack stands on it.
 
 Rules (the desk's rules, kept):
-- SQLite store at self/desk/ledger.db (decision 20, Noor's
+- SQLite store at self/desk/ledger.db (decision 20, Mentor's
   call — money lives in SQLite, an exception to the plain-file
   house style, because a money book needs queries and sums
   that plain files do by hand; the plain-text exports below
@@ -42,7 +42,7 @@ Tax time + polish (Stage 5 S3): a year summary by Schedule C
 lines (line 1 gross receipts, line 28 total expenses, line 31
 net profit), the four thin-record flags (missing amount, missing
 date, missing counterparty, missing receipt — the definition is
-Noor's call), and receipt attachment on expense rows (decision
+Mentor's call), and receipt attachment on expense rows (decision
 24: a receipts folder in the desk area, the file copied in,
 never moved, never deleted — a row that already has a receipt
 keeps it). Tax is always an estimate, labelled plainly.
@@ -570,8 +570,8 @@ def attach_receipt(entry_id, path, root=None):
 
 def thin_flags(entry):
     """The four thin-record flags for one entry (Stage 5 S3;
-    the definition is Noor's call, per the Nov 12 talk-through
-    — 'thin records = Noor decides'). A thin record is a nudge,
+    the definition is Mentor's call, per the Nov 12 talk-through
+    — 'thin records = Mentor decides'). A thin record is a nudge,
     not an error: the books still balance with it in them.
       * missing amount — the amount cannot be read, or is zero;
       * missing date — no date on the row;

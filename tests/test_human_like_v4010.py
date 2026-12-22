@@ -11,7 +11,7 @@ Flat voice (Piper TTS monotone) and tone/face reading are
 NOT built here: Wren transcribes speech to text and reasons
 about the text — it does not hear tone, and it does not read
 expressions or body language. The care read works from her
-WORDS, the way Noor does. Those gaps are reported honestly,
+WORDS, the way Mentor does. Those gaps are reported honestly,
 not papered over."""
 
 import json

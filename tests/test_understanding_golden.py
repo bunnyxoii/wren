@@ -11,7 +11,7 @@ failure is the success signal there, never a brain reply.
 Groups run in order on a fresh tree each, so teach-then-
 use pairs work and nothing leaks between groups. Short
 reminders ("remind me in 20 minutes") ARE built — option
-(c), Nov 15: Bunny asked Noor to choose, Noor chose the
+(c), Nov 15: Bunny asked Mentor to choose, Mentor chose the
 existing 60-second tick, so they are stored with their due
 time and fired by the tick like dated ones.
 """
@@ -264,7 +264,7 @@ CASES = {
              for d in tr.list_all_deadlines(
                  projects_dir=str(t / "projects")))),
          "short reminder stored with its due time — option (c), "
-         "Nov 15: Bunny asked Noor to choose, Noor chose the "
+         "Nov 15: Bunny asked Mentor to choose, Mentor chose the "
          "existing 60-second tick, so 'in 20 minutes' works now"),
         ("remind me tonight to call dad",
          _state(lambda t, p: any(

@@ -586,12 +586,12 @@ def test_chat_turn_empty_and_brain_failure(monkeypatch, tmp_path):
     assert result["rule_only"] is True
 
 
-def _seed_tea_store(paths, source="noor letter 2026-11-12"):
+def _seed_tea_store(paths, source="mentor letter 2026-11-12"):
     # One letter-learned fact, the V22 re-test shape: the same
     # seeding the live probe uses, so retrieval finds it for
-    # "What is Noor's favourite tea?".
+    # "What is Mentor's favourite tea?".
     store = fm.empty_store()
-    fm.store_row(store, "Noor's favourite tea is jasmine green tea",
+    fm.store_row(store, "Mentor's favourite tea is jasmine green tea",
                  kind="semantic", importance=70, confidence=70,
                  source=source, topic="", date="2026-11-12")
     fm.save_memories(store, paths["store"])
@@ -608,16 +608,16 @@ def test_chat_turn_appends_letter_provenance(monkeypatch, tmp_path):
         chatmod.brain, "generate",
         lambda task, prompt, **kw: {
             "ok": True,
-            "text": "Noor's favourite tea is jasmine green tea."})
+            "text": "Mentor's favourite tea is jasmine green tea."})
     monkeypatch.setattr(chatmod.projectmod, "NOTE_PATH",
                         tmp_path / "current_project.md")
     paths = _chat_paths(tmp_path)
     _seed_tea_store(paths)
-    result = chatmod.chat_turn("What is Noor's favourite tea?", paths)
+    result = chatmod.chat_turn("What is Mentor's favourite tea?", paths)
     assert result["ok"] is True
     assert result["rule_only"] is False
     assert result["reply"] == (
-        "Noor's favourite tea is jasmine green tea. "
+        "Mentor's favourite tea is jasmine green tea. "
         "I learned this from our conversation in Wren's Open "
         "Questions.")
 
@@ -630,14 +630,14 @@ def test_chat_turn_no_double_letter_provenance(monkeypatch, tmp_path):
         chatmod.brain, "generate",
         lambda task, prompt, **kw: {
             "ok": True,
-            "text": "Noor's favourite tea is jasmine green tea. "
+            "text": "Mentor's favourite tea is jasmine green tea. "
                     "I learned this from our conversation in "
                     "Wren's Open Questions."})
     monkeypatch.setattr(chatmod.projectmod, "NOTE_PATH",
                         tmp_path / "current_project.md")
     paths = _chat_paths(tmp_path)
     _seed_tea_store(paths)
-    result = chatmod.chat_turn("What is Noor's favourite tea?", paths)
+    result = chatmod.chat_turn("What is Mentor's favourite tea?", paths)
     assert result["reply"].count("Wren's Open Questions") == 1
 
 
@@ -652,15 +652,15 @@ def test_chat_turn_appends_tab_when_model_says_letter(monkeypatch, tmp_path):
         chatmod.brain, "generate",
         lambda task, prompt, **kw: {
             "ok": True,
-            "text": "Noor's favourite tea is jasmine green tea "
+            "text": "Mentor's favourite tea is jasmine green tea "
                     "(from a letter on 2026-11-12)."})
     monkeypatch.setattr(chatmod.projectmod, "NOTE_PATH",
                         tmp_path / "current_project.md")
     paths = _chat_paths(tmp_path)
     _seed_tea_store(paths)
-    result = chatmod.chat_turn("What is Noor's favourite tea?", paths)
+    result = chatmod.chat_turn("What is Mentor's favourite tea?", paths)
     assert result["reply"] == (
-        "Noor's favourite tea is jasmine green tea "
+        "Mentor's favourite tea is jasmine green tea "
         "(from a letter on 2026-11-12). "
         "I learned this from our conversation in Wren's Open "
         "Questions.")
@@ -680,7 +680,7 @@ def test_chat_turn_no_provenance_when_reply_uses_no_letter_row(
                         tmp_path / "current_project.md")
     paths = _chat_paths(tmp_path)
     _seed_tea_store(paths)
-    result = chatmod.chat_turn("What is Noor's favourite tea?", paths)
+    result = chatmod.chat_turn("What is Mentor's favourite tea?", paths)
     assert result["reply"] == "You grow tomatoes in your garden."
 
 
@@ -693,7 +693,7 @@ def test_chat_turn_rule_reply_gets_no_letter_provenance(
         lambda task, **kw: {"model": None})
     paths = _chat_paths(tmp_path)
     _seed_tea_store(paths)
-    result = chatmod.chat_turn("What is Noor's favourite tea?", paths)
+    result = chatmod.chat_turn("What is Mentor's favourite tea?", paths)
     assert result["ok"] is True
     assert result["rule_only"] is True
     assert "letter" not in result["reply"]
@@ -708,14 +708,14 @@ def test_chat_turn_no_provenance_for_a_chat_row(monkeypatch, tmp_path):
         chatmod.brain, "generate",
         lambda task, prompt, **kw: {
             "ok": True,
-            "text": "Noor's favourite tea is jasmine green tea."})
+            "text": "Mentor's favourite tea is jasmine green tea."})
     monkeypatch.setattr(chatmod.projectmod, "NOTE_PATH",
                         tmp_path / "current_project.md")
     paths = _chat_paths(tmp_path)
     _seed_tea_store(paths, source="owner turn")
-    result = chatmod.chat_turn("What is Noor's favourite tea?", paths)
+    result = chatmod.chat_turn("What is Mentor's favourite tea?", paths)
     assert result["reply"] == (
-        "Noor's favourite tea is jasmine green tea.")
+        "Mentor's favourite tea is jasmine green tea.")
 
 
 def test_chat_turn_auto_updates_the_project_note(monkeypatch, tmp_path):

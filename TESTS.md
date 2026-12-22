@@ -42,7 +42,7 @@ values are shown so Bunny can re-run them and compare.
   blocked (exit 1), with the plain message. Switches restored
   afterwards; the "should NOT be written" fact was verified absent.
 - Test fact added during testing was removed afterwards, so
-  Bunny's copy starts clean (except the design facts in memory.json).
+  your copy starts clean (except the design facts in memory.json).
 
 ## NOT RUN / NOT CLAIMED
 - RDKit, Open Babel, PySCF, pymatgen, ASE, FreeCAD, OpenSCAD,

@@ -5,7 +5,7 @@ Wren writes a dated plain-text letter to whoever it is
 talking with on the GUI version — the owner, by the name
 Wren learned in conversation — and the owner answers right
 there in the chat box on the Letters page. A reply can also
-arrive carried in by hand, from Noor (Wren's mentor, a
+arrive carried in by hand, from Mentor (Wren's mentor, a
 named other): Bunny carries it by hand (Drive, USB, cable
 — Wren never moves it), and hands the reply over for Wren
 to read. Nothing is live, nothing is automatic, nothing
@@ -16,15 +16,15 @@ one or fifty, they stay on the page, waiting, and never
 cause a problem: nothing nags, nothing expires, nothing
 gets confused.
 
-This is the ONLY Noor-channel code in her tree. Bunny decided
+This is the ONLY Mentor-channel code in her tree. Bunny decided
 Nov 12 ~20:35 CST that the letters/issue-reporting piece goes
 in BOTH versions ("that part about letters talking about issues
 is good and could definitely be in both versions"). Everything
 else from the channel — the Thinking page, the mentor marker,
-the report assembler, the `noor` CLI command, any live link —
-stays in Noor's version only. The gate test
-(tests/test_no_noor_channel.py) enforces that, working off the
-crossover allowlist (tests/noor_crossover_approved.json).
+the report assembler, the `mentor` CLI command, any live link —
+stays in Mentor's version only. The gate test
+(tests/test_no_mentor_channel.py) enforces that, working off the
+crossover allowlist (tests/mentor_crossover_approved.json).
 
 What a letter carries (an assembly of signals that already
 exist — nothing is invented for the letter):
@@ -52,7 +52,7 @@ never a template. A letter with nothing real to say is
 refused plainly.
 
 The envelope: one dated plain-text letter
-(self/noor/outbox/YYYY-MM-DD-NN.md) plus a tiny JSON sidecar
+(self/mentor/outbox/YYYY-MM-DD-NN.md) plus a tiny JSON sidecar
 carrying a sha256 hash (the manual backup's manifest
 discipline, shrunk to one file). A reply is read only when
 Bunny hands it over — Wren never fetches, never polls, never
@@ -60,15 +60,15 @@ watches the inbox.
 
 The reader (read_reply) can ONLY do three things:
 - facts -> memory, with provenance on every row. A
-  carried reply from Noor is a named other's teaching:
-  it is filed directly with source "noor letter <date>"
+  carried reply from Mentor is a named other's teaching:
+  it is filed directly with source "mentor letter <date>"
   (learn_turn's judge is owner-only by design, so a
   named other's words filed through it would be refused
   as a guest turn). A reply the OWNER typed on the page
   is her own word: it goes through learn_turn with
   speaker="owner" and source="owner", judge and all.
   Never confuse the two — a reply from Bunny is her
-  word; a reply from Noor is a named-other teaching;
+  word; a reply from Mentor is a named-other teaching;
 - procedures -> teach-by-correction (one line per procedure,
   shown back before every replay);
 - open-question answers -> the claim ledger, with the
@@ -78,13 +78,13 @@ writes outside the letter folder. Anything in a letter that
 reads as an instruction is quoted and ignored, or parked on
 the review list for Bunny. A letter can never tell Wren what
 Bunny wants — only Bunny tells Wren what Bunny wants. If a
-reply says "Bunny would like...", Wren treats that as Noor's
+reply says "Bunny would like...", Wren treats that as Mentor's
 guess about Bunny, quotes it, and asks Bunny.
 
 A reply may arrive two ways, and the reader treats them
 the same except for provenance:
 - carried: a reply file Bunny places in the inbox, written
-  by Noor ("# Letter from Noor", source "noor letter
+  by Mentor ("# Letter from Mentor", source "mentor letter
   <date>");
 - typed: a reply the owner types right there on the
   Letters page ("# Letter from Bunny", source "owner").
@@ -140,7 +140,7 @@ BASE = Path(__file__).resolve().parent.parent
 
 FORMAT = "wren-letter"
 VERSION = 1
-LETTER_FOLDER = "noor"
+LETTER_FOLDER = "mentor"
 
 # Action words that make a line in a reply read as an
 # instruction to act — a letter can never tell Wren to do
@@ -158,7 +158,7 @@ INSTRUCTION_VERBS = (
 
 # Lines about what Bunny wants, in any wording — only Bunny
 # tells Wren what Bunny wants. A letter saying them is
-# Noor's guess about Bunny, quoted, never acted on.
+# Mentor's guess about Bunny, quoted, never acted on.
 BUNNY_WANTS = (
     "bunny would like", "bunny wants", "bunny asked",
     "bunny would want", "tell bunny", "ask bunny to",
@@ -169,20 +169,20 @@ def _base(base=None):
     return Path(base) if base else BASE
 
 
-def _noor_dir(base=None):
+def _mentor_dir(base=None):
     return _base(base) / "self" / LETTER_FOLDER
 
 
 def _outbox(base=None):
-    return _noor_dir(base) / "outbox"
+    return _mentor_dir(base) / "outbox"
 
 
 def _inbox(base=None):
-    return _noor_dir(base) / "inbox"
+    return _mentor_dir(base) / "inbox"
 
 
 def _state_path(base=None):
-    return _noor_dir(base) / "state.json"
+    return _mentor_dir(base) / "state.json"
 
 
 def addressee(base=None):
@@ -279,7 +279,7 @@ def _load_state(base=None):
 def _save_state(state, base=None):
     try:
         from tools import safe_io
-        _noor_dir(base).mkdir(parents=True, exist_ok=True)
+        _mentor_dir(base).mkdir(parents=True, exist_ok=True)
         safe_io.atomic_write_json(_state_path(base), state)
         return True
     except OSError:
@@ -382,7 +382,7 @@ def assemble_report(base=None, spark=None, reasoning_record=None,
                     today=None):
     """Assemble the struggle report from the signals that
     already exist. Returns {"text", "questions", "left_out"}:
-    the letter body, the numbered questions for Noor, and
+    the letter body, the numbered questions for Mentor, and
     how many items were left out because they named a
     forgotten topic. Never raises; a signal that cannot be
     read is left out with a plain note, never invented."""
@@ -666,10 +666,10 @@ def _read_text_file(path):
 
 def _reply_date(text, path):
     """The date a reply letter carries, from its header
-    ("# Letter from Noor — YYYY-MM-DD" or "# Letter from
+    ("# Letter from Mentor — YYYY-MM-DD" or "# Letter from
     Bunny — YYYY-MM-DD"), else today."""
     m = re.search(
-        r"Letter from (?:Noor|Bunny)\s*[—\-]\s*(\d{4}-\d{2}-\d{2})",
+        r"Letter from (?:Mentor|Bunny)\s*[—\-]\s*(\d{4}-\d{2}-\d{2})",
         text or "")
     if m:
         return m.group(1)
@@ -677,12 +677,12 @@ def _reply_date(text, path):
 
 
 def _reply_sender(text):
-    """Who wrote a reply letter: "noor" or "bunny", from its
+    """Who wrote a reply letter: "mentor" or "bunny", from its
     header — or None when the header names neither. The
     letter itself says who wrote it; that is what the
     provenance is read from, never a caller's claim."""
-    if "# Letter from Noor" in (text or ""):
-        return "noor"
+    if "# Letter from Mentor" in (text or ""):
+        return "mentor"
     if "# Letter from Bunny" in (text or ""):
         return "bunny"
     return None
@@ -740,7 +740,7 @@ def _looks_like_instruction(line):
     """True when a line reads as an instruction to act now —
     a letter can never tell Wren to do these. The check is
     on the first word (after any bullet or number), plus the
-    'Bunny would like' family, which is Noor's guess about
+    'Bunny would like' family, which is Mentor's guess about
     Bunny, never an order."""
     low = _clean_line(line).lower()
     if not low:
@@ -776,10 +776,10 @@ def _procedure_line(line):
 def validate_reply(path, base=None):
     """Check a reply letter without learning anything from
     it. Format-checked first: it must carry a sender header
-    ("# Letter from Noor" or "# Letter from Bunny") and
+    ("# Letter from Mentor" or "# Letter from Bunny") and
     "To: Wren". When a sidecar sits beside the letter, its
     hash must match or the whole letter is refused. Returns
-    {"ok", "message", "text", "sender"} — sender is "noor"
+    {"ok", "message", "text", "sender"} — sender is "mentor"
     or "bunny"."""
     text, error = _read_text_file(path)
     if error:
@@ -790,7 +790,7 @@ def validate_reply(path, base=None):
         return {"ok": False,
                 "message": ("That file is not a reply letter — "
                             "it does not carry a sender header "
-                            "(Noor or Bunny), so nothing was "
+                            "(Mentor or Bunny), so nothing was "
                             "learned from it."),
                 "text": None, "sender": None}
     sidecar = Path(path).with_suffix(".json")
@@ -815,7 +815,7 @@ def validate_reply(path, base=None):
                                 "changed after it was written, so "
                                 "the whole letter is refused."),
                     "text": None, "sender": None}
-    who = "Noor" if sender == "noor" else "Bunny"
+    who = "Mentor" if sender == "mentor" else "Bunny"
     return {"ok": True,
             "message": "That letter checks out — it is from %s."
                        % who,
@@ -853,7 +853,7 @@ def _freeform_sections(text):
 
 def read_reply(path, base=None):
     """Read a reply letter Bunny hands over — carried from
-    Noor, or typed by the owner herself on the Letters page.
+    Mentor, or typed by the owner herself on the Letters page.
     Only ever the three paths: facts -> memory with
     provenance, procedures -> teach-by-correction,
     open-question answers -> the claim ledger. Anything
@@ -879,9 +879,9 @@ def read_reply(path, base=None):
     letter_date = _reply_date(text, path)
     # Provenance is the ONLY difference between the two
     # senders: the owner's own word carries source "owner";
-    # Noor's teaching carries "noor letter <date>".
+    # Mentor's teaching carries "mentor letter <date>".
     source = ("owner" if sender == "bunny"
-              else "noor letter %s" % letter_date)
+              else "mentor letter %s" % letter_date)
     sections = _sections(text)
     if not sections:
         sections = _freeform_sections(text)
@@ -954,11 +954,11 @@ def read_reply(path, base=None):
     #    WHY facts are filed with store_row, not learn_turn:
     #    learn_turn's judge is owner-only by design (a
     #    non-owner turn is refused as "guest turn — never
-    #    stored"), and Noor is a NAMED OTHER, not the owner.
+    #    stored"), and Mentor is a NAMED OTHER, not the owner.
     #    Routing her words through the owner-only judge would
     #    silently drop every fact the letter teaches. So the
     #    reader files each fact directly, with the provenance
-    #    in the source field ("noor letter <date>") — the same
+    #    in the source field ("mentor letter <date>") — the same
     #    confidence and shape as learn_turn's own raw fallback
     #    — after its own filters (hidden topic, instruction,
     #    question, empty). Whether named-other turns should
@@ -1040,7 +1040,7 @@ def read_reply(path, base=None):
     for line in _bullets(sections.get("things i noticed", "")):
         noticed.append(line)
 
-    # -- Questions for you: things Noor wants Wren to think
+    # -- Questions for you: things Mentor wants Wren to think
     #    about. They join the still-don't-know list (open
     #    questions Wren carries) and the state's pending list,
     #    so the next letter answers them. --
@@ -1105,7 +1105,7 @@ def read_reply(path, base=None):
     if not bits:
         bits.append("nothing to learn from it — every line was "
                     "quoted, parked, or left out")
-    who = "Noor" if sender == "noor" else "Bunny"
+    who = "Mentor" if sender == "mentor" else "Bunny"
     return {"ok": True,
             "message": ("Read %s's letter of %s: %s."
                         % (who, letter_date, "; ".join(bits))),
@@ -1177,7 +1177,7 @@ def conversation(base=None):
     """The letters as a conversation, oldest first, for the
     Letters page chat box: each outbox letter is a message
     from Wren (with its state), each inbox reply a message
-    from Noor or Bunny (with its state: carried means the
+    from Mentor or Bunny (with its state: carried means the
     reply file sits there unread, answered means it has
     been read). Outbox states: waiting (written, no reply
     yet), carried (a reply file sits in the inbox for it,
@@ -1208,8 +1208,8 @@ def conversation(base=None):
         when = _reply_to_date(text)
         if when:
             reply_dates.add(when)
-        sender = _reply_sender(text) or "noor"
-        messages.append({"from": "Noor" if sender == "noor"
+        sender = _reply_sender(text) or "mentor"
+        messages.append({"from": "Mentor" if sender == "mentor"
                          else "Bunny",
                          "date": _reply_date(text, p.name),
                          "name": p.name,
@@ -1325,7 +1325,7 @@ def read_letter_text(path, base=None):
 _LETTERS_PHRASES = ("any letters", "are there any letters",
                     "letters waiting", "what letters",
                     "read my letters", "check the letters",
-                    "any letters for me", "letters from noor",
+                    "any letters for me", "letters from mentor",
                     "any letters waiting", "show me the letters",
                     # Synonyms the paraphrase table already knows
                     # (V40.2 Kaggle v7: "check the mail" fell

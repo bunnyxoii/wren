@@ -5,7 +5,7 @@ The Donate tab shows the same words in plain language — no
 Donate button on the Chat tab, no pop-up, no nagging.
 GUI-ONLY (Bunny, 2026-11-08): the CLI has no `donate`
 command any more — the link is for Bunny's GUI version; the
-CLI is Noor's own, just for Noor.
+CLI is Mentor's own, just for Mentor.
 
 The text / copy logic is headless-testable; the live window
 proof (the tab itself, tap-to-copy firing) lives in
@@ -97,7 +97,7 @@ def test_copy_handle_failure_says_so_and_names_the_handle():
 
 # --- CLI: there is NO donate command -----------------------------
 # GUI-ONLY RULE (Bunny, 2026-11-08): the donate link lives in
-# the GUI version only — the CLI is Noor's own, just for Noor.
+# the GUI version only — the CLI is Mentor's own, just for Mentor.
 # The `donate` subcommand was removed from main.py in V8; the
 # GUI Donate tab below stays.
 

@@ -5012,7 +5012,7 @@ class WrenGui:
         the state of each letter — waiting, carried, answered
         — shown in the conversation. A reply she types here
         is her own word (source "owner"); a reply file she
-        carries in from Noor is read only when she presses
+        carries in from Mentor is read only when she presses
         Read a carried reply. The main chat gets only a short
         nudge when a new letter is written — never the letter
         itself. Letters are manual; the handover is the
@@ -5022,7 +5022,7 @@ class WrenGui:
         ttk.Label(
             f, text="Wren's Open Questions — Wren writes what "
                     "it's still carrying, you answer right here. "
-                    "A reply from Noor is a file you carry in by "
+                    "A reply from Mentor is a file you carry in by "
                     "hand (Drive, USB, cable) and read only when "
                     "you press Read a carried reply. Nothing "
                     "here moves on its own.",
@@ -5194,7 +5194,7 @@ class WrenGui:
             return
         target = None
         for m in reversed(messages):
-            if (m["from"] in ("Noor", "Bunny")
+            if (m["from"] in ("Mentor", "Bunny")
                     and m.get("state") == "carried"):
                 target = m
                 break
@@ -6775,11 +6775,7 @@ class WrenGui:
             # Exactly one action-ledger record per reply,
             # streamed or whole — the loop fires this hook
             # once per reply, never twice, never silently.
-            on_reply_complete=self._always_listening_record_reply,
-            # Stop-think-decide (V40.28): an ambiguous room
-            # turn goes to the brain, which decides itself
-            # whether to speak or stay silent.
-            decide_fn=almod.brain_speaking_generate)
+            on_reply_complete=self._always_listening_record_reply)
         self._always_listening_loop = loop
         self._append_chat(
             "Wren",
@@ -6973,7 +6969,7 @@ class WrenGui:
                 call()
             except OSError:
                 pass
-        if fm.profile_has_content(profile):
+        if profile.get("words"):
             try:
                 fm.save_profile(profile)
             except OSError:
@@ -10345,7 +10341,6 @@ class WrenGui:
         self._body_joint_results = {}
         self._body_people = None  # lazy SessionPeople (Wave B)
         self._body_use_fake = False  # tests set this: FakeBodyLink only
-        self._body_awareness = None
         # -- STOP row: OUTSIDE the scroll area so it is always
         # visible at the very top, even when the tab is scrolled. --
         stop_row = ttk.Frame(f)
@@ -10435,15 +10430,6 @@ class WrenGui:
         ttk.Label(inner, textvariable=self._body_caps_var,
                   wraplength=900, justify="left").pack(
                       anchor="w", pady=(2, 0))
-        # -- constant body awareness (V40.29) -----------------------
-        aware_box = ttk.LabelFrame(inner, text="Body awareness — constantly feeling the body")
-        aware_box.pack(fill="x", pady=(8, 0))
-        self._body_aware_var = tk.StringVar(value="Not attached — awareness starts when a body attaches and body control is ON.")
-        ttk.Label(aware_box, textvariable=self._body_aware_var, wraplength=880, justify="left").pack(anchor="w", padx=4, pady=2)
-        sim_row = ttk.Frame(aware_box); sim_row.pack(fill="x", padx=4, pady=2)
-        ttk.Label(sim_row, text="Simulated body only — try:").pack(side="left")
-        for _label,_fn in (("Bump me",lambda: self._body_simulate("bump")),("Push me",lambda: self._body_simulate("push")),("Tilt me",lambda: self._body_simulate("tilt")),("Calm",lambda: self._body_simulate("calm"))):
-            ttk.Button(sim_row, text=_label, command=_fn).pack(side="left", padx=2)
         # -- people in this session (Wave B, session-only) ----------
         people_box = ttk.LabelFrame(inner, text="People in this session")
         people_box.pack(fill="x", pady=(8, 0))
@@ -10576,7 +10562,6 @@ class WrenGui:
         self._body_refresh_log()
         self._body_refresh_tick()
         self._body_heartbeat_pump()
-        self._awareness_start()
 
     def _body_heartbeat_pump(self):
         """The 10 Hz heartbeat (report §3.3): while a body is
@@ -11309,72 +11294,6 @@ class WrenGui:
         except Exception as e:
             return None, "Fake body link failed (%s)." % e
 
-    def _awareness_start(self):
-        try:
-            from tools import awareness as _aw
-            def _decide(prompt, facts):
-                try:
-                    from tools import brain as _brain
-                    r=_brain.generate("chat", prompt, max_tokens=320)
-                    return (r.get("text") or "") if isinstance(r,dict) else ""
-                except Exception: return ""
-            def _on(ep, decision):
-                if decision.get("action")=="speak" and decision.get("words"):
-                    try: self.root.after(0, lambda: self._append_chat("Wren", decision["words"]))
-                    except Exception: pass
-            self._awareness_loop=_aw.AwarenessLoop(switches_fn=lambda: switches_info.read_switches(), brain_decide=_decide, on_thought=_on, context_fn=lambda: {"mode":"gui"})
-            self._awareness_loop.start()
-        except Exception:
-            self._awareness_loop=None
-    def _body_simulate(self, kind):
-        link=self._body_link
-        if link is None or type(link).__name__!="FakeBodyLink":
-            self._set_status("Attach the simulated body first to try bump/push/tilt."); return False
-        try:
-            {"bump":link.simulate_bump,"push":link.simulate_push,"tilt":link.simulate_tilt,"calm":link.simulate_calm}[kind]()
-            if self._body_awareness is not None: self._body_awareness.poll_once()
-        except Exception as e:
-            self._set_status("Simulated %s failed (%s)."%(kind,e)); return False
-        return True
-    def _body_awareness_start(self, link, profile):
-        self._body_awareness_stop()
-        try:
-            from tools import body_awareness as _ba
-            def _decide(facts, event):
-                try:
-                    from tools import brain as _brain
-                    r=_brain.generate("chat", facts+"\nRoom manners: do not interrupt people talking to each other; speak only if it matters or there is a natural opening. If you choose silence reply exactly SILENCE. Otherwise say what you are experiencing/reacting in your own words, briefly.", max_tokens=120)
-                    txt=(r.get("text") or "").strip() if isinstance(r,dict) else ""
-                    if not txt or txt.upper().startswith("SILENCE"):
-                        return {"action":"silent","words":"","source":"brain"}
-                    return {"action":"speak","words":txt,"source":"brain"}
-                except Exception:
-                    return {"action":"silent","words":"","source":"labelled_fallback_no_brain"}
-            def _on_event(ep, decision, facts):
-                def _show():
-                    try:
-                        self._body_aware_var.set("Aware: %s — %s" % (ep.get("what",""), ep.get("experience","")))
-                        if decision.get("words"): self._append_chat("Wren", decision["words"])
-                    except Exception: pass
-                try: self.root.after(0,_show)
-                except Exception: pass
-            def _ctx():
-                who="unknown"
-                try:
-                    if self._body_people is not None:
-                        who=", ".join([x.get("name","") if isinstance(x,dict) else str(x) for x in self._body_people.people()]) or "unknown"
-                except Exception: pass
-                return {"who":who,"situation":"in the robot body, talking with people nearby"}
-            self._body_awareness=_ba.BodyAwareness(link, profile, switches_fn=lambda: switches_info.read_switches(), on_event=_on_event, brain_decide=_decide, context_fn=_ctx)
-            self._body_awareness.start()
-            self._body_aware_var.set("Awareness ON — constantly feeling the body (bumps, pushes, tilt, joints, battery, link).")
-        except Exception:
-            self._body_awareness=None
-    def _body_awareness_stop(self):
-        try:
-            if getattr(self,"_body_awareness",None) is not None: self._body_awareness.stop()
-        except Exception: pass
-        self._body_awareness=None
     def _body_attach_work(self, profile):
         """Attach, with no Tk calls at all — this runs in a worker
         thread (the codebase's _run_in_thread pattern: fn() does
@@ -11435,7 +11354,6 @@ class WrenGui:
                     simulated=profile["_simulated"])
             except Exception:
                 pass
-            self._body_awareness_start(link, profile)
             self._body_set_doing("attached", [], "go home")
             self._body_refresh_status()
             self._body_draw_diagram()
@@ -11474,7 +11392,6 @@ class WrenGui:
             lambda: self._body_attach_work(profile), _done)
 
     def _body_detach(self):
-        self._body_awareness_stop()
         link = self._body_link
         self._body_link = None
         try:

@@ -124,7 +124,7 @@ class IntegrationTestCase(unittest.TestCase):
         # Version-agnostic: the shipped row is scrubbed ("I was
         # designed by the designer, for the owner and the
         # designer's projects, 2026-11-03"), the dev row is not
-        # ("I was designed by Noor, for Bunny and Noor's
+        # ("I was designed by Mentor, for Bunny and Mentor's
         # projects, 2026-11-03") — both carry the same date, so
         # search for that. "designed" used to find it, but the
         # live Nov 8 rows crowd it out of the top 5 now — the row

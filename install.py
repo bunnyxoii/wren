@@ -179,7 +179,7 @@ def run(cmd, what):
     if r.returncode != 0:
         say(f"STOPPED: {what} did not work (exit {r.returncode}).")
         say("Nothing was half-installed by this step. See INSTALL-README.md,")
-        say("or tell Noor what the line above it said.")
+        say("or check the README what the line above it said.")
         sys.exit(1)
 
 
@@ -2385,7 +2385,7 @@ def _say_install_crashed(exc):
     say("What to do: double-click install-wren.bat (not "
         "install.py) and run the installer again — that file "
         "keeps this window open so you can read what it says.")
-    say("If it stops again the same way, tell Noor the lines "
+    say("If it stops again the same way, check the README the lines "
         "above this one, word for word.")
     say("This does not mean your computer cannot run Wren — it "
         "means the installer itself hit a problem it did not "
@@ -2431,7 +2431,7 @@ def _launcher_texts():
             "  echo.\r\n"
             "  echo Wren stopped with an error, so this window is staying open.\r\n"
             "  echo Read the lines above it - they say what went wrong.\r\n"
-            "  echo If you are not sure what to do, tell Noor what those lines said.\r\n"
+            "  echo If you are not sure what to do, check the README what those lines said.\r\n"
             "  echo.\r\n"
             "  pause\r\n"
             ")\r\n"),
@@ -2475,7 +2475,7 @@ def _launcher_texts():
             "  echo.\r\n"
             "  echo Wren's window stopped with an error, so this window is staying open.\r\n"
             "  echo Read the lines above it - they say what went wrong.\r\n"
-            "  echo If you are not sure what to do, tell Noor what those lines said.\r\n"
+            "  echo If you are not sure what to do, check the README what those lines said.\r\n"
             "  echo.\r\n"
             "  pause\r\n"
             ")\r\n"),
@@ -2529,7 +2529,7 @@ def main():
     if os.environ.get("WREN_INSTALL_CRASH_TEST") == "1":
         raise RuntimeError("test crash: the installer stopped "
                            "on purpose for a test")
-    say("Wren installer -- Wren V40.30 -- setting Wren up for you.")
+    say("Wren installer -- Wren V40.27 -- setting Wren up for you.")
     say("")
 
     # 1. Python version.

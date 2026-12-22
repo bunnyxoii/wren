@@ -74,7 +74,7 @@ COVERAGE = [
 # Personal names: whole words only - "Same event changed" is not
 # the name Sam, and "brain" is not the name Rain.
 BANNED_NAMES = ["Mara", "Joe", "Priya", "Sam", "Jordan", "Violet",
-                "Bunny", "Noor", "Rain", "Zoeflapjacks", "Huey"]
+                "Bunny", "Mentor", "Rain", "Zoeflapjacks", "Huey"]
 
 BANNED_PHRASES = ["TODO", "lorem", "placeholder", "TBD", "XXX",
                   "coming soon", "as an AI", "Cash App", "$"]

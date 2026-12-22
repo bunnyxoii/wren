@@ -75,7 +75,7 @@ Shim run (`HELPER_LLAMA_SERVER=<shim llama>`, same 2+2 command):
   Generation line: 2 tokens in 1.4s (1.43 tok/s, this machine,
   this run only).
 - Shim argv log (the evidence):
-  `serve -m /home/hatch/workspace/noor-helper-ai/models/Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf -c 1536 --host 127.0.0.1 --port 41233 -t 4 --log-disable`
+  `serve -m /home/hatch/workspace/mentor-helper-ai/models/Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf -c 1536 --host 127.0.0.1 --port 41233 -t 4 --log-disable`
 - No llama-server process left running.
 
 What this proves: the runner builds the exact `llama serve`
@@ -137,7 +137,7 @@ What this proves: ping, list, pick (all three branches),
 chat request shape, response parsing, the not-running error,
 and the localhost-only refusal. What it does NOT prove: a real
 Ollama server, a real Ollama model, or any Ollama generation.
-That is still unproven until Bunny (or Noor, on a machine with
+That is still unproven until Bunny (or Mentor, on a machine with
 Ollama) runs it.
 
 ## 4. Vision image-input wiring — proven against a local fake vision server

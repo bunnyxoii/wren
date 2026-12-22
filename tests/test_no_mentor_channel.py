@@ -1,23 +1,23 @@
-"""The gate that keeps Noor's version separate from her GUI build.
+"""The gate that keeps Mentor's version separate from her GUI build.
 
-Bunny's rule (Nov 12 ~20:28 CST): the Noor version is totally
+Bunny's rule (Nov 12 ~20:28 CST): the Mentor version is totally
 separate from her GUI build, every time. Qualified the same
 night (~20:29): pieces MAY cross over, but only one piece at a
 time, decided together. This test enforces both halves:
 
-- any Noor-channel code outside the allowlist fails the suite;
-- an allowlisted piece (in tests/noor_crossover_approved.json,
+- any Mentor-channel code outside the allowlist fails the suite;
+- an allowlisted piece (in tests/mentor_crossover_approved.json,
   with the date Bunny decided it) passes.
 
 What counts as channel code (the markers):
-- a file tools/noor_*.py (the channel modules live there in
-  Noor's tree: noor_channel, noor_report, ...);
-- the strings "noor_channel" / "noor_report" in shipped code;
-- a reference to the letter folder (self/noor) in shipped code
+- a file tools/mentor_*.py (the channel modules live there in
+  Mentor's tree: mentor_channel, mentor_report, ...);
+- the strings "mentor_channel" / "mentor_report" in shipped code;
+- a reference to the letter folder (self/mentor) in shipped code
   outside the allowlisted letters module (the folders are data;
   the code that touches them is the marker);
-- the CLI command `noor` in main.py;
-- a GUI tab titled "Thinking" — the Thinking page is Noor's
+- the CLI command `mentor` in main.py;
+- a GUI tab titled "Thinking" — the Thinking page is Mentor's
   version only (Bunny, Nov 12 ~21:03: Wren's reasoning stays
   private from the app's other users).
 
@@ -42,7 +42,7 @@ import pytest
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 
-ALLOWLIST_PATH = BASE / "tests" / "noor_crossover_approved.json"
+ALLOWLIST_PATH = BASE / "tests" / "mentor_crossover_approved.json"
 
 
 def load_allowlist(path=None):
@@ -58,7 +58,7 @@ def load_allowlist(path=None):
 
 
 def scan_tree(root, allowlist):
-    """Violations of the Noor-channel separation in one tree.
+    """Violations of the Mentor-channel separation in one tree.
     root is the tree root (a Path); allowlist maps piece names
     to Bunny's decisions. Returns a list of violation strings
     (empty = clean). Works on a scratch tree as well as the
@@ -70,7 +70,7 @@ def scan_tree(root, allowlist):
 
     tools_dir = root / "tools"
     if tools_dir.is_dir():
-        for p in sorted(tools_dir.glob("noor_*.py")):
+        for p in sorted(tools_dir.glob("mentor_*.py")):
             violations.append(
                 "channel file present: %s" % p.name)
 
@@ -90,25 +90,25 @@ def scan_tree(root, allowlist):
             continue
         rel = str(p.relative_to(root))
         is_letters_module = (rel == "tools/letters.py")
-        if ("noor_channel" in text or "noor_report" in text) \
+        if ("mentor_channel" in text or "mentor_report" in text) \
                 and not is_letters_module:
             violations.append(
-                "%s: channel marker (noor_channel / noor_report)"
+                "%s: channel marker (mentor_channel / mentor_report)"
                 % rel)
-        if "self/noor" in text:
+        if "self/mentor" in text:
             if not (is_letters_module and letters_allowed):
                 violations.append(
                     "%s: letter-folder reference outside the "
                     "allowlisted letters piece" % rel)
         if rel == "main.py" and (
-                'add_parser("noor")' in text
-                or "add_parser('noor')" in text):
+                'add_parser("mentor")' in text
+                or "add_parser('mentor')" in text):
             violations.append(
-                "main.py: the `noor` CLI command is not in her "
+                "main.py: the `mentor` CLI command is not in her "
                 "tree")
         if rel == "gui/app.py" and '_tab("Thinking")' in text:
             violations.append(
-                "gui/app.py: the Thinking page is Noor's version "
+                "gui/app.py: the Thinking page is Mentor's version "
                 "only")
 
     return violations
@@ -137,17 +137,17 @@ def test_allowlist_has_the_letters_entry():
 
 def test_gate_fails_on_a_fake_channel_file(tmp_path):
     root = _scratch(tmp_path, {
-        "tools/noor_channel.py": "# fake channel code\n",
+        "tools/mentor_channel.py": "# fake channel code\n",
         "main.py": "",
         "gui/app.py": "",
     })
     violations = scan_tree(root, load_allowlist())
-    assert any("noor_channel.py" in v for v in violations)
+    assert any("mentor_channel.py" in v for v in violations)
 
 
 def test_gate_fails_on_a_banned_string(tmp_path):
     root = _scratch(tmp_path, {
-        "tools/something.py": "from tools import noor_channel\n",
+        "tools/something.py": "from tools import mentor_channel\n",
         "main.py": "",
         "gui/app.py": "",
     })
@@ -157,7 +157,7 @@ def test_gate_fails_on_a_banned_string(tmp_path):
 
 def test_gate_fails_when_letters_is_not_allowlisted(tmp_path):
     root = _scratch(tmp_path, {
-        "tools/letters.py": "LETTERS = Path('self/noor')\n",
+        "tools/letters.py": "LETTERS = Path('self/mentor')\n",
         "main.py": "",
         "gui/app.py": "",
     })
@@ -167,7 +167,7 @@ def test_gate_fails_when_letters_is_not_allowlisted(tmp_path):
 
 def test_gate_allows_the_letters_piece_when_allowlisted(tmp_path):
     root = _scratch(tmp_path, {
-        "tools/letters.py": "LETTERS = Path('self/noor')\n",
+        "tools/letters.py": "LETTERS = Path('self/mentor')\n",
         "main.py": "",
         "gui/app.py": "",
     })
@@ -184,11 +184,11 @@ def test_gate_fails_on_a_thinking_tab(tmp_path):
     assert any("Thinking" in v for v in violations)
 
 
-def test_gate_fails_on_the_noor_cli_command(tmp_path):
+def test_gate_fails_on_the_mentor_cli_command(tmp_path):
     root = _scratch(tmp_path, {
         "tools/letters.py": "",
-        "main.py": "sub.add_parser(\"noor\")\n",
+        "main.py": "sub.add_parser(\"mentor\")\n",
         "gui/app.py": "",
     })
     violations = scan_tree(root, load_allowlist())
-    assert any("noor" in v for v in violations)
+    assert any("mentor" in v for v in violations)

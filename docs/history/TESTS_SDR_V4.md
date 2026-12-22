@@ -2,7 +2,7 @@
 
 ## Baseline (before this work)
 
-Full suite in `~/workspace/noor-helper-ai-v4-sdr/`, run first:
+Full suite in `~/workspace/mentor-helper-ai-v4-sdr/`, run first:
 
 - **262 passed, 1 skipped in 111.99 s** (the 1 skip is the
   no-names packaging gate, which skips without `WREN_PACKAGE_ROOT`).

@@ -375,9 +375,9 @@ class LibraryTestCase(unittest.TestCase):
         processed = root / "runs" / "processed-turns.json"
         store = fm.empty_store()
         fm.store_row(store,
-                     "Noor's favourite tea is jasmine green tea",
+                     "Mentor's favourite tea is jasmine green tea",
                      kind="semantic", importance=70, confidence=70,
-                     source="noor letter 2026-11-12", topic="",
+                     source="mentor letter 2026-11-12", topic="",
                      date="2026-11-12")
         fm.save_memories(store, mem)
         patches = [
@@ -395,7 +395,7 @@ class LibraryTestCase(unittest.TestCase):
             mock.patch.object(
                 brain, "generate",
                 return_value={"ok": True, "text":
-                              "Noor's favourite tea is jasmine "
+                              "Mentor's favourite tea is jasmine "
                               "green tea."}),
             mock.patch.object(projectmod, "NOTE_PATH",
                               root / "self" / "current_project.md"),
@@ -404,13 +404,13 @@ class LibraryTestCase(unittest.TestCase):
             p.start()
         self.addCleanup(lambda: [p.stop() for p in patches])
         args = mock.Mock()
-        args.text = "What is Noor's favourite tea?"
+        args.text = "What is Mentor's favourite tea?"
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = mainmod.cmd_talk(args)
         out = buf.getvalue()
         self.assertEqual(rc, 0, out)
-        self.assertIn("Noor's favourite tea is jasmine green tea.",
+        self.assertIn("Mentor's favourite tea is jasmine green tea.",
                       out)
         self.assertIn("I learned this from our conversation in "
                       "Wren's Open Questions.", out)

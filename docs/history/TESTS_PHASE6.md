@@ -92,7 +92,7 @@ workspace, not /tmp, because /tmp here is a 512 MB tmpfs and
 the 771 MB model does not fit it (same sandbox quirk as
 Phase 5). Staging removed afterwards; the source tree's memory
 and switches were verified byte-identical to pre-test backups
-afterwards, so no test data leaked into Bunny's copy.
+afterwards, so no test data leaked into your copy.
 
 - `brain status` (clean copy): dolphin-1b, tier phone, context
   1536, output reserve 512, GGUF v3, 147 tensors, 81 metadata.

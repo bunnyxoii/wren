@@ -7,11 +7,11 @@ exists, sha256 sidecar, state kept), the reply reader (three
 paths only: facts with provenance, procedures, claim-ledger
 answers; instruction-like lines parked, never acted on;
 letters and chat stay separate), the owner-typed reply (same
-reader, provenance "owner" instead of "noor letter <date>"),
+reader, provenance "owner" instead of "mentor letter <date>"),
 and the conversation view for the page's chat box (states
 waiting / carried / answered) — and the gate that keeps the
 rest of the channel out of her tree (see
-test_no_noor_channel.py).
+test_no_mentor_channel.py).
 
 Nothing here touches the real self/ or the real letters:
 every test builds scratch trees under tmp_path and passes
@@ -89,11 +89,11 @@ def _forget_goats(root):
 
 def _reply_text(letter_date=D, answers=None, learn=None,
                 noticed=None, questions=None):
-    """A reply letter from Noor, in the draft shape."""
+    """A reply letter from Mentor, in the draft shape."""
     lines = [
-        "# Letter from Noor — %s" % letter_date,
+        "# Letter from Mentor — %s" % letter_date,
         "",
-        "To: Wren. From: Noor. In reply to: your letter of %s."
+        "To: Wren. From: Mentor. In reply to: your letter of %s."
         % letter_date,
         "",
     ]
@@ -126,7 +126,7 @@ class TestWriteLetter:
         res = let.write_letter(base=root, today=D)
         assert not res["ok"]
         assert "Nothing real" in res["message"]
-        assert not (root / "self" / "noor").exists()
+        assert not (root / "self" / "mentor").exists()
 
     def test_writes_with_an_open_loop_spark(self, tmp_path):
         root = _tree(tmp_path)
@@ -144,7 +144,7 @@ class TestWriteLetter:
         assert sidecar["sha256"] == hashlib.sha256(
             letter.read_bytes()).hexdigest()
         state = json.loads(
-            (root / "self" / "noor" / "state.json").read_text(
+            (root / "self" / "mentor" / "state.json").read_text(
                 encoding="utf-8"))
         assert state["last_letter_sent"] == D
         assert state["letters_sent"] == 1
@@ -261,7 +261,7 @@ class TestReadReply:
             spark={"unknown": "What is the capital of France?"},
             today=D)
         assert res["ok"], res
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(
@@ -284,7 +284,7 @@ class TestReadReply:
         assert "The capital of France is Paris." in res["answers"]
         store = fm.load_memories(root / "self" / "memories.json")
         rows = [r for r in fm.live_rows(store)
-                if r.get("source") == "noor letter %s" % D]
+                if r.get("source") == "mentor letter %s" % D]
         assert any("Nadia keeps goats." in r.get("text", "")
                    for r in rows)
         rules = corr.rules_for("close-the-shop", base=root)
@@ -293,7 +293,7 @@ class TestReadReply:
         claims = rl.load_claims(base=root)
         assert any("The capital of France is Paris." in
                    c.get("claim", "") for c in claims)
-        assert any(c.get("source") == "noor letter %s" % D
+        assert any(c.get("source") == "mentor letter %s" % D
                    for c in claims)
         qs = rl.load_questions(base=root)
         assert qs[0]["status"] == "answered"
@@ -303,7 +303,7 @@ class TestReadReply:
                      for i in range(
                          len(rl.list_open_questions(base=root))))
         state = json.loads(
-            (root / "self" / "noor" / "state.json").read_text(
+            (root / "self" / "mentor" / "state.json").read_text(
                 encoding="utf-8"))
         assert state["last_reply_read"] == D
         assert state["replies_read"] == 1
@@ -338,7 +338,7 @@ class TestReadReply:
             self, tmp_path):
         root = _tree(tmp_path)
         _seed_store(root)
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(
@@ -360,7 +360,7 @@ class TestReadReply:
     def test_bunny_wants_is_quoted_never_acted_on(self, tmp_path):
         root = _tree(tmp_path)
         _seed_store(root)
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(
@@ -378,7 +378,7 @@ class TestReadReply:
         root = _tree(tmp_path)
         _seed_store(root)
         _forget_goats(root)
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(
@@ -413,7 +413,7 @@ class TestOwnerReplies:
     """A reply the owner types on the Letters page: same
     reader, same three paths — provenance only differs.
     Her word carries source "owner" (through learn_turn,
-    speaker="owner"); Noor's teaching carries "noor letter
+    speaker="owner"); Mentor's teaching carries "mentor letter
     <date>". Never confused."""
 
     def _owner_reply_text(self, learn=None, answers=None,
@@ -441,15 +441,15 @@ class TestOwnerReplies:
 
     def test_validate_accepts_both_senders(self, tmp_path):
         root = _tree(tmp_path)
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
-        noor = inbox / "noor.md"
-        noor.write_text(_reply_text(), encoding="utf-8")
+        mentor = inbox / "mentor.md"
+        mentor.write_text(_reply_text(), encoding="utf-8")
         bunny = inbox / "bunny.md"
         bunny.write_text(self._owner_reply_text(),
                          encoding="utf-8")
-        checked = let.validate_reply(noor, base=root)
-        assert checked["ok"] and checked["sender"] == "noor"
+        checked = let.validate_reply(mentor, base=root)
+        assert checked["ok"] and checked["sender"] == "mentor"
         checked = let.validate_reply(bunny, base=root)
         assert checked["ok"] and checked["sender"] == "bunny"
 
@@ -463,7 +463,7 @@ class TestOwnerReplies:
             spark={"unknown": "What is the capital of France?"},
             today=D)
         assert res["ok"], res
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-owner.md" % D)
         reply.write_text(self._owner_reply_text(
@@ -489,33 +489,33 @@ class TestOwnerReplies:
         qs = rl.load_questions(base=root)
         assert qs[0]["status"] == "answered"
         state = json.loads(
-            (root / "self" / "noor" / "state.json").read_text(
+            (root / "self" / "mentor" / "state.json").read_text(
                 encoding="utf-8"))
         assert D in state.get("answered_dates", [])
         assert reply.name in state.get("read_replies", [])
 
-    def test_owner_vs_noor_provenance(self, tmp_path):
+    def test_owner_vs_mentor_provenance(self, tmp_path):
         """The same fact, taught two ways, lands with two
-        different sources — her word is hers, Noor's
-        teaching is Noor's."""
+        different sources — her word is hers, Mentor's
+        teaching is Mentor's."""
         fact = "Nadia keeps goats."
-        root_noor = _tree(tmp_path, "noor-tree")
-        _seed_store(root_noor)
-        inbox = root_noor / "self" / "noor" / "inbox"
+        root_mentor = _tree(tmp_path, "mentor-tree")
+        _seed_store(root_mentor)
+        inbox = root_mentor / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(learn=[fact]),
                          encoding="utf-8")
-        res = let.read_reply(reply, base=root_noor)
+        res = let.read_reply(reply, base=root_mentor)
         assert res["ok"], res
         store = fm.load_memories(
-            root_noor / "self" / "memories.json")
-        assert any(r.get("source") == "noor letter %s" % D
+            root_mentor / "self" / "memories.json")
+        assert any(r.get("source") == "mentor letter %s" % D
                    and fact in r.get("text", "")
                    for r in fm.live_rows(store))
         root_bunny = _tree(tmp_path, "bunny-tree")
         _seed_store(root_bunny)
-        inbox = root_bunny / "self" / "noor" / "inbox"
+        inbox = root_bunny / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-owner.md" % D)
         reply.write_text(self._owner_reply_text(learn=[fact]),
@@ -527,7 +527,7 @@ class TestOwnerReplies:
         assert any(r.get("source") == "owner"
                    and fact in r.get("text", "")
                    for r in fm.live_rows(store))
-        assert not any(r.get("source") == "noor letter %s" % D
+        assert not any(r.get("source") == "mentor letter %s" % D
                        for r in fm.live_rows(store))
 
     def test_submit_owner_reply_freeform(self, tmp_path):
@@ -555,7 +555,7 @@ class TestOwnerReplies:
                                      base=root, today=D)
         assert res["ok"], res
         assert res["sender"] == "bunny"
-        saved = root / "self" / "noor" / "inbox" / (
+        saved = root / "self" / "mentor" / "inbox" / (
             "%s-01-owner-reply.md" % D)
         assert saved.is_file()
         assert "# Letter from Bunny" in saved.read_text(
@@ -618,14 +618,14 @@ class TestConversation:
         assert len(conv) == 1
         assert conv[0]["from"] == "Wren"
         assert conv[0]["state"] == "waiting"
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(
             answers=["The capital of France is Paris."]),
             encoding="utf-8")
         conv = let.conversation(base=root)
-        assert [m["from"] for m in conv] == ["Wren", "Noor"]
+        assert [m["from"] for m in conv] == ["Wren", "Mentor"]
         assert conv[0]["state"] == "carried"
         assert conv[1]["state"] == "carried"
         res = let.read_reply(reply, base=root)
@@ -649,7 +649,7 @@ class TestStatusAndCli:
         let.write_letter(base=root,
                          spark={"unknown": "how tomatoes grow"},
                          today=D)
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         (inbox / ("%s-01-reply.md" % D)).write_text(
             _reply_text(), encoding="utf-8")
@@ -681,11 +681,11 @@ class TestStatusAndCli:
         rc = mainmod.cmd_letters(
             Namespace(op="write", path=None))
         assert rc == 0
-        assert (root / "self" / "noor" / "outbox" / ("%s-01.md" % D)).is_file()
+        assert (root / "self" / "mentor" / "outbox" / ("%s-01.md" % D)).is_file()
         rc = mainmod.cmd_letters(
             Namespace(op="status", path=None))
         assert rc == 0
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(
@@ -694,7 +694,7 @@ class TestStatusAndCli:
             Namespace(op="read", path=str(reply)))
         assert rc == 0
         store = fm.load_memories(root / "self" / "memories.json")
-        assert any(r.get("source") == "noor letter %s" % D
+        assert any(r.get("source") == "mentor letter %s" % D
                    for r in fm.live_rows(store))
 
     def test_cli_read_needs_a_path(self):
@@ -840,7 +840,7 @@ class TestUnansweredLettersWait:
         assert by_name[names[0]] == "waiting"
         assert by_name[names[1]] == "waiting"
         state = json.loads(
-            (root / "self" / "noor" / "state.json").read_text(
+            (root / "self" / "mentor" / "state.json").read_text(
                 encoding="utf-8"))
         assert D in state.get("answered_dates", [])
         assert names[-1] in state.get("answered_names", [])
@@ -855,7 +855,7 @@ class TestUnansweredLettersWait:
                 spark={"unknown": "question %d" % n}, today=D)
             assert res["ok"], res
             names.append(res["name"] + ".md")
-        inbox = root / "self" / "noor" / "inbox"
+        inbox = root / "self" / "mentor" / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         reply = inbox / ("%s-01-reply.md" % D)
         reply.write_text(_reply_text(

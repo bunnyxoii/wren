@@ -219,6 +219,6 @@ were read-only references outside this copy.
   `cmd_voice` + `voice` subparser + dispatch. Nothing else.
 - Changed: `self/switches.json` — `"voice": false`,
   `"duplex_listening": false` added.
-- Not touched: `~/workspace/noor-helper-ai/` (V3),
+- Not touched: `~/workspace/mentor-helper-ai/` (V3),
   `~/workspace/your_files/`, `models/` (symlink, read-only
   reference), VERSION, anything uploaded or shared (nothing was).

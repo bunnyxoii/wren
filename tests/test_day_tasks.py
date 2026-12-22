@@ -436,7 +436,7 @@ def test_day_letter_goes_in_the_letters_folder(tmp_path):
     res2 = dt.write_day_letter(state, base=root, today="2026-11-17")
     assert res2["ok"]
     assert res2["path"] == res["path"]
-    assert len(list((root / "self" / "noor" / "outbox").glob("*.md"))) == 1
+    assert len(list((root / "self" / "mentor" / "outbox").glob("*.md"))) == 1
 
 
 def test_no_waiting_items_means_no_letter(tmp_path):
@@ -448,7 +448,7 @@ def test_no_waiting_items_means_no_letter(tmp_path):
     res = dt.write_day_letter(state, base=root, today="2026-11-17")
     assert not res["ok"]
     assert res["path"] is None
-    assert not (root / "self" / "noor").exists()
+    assert not (root / "self" / "mentor").exists()
 
 
 # --- Desktop file -> day-state, one call --------------------------------

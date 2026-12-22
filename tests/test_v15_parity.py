@@ -136,10 +136,10 @@ class TestMemoryBlockLine(unittest.TestCase):
         # voice-note style, instead of answering with no mention
         # of the letter.
         line = fm.memory_block_line(
-            {"text": "Noor's favourite tea is jasmine green tea.",
+            {"text": "Mentor's favourite tea is jasmine green tea.",
              "valid_from": "2026-11-12", "kind": "semantic",
-             "source": "noor letter 2026-11-12"})
-        self.assertTrue(line.startswith("- From a letter from noor "
+             "source": "mentor letter 2026-11-12"})
+        self.assertTrue(line.startswith("- From a letter from mentor "
                                         "on 2026-11-12: "))
         self.assertIn("jasmine green tea", line)
 
@@ -188,10 +188,10 @@ class TestMemoryBlockLine(unittest.TestCase):
         # when a letter row is in it — and only then.
         block = fm.format_memory_block(
             [fm.memory_block_line(
-                {"text": "Noor's favourite tea is jasmine green tea.",
+                {"text": "Mentor's favourite tea is jasmine green tea.",
                  "valid_from": "2026-11-12", "kind": "semantic",
-                 "source": "noor letter 2026-11-12"})],
-            "What is Noor's favourite tea?", has_rows=True)
+                 "source": "mentor letter 2026-11-12"})],
+            "What is Mentor's favourite tea?", has_rows=True)
         self.assertIn("say so plainly", block)
         self.assertIn("Wren's Open Questions", block)
         plain = fm.format_memory_block(
@@ -211,23 +211,23 @@ class TestLetterProvenance(unittest.TestCase):
     it) — so the reply itself carries it, when a letter row
     was actually used."""
 
-    LETTER_ROW = {"text": "Noor's favourite tea is jasmine green tea",
-                  "source": "noor letter 2026-11-12"}
-    CHAT_ROW = {"text": "Noor's favourite tea is jasmine green tea",
+    LETTER_ROW = {"text": "Mentor's favourite tea is jasmine green tea",
+                  "source": "mentor letter 2026-11-12"}
+    CHAT_ROW = {"text": "Mentor's favourite tea is jasmine green tea",
                 "source": "owner turn"}
 
     def test_append_once_when_reply_repeats_a_letter_fact(self):
         self.assertEqual(
             fm.append_letter_provenance(
-                "Noor's favourite tea is jasmine green tea.",
+                "Mentor's favourite tea is jasmine green tea.",
                 [self.LETTER_ROW]),
-            "Noor's favourite tea is jasmine green tea. "
+            "Mentor's favourite tea is jasmine green tea. "
             "I learned this from our conversation in Wren's Open "
             "Questions.")
 
     def test_no_double_append_when_reply_already_names_the_tab(self):
         once = fm.append_letter_provenance(
-            "Noor's favourite tea is jasmine green tea.",
+            "Mentor's favourite tea is jasmine green tea.",
             [self.LETTER_ROW])
         self.assertEqual(once.count("Wren's Open Questions"), 1)
         self.assertEqual(
@@ -240,10 +240,10 @@ class TestLetterProvenance(unittest.TestCase):
         # 'a letter' instead of the tab.
         self.assertEqual(
             fm.append_letter_provenance(
-                "Noor's favourite tea is jasmine green tea "
+                "Mentor's favourite tea is jasmine green tea "
                 "(from a letter on 2026-11-12).",
                 [self.LETTER_ROW]),
-            "Noor's favourite tea is jasmine green tea "
+            "Mentor's favourite tea is jasmine green tea "
             "(from a letter on 2026-11-12). "
             "I learned this from our conversation in Wren's Open "
             "Questions.")
@@ -259,9 +259,9 @@ class TestLetterProvenance(unittest.TestCase):
         self.assertFalse(fm.is_letter_row(self.CHAT_ROW))
         self.assertEqual(
             fm.append_letter_provenance(
-                "Noor's favourite tea is jasmine green tea.",
+                "Mentor's favourite tea is jasmine green tea.",
                 [self.CHAT_ROW]),
-            "Noor's favourite tea is jasmine green tea.")
+            "Mentor's favourite tea is jasmine green tea.")
 
     def test_owner_letter_sentence(self):
         row = {"text": "Bunny likes black coffee.",

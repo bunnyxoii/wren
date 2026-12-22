@@ -6,7 +6,7 @@ plan; they do not re-decide anything in it without flagging the
 change back to the coordinator.
 
 **Build tree:** `~/workspace/wren-avatar-build/` — an exact copy of
-V4 (`~/workspace/noor-helper-ai-v4/`). ALL V5-base work lands here.
+V4 (`~/workspace/mentor-helper-ai-v4/`). ALL V5-base work lands here.
 **The V4 tree must NOT be edited.**
 
 **Art dependency:** the GUI wiring consumes the FIXED pieces from
@@ -26,14 +26,14 @@ words); nothing is shared, uploaded, or packaged by this work.
 
 ## 0. Copy verification (Step 1 — done 2026-11-08)
 
-- Command: `cp -a ~/workspace/noor-helper-ai-v4 ~/workspace/wren-avatar-build`
+- Command: `cp -a ~/workspace/mentor-helper-ai-v4 ~/workspace/wren-avatar-build`
 - `cp` printed "failed to preserve ownership" warnings for every
   top-level directory. These are non-fatal (the sandbox user cannot
   chown) and change no file contents.
 - File counts match exactly: **174 files, 22 directories** in both
   trees. `diff -r --brief` between the two trees: **clean, exit 0**.
 - Symlinks: exactly **1** in each tree — `models ->
-  ../noor-helper-ai/models`. It still resolves from the build tree
+  ../mentor-helper-ai/models`. It still resolves from the build tree
   (`~/workspace/wren-avatar-build/models/` lists the same GGUF
   files); **0 broken symlinks**. Note the copy therefore SHARES the
   ~23 GB of model files with the original location — it does not
@@ -1329,7 +1329,7 @@ model — hands-free must not send over the owner's typing).
 | `demo_avatar.py` | NEW — §4 |
 | `live-test/drive_avatar_wren.py` | NEW — Xvfb live proof driver (§1.8) |
 
-**NOT touched:** `~/workspace/noor-helper-ai-v4/` (anything),
+**NOT touched:** `~/workspace/mentor-helper-ai-v4/` (anything),
 `neuro_sentin-pc` (read-only reference), `avatar-demo-app`
 (read-only reference), `~/workspace/wren-avatar-design/`
 (the art-fix worker owns it). No uploads, no shares, no

@@ -96,7 +96,7 @@ human review for chemistry work, are still needed.
   generation never writes memory.
 - Memory diff after generation: exactly that one tester fact, and
   nothing else. Test fact then removed; final diff against the
-  pre-test backup is empty (MEMORY_CLEAN). Bunny's copy starts
+  pre-test backup is empty (MEMORY_CLEAN). your copy starts
   with its original 4 facts, not test data.
 
 ## 5. Rule-tool regressions — no regressions

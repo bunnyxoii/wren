@@ -1,5 +1,5 @@
 @echo off
-rem One-click installer for Wren (Noor's Helper AI).
+rem One-click installer for Wren (Mentor's Helper AI).
 rem Double-click this file. It checks Python, sets Wren up in its own
 rem private folder, proves Wren works, and writes run-wren.bat for you.
 rem The brain installs itself: the runner during install, the starter

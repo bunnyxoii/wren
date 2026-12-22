@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-click installer for Wren (Noor's Helper AI). Linux and Mac.
+# One-click installer for Wren (Mentor's Helper AI). Linux and Mac.
 # Double-click it in your file manager, or run: ./install-wren.sh
 # It checks Python, sets Wren up in its own private folder, proves Wren
 # works, and writes run-wren.sh for you. The brain installs itself:

@@ -10,7 +10,7 @@ moves it +1, unkind, impatient, or ignoring moves it -1,
 and one event never moves it more than 1 — one bad day
 cannot wreck a good relationship. Warm is +4 and up, wary
 is -4 and down, anything between is neutral. Those numbers
-are Noor's call under Bunny's delegation ("no set time").
+are Mentor's call under Bunny's delegation ("no set time").
 
 An evidence-weigher, like the importance judge:
 deterministic, testable, offline. Every event records the

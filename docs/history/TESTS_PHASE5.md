@@ -11,8 +11,8 @@ is slower than the Phase 3–4 timings; it is not a speed claim.
 Phase 4 honestly reported that generation from the zipped copy
 itself had not been re-run. Phase 5 closed that gap:
 
-- Method: unzipped `noor-helper-ai-phase4.zip` into a fresh
-  directory (`phase5-clean-test/noor-helper-ai/`, not the source
+- Method: unzipped `mentor-helper-ai-phase4.zip` into a fresh
+  directory (`phase5-clean-test/mentor-helper-ai/`, not the source
   tree), copied ONLY the 1B model file (807,697,440 bytes) into
   its `models/` and the Linux `llama-server` binary into its
   `bin/`, then ran from that clean copy. Note: the clean-copy

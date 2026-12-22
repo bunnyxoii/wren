@@ -5,7 +5,7 @@ has NO switch — Wren should recognize when its owner is teaching
 it something and learn, every time, not only on the exact words
 "watch me do this". Learning comes from the owner + its own
 research — never from strangers. The reply IS the ask: the owner
-confirms by running `watch record <name>` (CLI, Noor's Wren) or
+confirms by running `watch record <name>` (CLI, Mentor's Wren) or
 tapping "Watch me do this" (GUI Tools tab, Bunny's Wren) — the
 say-so is the gate, and master still blocks
 recording itself. Both surfaces call fm.correct(), so one hook

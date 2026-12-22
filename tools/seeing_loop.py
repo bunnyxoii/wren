@@ -34,7 +34,7 @@ The loop's rules:
   runs the sequential shape by design and never reaches
   the resident pair.
 - The eye is one indicator, three states (decision 48,
-  Noor's call): looking / listening / thinking, on the
+  Mentor's call): looking / listening / thinking, on the
   blinking-eye standard. While a describe runs, the eye
   shows thinking — the seer is working.
 - Resident-RAM measurement is honest about what it is: the

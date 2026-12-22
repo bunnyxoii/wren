@@ -21,7 +21,7 @@ Reminders are quiet, never nagging: a reminder is a plain line
 in the GUI Projects tab, never a popup. They respect the same
 gates as everything else: when the master
 switch is off, no reminder is ever surfaced. (A proposed
-``reminders`` switch — see docs/history/PATCH_TRACKER_BACKUP.md — gates the
+``reminders`` switch — see PATCH_TRACKER_BACKUP.md — gates the
 surfacing too, once the coordinator adds it; until then a missing
 key reads as on.)
 
@@ -507,7 +507,7 @@ _REMIND_BARE_RE = re.compile(
     r"\s*$", re.I)
 
 # Short reminders (Nov 15, option (c) — Bunny delegated the
-# choice to Noor, who chose the existing 60-second tick):
+# choice to Mentor, who chose the existing 60-second tick):
 # "remind me in 20 minutes to call mum", "remind me to call
 # mum in 2 hours". The duration half is read by
 # tools/proactive_state.parse_duration; only relative

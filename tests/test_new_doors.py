@@ -67,7 +67,7 @@ def test_letters_door_reads_the_pile(tmp_path):
         "are there any letters waiting please", base=base)
     assert reply is not None
     assert "No letters yet" in reply
-    outbox = tmp_path / "self" / "noor" / "outbox"
+    outbox = tmp_path / "self" / "mentor" / "outbox"
     outbox.mkdir(parents=True)
     (outbox / "2026-11-15-test.md").write_text(
         "Hello from Wren.\n", encoding="utf-8")

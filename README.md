@@ -6,6 +6,8 @@
 
 ![Wren models](screenshots/wren-models.png)
 
+Wren is a powerful AI companion and tool that can control the systems it's connected to — and figure out its own ways to control other programs.
+
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 ## Which download do I pick?

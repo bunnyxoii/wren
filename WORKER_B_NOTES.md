@@ -1,7 +1,7 @@
 # Phase 8 — Curiosity + Learning (Worker B notes)
 
 Date: 2026-11-07. Built from the curiosity + learning brief
-(`~/workspace/goals/neuro-sentin/briefs/curiosity-learning-v6noor.md`,
+(`~/workspace/goals/neuro-sentin/briefs/curiosity-learning-v6mentor.md`,
 Bunny order 2026-11-06), adapted to the Helper: the Helper is a CLI
 run at downtime — there is NO always-on loop — so curiosity surfaces
 through the `talk` command and a CLI command, never by interrupting
@@ -99,7 +99,7 @@ below).
 
 ## Tests
 Command: `python3 -m unittest discover -s tests -v` (from
-`~/workspace/noor-helper-ai/`).
+`~/workspace/mentor-helper-ai/`).
 
 **45 tests, 45 passed, 0 failed. 189 assertion lines** (95 in
 test_curiosity.py, 94 in test_learn.py — well over the 80 target).

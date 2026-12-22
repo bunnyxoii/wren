@@ -44,7 +44,7 @@ is actually on, every time it runs.
   refusal itself is a successful gate result; the refusal is in the
   output, plainly.)
 - memory add/list worked, test fact added then removed afterwards,
-  so Bunny's copy starts clean. workbench `ls` allowed, returncode 0.
+  so your copy starts clean. workbench `ls` allowed, returncode 0.
 
 ## What was NOT run (plainly)
 - NO real GGUF model was run in this sandbox. No llama.cpp / Ollama
