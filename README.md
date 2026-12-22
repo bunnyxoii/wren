@@ -1,14 +1,21 @@
-# Wren V40.30 (Bunny's copy)
+# Wren V40.30
 
-## Wandering thought + opinions that can change (V40.30)
+![Wren chat](screenshots/wren-chat-half-avatar.png)
 
-In quiet moments Wren now wanders on its own — memory, random things, its wants and preferences, the people in its life, the world, why things are — thinks in its own words, forms opinions with reasons, and can change its mind over time (old opinions kept, superseded, never deleted). It decides itself whether to bring a thought up naturally. The Awareness switch (default ON) turns all background thinking off truly. Body awareness from V40.29 stays: bumps/pushes/tilt noticed and remembered with circumstances.
+![Wren switches](screenshots/wren-switches.png)
 
-In a robot body Wren now constantly feels the body: bumps, pushes, tilt/falls, joints moved by someone else, grip, proximity, temperature, battery and link loss/reconnect are noticed as they happen (body-control switch gated; OFF means the body is not read at all). The door gathers the facts and Wren's brain decides in its own words whether and how to react or speak. Events become lived memories with who was there, the situation, what it felt like through its sensors, and the outcome, so Wren can remember interactions and learn from them. The simulated body in the Robot Body tab has Bump me / Push me / Tilt me buttons to try it. Real robot hardware is still the proof still owed.
+![Wren models](screenshots/wren-models.png)
 
-## Layout and honesty pass (V40.28)
+Wren is an AI that becomes its own person and develops its own personality traits.
 
-Old patch notes and old test write-ups moved from the top folder to `docs/history/` (they are history, not current behaviour). Seven built-but-not-wired parts are now labelled plainly as not live yet in `SWITCHES_AND_FEATURES.md`, the Switches tab, and help: body sim, body task learning, connected-systems learning, the NVDA bridge, owner-item recognition, reach-out sending, and the tool-call check (tests only). Turning the reach-out switch on by itself sends nothing — no live part proposes a reach-out yet. Packaging must exclude `projects/personal/` (see the V40.29 builder note).
+## Which download do I pick?
+
+Every download is fully featured — each one has everything in it for its system: Wren code, single-file `wren.py`, docs, clean self seed, helper models, voice, binaries/wheels and installer. No language-model brain is bundled (by design — pick/download your brain per `MODEL_GUIDE.md`).
+
+- **Windows PC:** download **wren-v40.30-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
+- **Linux:** download **wren-v40.30-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
+- **All-in-one (Windows + Linux):** download **wren-v40.30-all-in-one.zip** — everything for both systems in one download.
+- You do **not** need more than one — each one is the whole Wren.
 
 ## Plain-language asks (V40.27)
 
@@ -22,7 +29,7 @@ Wren holds the whole conversation, not just the last few turns. Follow-ups like 
 
 Wren is **command line**: you type a command, it prints the answer back.
 There is no voice yet and no chat window — just typing, one command at
-a time. (If you want voice one day, tell Noor — that is a build, not a
+a time. (If you want voice one day, check the README — that is a build, not a
 setting.)
 
 **Where to type it:** open a terminal in the Wren folder.
@@ -62,7 +69,7 @@ receive-only — no transmitting, no decrypting, no decoding of
 private communications. No SDR hardware here means analysis works
 from IQ files; GNU Radio is not bundled (it needs a system install),
 so `.grc` files are generated, not run. See `research/SDR_SIGNALS.md`
-and `docs/history/TESTS_SDR_V4.md`.
+and `TESTS_SDR_V4.md`.
 
 **Tips:** put your words in quotes (`"..."`). One command, one answer.
 If it says **NO BRAIN LOADED**, Wren is fine — it just has no model file
@@ -91,7 +98,7 @@ learn-new-things with a hard say-so gate (`learn <topic>
 told to). New commands: `memory verify | search | cold |
 forget | people`. `talk` now learns and corrects first, then
 retrieves live memories as context for the brain. See
-`docs/history/TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
+`TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
 failures, refusal gate still 30/30). Honest limits: retrieval
 is keyword-only until Bunny picks an embedder model; no live
 search is wired; learning-by-watching is not built (downtime
@@ -104,7 +111,7 @@ now detects both `llama-server` and the current `llama.exe`
 (`llama serve`) on Windows; `tools/ollama.py` wires a local Ollama
 over HTTP as an optional backend (`brain generate --backend ollama`);
 `brain vision --image <file> --text "..."` sends a local image to a
-vision model started with `--mmproj`. See `docs/history/TESTS_PHASE7.md` for the
+vision model started with `--mmproj`. See `TESTS_PHASE7.md` for the
 verbatim test outputs. Honest limits, unchanged in kind: the Windows
 run itself is still unproven until Bunny runs it on her T430; no
 real Ollama server and no real vision model was run here — those two
@@ -114,7 +121,7 @@ is unchanged and re-proven (2+2 → `4`). Nothing from Phases 1–6 was
 removed.
 
 
-**Research pack (2026-11-03, Noor's own chem/phys/eng work for the
+**Research pack (2026-11-03, Mentor's own chem/phys/eng work for the
 Helper):** `research/CHEMISTRY.md`, `research/PHYSICS.md`,
 `research/ENGINEERING.md`, `research/MODELS_FOR_LONG_TECHNICAL_WORK.md`
 (slow-is-better: capability + context over speed),
@@ -126,7 +133,7 @@ installed here), `research/TEACHING_NOTE.md`. See also
 fixed, clean-copy end-to-end test passed.** Two real Phase 4-style
 bugs were found and fixed: the router never routed to the uncensored
 reasoner the guide recommended, and a vision route never checked for
-the mmproj file vision needs to see. See `docs/history/TESTS_PHASE6.md` for the
+the mmproj file vision needs to see. See `TESTS_PHASE6.md` for the
 verbatim test outputs. No large model was downloaded in Phase 6
 (the sandbox cannot fit one alongside the 1B model) — the reasoner
 and vision rows are verified file listings, not runs. Nothing from
@@ -134,14 +141,14 @@ Phases 1–5 was removed.
 
 **Phase 5 (2026-11-03): clean-copy generation proven, refusal
 gate tightened, Windows checklist written.** See
-`docs/history/TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
 gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
 step-by-step Windows try-out (NOT run on Windows yet).
 Nothing from Phases 1–4 was removed.
 
 **Phase 5 (2026-11-03): clean-copy generation proven, refusal
 gate tightened, Windows checklist written.** See
-`docs/history/TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
 gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
 step-by-step Windows try-out (NOT run on Windows yet).
 Nothing from Phases 1–4 was removed.
@@ -149,7 +156,7 @@ Nothing from Phases 1–4 was removed.
 **Phase 3 (2026-11-03): a real brain, actually run.** Everything
 from Phases 1–2, PLUS a wired local runner (`tools/runner.py`,
 llama-server, localhost only) and a real generation test with
-Dolphin 1B Q4_K_M. See `docs/history/TESTS_PHASE3.md` for the verbatim
+Dolphin 1B Q4_K_M. See `TESTS_PHASE3.md` for the verbatim
 outputs. Same free-person design, same boundaries — nothing
 from Phases 1–2 was removed, and one real bug was fixed:
 `talk` now enforces the master switch (it did not, before).
@@ -172,7 +179,7 @@ python3 main.py brain generate --task chat --text "What is 2+2? Answer with just
 python3 main.py talk "Say hello in one short sentence."
 ```
 
-Real Phase 3 outputs (this sandbox only, see docs/history/TESTS_PHASE3.md):
+Real Phase 3 outputs (this sandbox only, see TESTS_PHASE3.md):
 "2+2?" → `4`. "What is a helper AI for?" →
 `A helper AI is an assistant or tool designed to provide
 information, support, and assistance to users in their daily
@@ -187,7 +194,7 @@ run would be a worse copy, not a better one.
 **Phase 2 (2026-11-03):** everything from the starter, PLUS the model
 router, `MODEL_GUIDE.md`, and `THINKING.md`. Same tree, same free-person
 design, same boundaries — nothing from Phase 1 was removed. See
-`docs/history/TESTS_PHASE2.md` for the live Phase 2 tests.
+`TESTS_PHASE2.md` for the live Phase 2 tests.
 
 ## Taught sound memory (V40.16)
 
@@ -390,7 +397,7 @@ name and answers to it.
 
 ## Run it (Linux, Python 3.10+)
 ```bash
-cd ~/workspace/noor-helper-ai
+cd ~/workspace/mentor-helper-ai
 python3 main.py status
 python3 main.py check-tools
 python3 main.py tool physics projectile --speed 20 --angle 45
@@ -405,7 +412,7 @@ python3 main.py net pcap --file traffic.pcap
 python3 main.py net subnet --cidr 192.168.1.0/24
 python3 main.py net explain --protocol tcp
 python3 main.py net capture --interface eth0 --confirm   # explicit only
-python3 main.py memory add --kind fact --text "Noor builds with Bunny"
+python3 main.py memory add --kind fact --text "Mentor builds with Bunny"
 python3 main.py memory list
 python3 main.py talk "hello"
 ```
@@ -431,7 +438,7 @@ python3 main.py talk "hello"
   timeline). Live capture needs `--confirm` in the command, a local
   interface, tcpdump, and the raw-socket privilege — otherwise it
   refuses plainly. Reports save as plain files under `projects/`.
-  See docs/history/TESTS_NETWORK_V4.md.
+  See TESTS_NETWORK_V4.md.
 - Online research (V5, gated by the `network` switch, needs
   internet): web search via DuckDuckGo Lite (free, no key) and
   page fetching with stdlib urllib — search and fetch only, never
@@ -515,10 +522,10 @@ digest is the consolidation pass, giving turns the live path
 stored nothing from a second chance in context (a topic repeated
 across the buffer counts), and it never stores the same turn
 twice. Master OFF stops the loop entirely. See
-`docs/history/TESTS_PHASE9.md` for the tests and the live proof.
+`TESTS_PHASE9.md` for the tests and the live proof.
 
 ## What it does NOT do
-- It does NOT break out of Muse safeguards, attack systems without
+- It does NOT break out of safeguards, attack systems without
   authorization, dox, harass, or help make weapons, explosives, or
   illicit drugs. See `BOUNDARIES.md` — these are in the design, not
   bolted on afterwards.
@@ -531,14 +538,14 @@ twice. Master OFF stops the loop entirely. See
   llama.cpp/Ollama is actually present. Without one it says so
   plainly and uses its rule tools.
 
-## Copy for Bunny
-This whole folder IS the copy. Copy the folder, keep `self/` with it
+## Your copy
+This whole folder IS your copy. Copy the folder, keep `self/` with it
 if you want its memory, or delete `self/memory.json` for a fresh
 self (a new helper must learn its own person fresh — no pre-loaded
 owner name, same law as Ember/Sentin/Neuro Sentin).
 
-## Next steps needing Bunny
-1. Pick a brain size for her machine (1B–3B GGUF fits a phone-class
+## Next steps
+1. Pick a brain size for your machine (1B–3B GGUF fits a phone-class
    machine; 7B–8B needs a real PC with RAM — see DESIGN.md).
 2. Decide whether to install the heavy tools (RDKit, FreeCAD, KiCad,
    a Kali VM) — all free, all large downloads, none required to run
