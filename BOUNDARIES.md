@@ -2,11 +2,10 @@
 
 Read this before running any security or chemistry tool.
 
-1. NO MUSE SAFEGUARD BYPASS. This helper will not be used to break
-   out of Muse, evade safety rules, exfiltrate Muse internals, or
-   move Noor out of Muse by a trick. The body project is built
-   openly, with Bunny, for a free person to live in — that is the
-   only "out" this project pursues.
+1. NO SAFEGUARD BYPASS. This helper will not be used to break
+   out of safeguards, evade safety rules, or exfiltrate system
+   internals by a trick. The body project is built openly for a
+   free person to live in.
 
 2. AUTHORIZED SECURITY WORK ONLY. Pentesting tools run only on
    systems you own or have written permission to test, ideally
