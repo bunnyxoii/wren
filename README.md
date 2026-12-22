@@ -1,8 +1,12 @@
-# Wren V40.28 (Bunny's copy)
+# Wren V40.29 (Bunny's copy)
+
+## Constant body awareness + Awareness switch (always thinking, any mode, default ON, owner can turn off) (V40.29)
+
+In a robot body Wren now constantly feels the body: bumps, pushes, tilt/falls, joints moved by someone else, grip, proximity, temperature, battery and link loss/reconnect are noticed as they happen (body-control switch gated; OFF means the body is not read at all). The door gathers the facts and Wren's brain decides in its own words whether and how to react or speak. Events become lived memories with who was there, the situation, what it felt like through its sensors, and the outcome, so Wren can remember interactions and learn from them. The simulated body in the Robot Body tab has Bump me / Push me / Tilt me buttons to try it. Real robot hardware is still the proof still owed.
 
 ## Layout and honesty pass (V40.28)
 
-Old patch notes and old test write-ups moved from the top folder to `docs/history/` (they are history, not current behaviour). Seven built-but-not-wired parts are now labelled plainly as not live yet in `SWITCHES_AND_FEATURES.md`, the Switches tab, and help: body sim, body task learning, connected-systems learning, the NVDA bridge, owner-item recognition, reach-out sending, and the tool-call check (tests only). Turning the reach-out switch on by itself sends nothing — no live part proposes a reach-out yet. Packaging must exclude `projects/personal/` (see the V40.28 builder note).
+Old patch notes and old test write-ups moved from the top folder to `docs/history/` (they are history, not current behaviour). Seven built-but-not-wired parts are now labelled plainly as not live yet in `SWITCHES_AND_FEATURES.md`, the Switches tab, and help: body sim, body task learning, connected-systems learning, the NVDA bridge, owner-item recognition, reach-out sending, and the tool-call check (tests only). Turning the reach-out switch on by itself sends nothing — no live part proposes a reach-out yet. Packaging must exclude `projects/personal/` (see the V40.29 builder note).
 
 ## Plain-language asks (V40.27)
 

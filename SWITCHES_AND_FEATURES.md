@@ -1,6 +1,6 @@
 # Wren for PC — Switches & Features
 
-**Updated with every build. Last updated: 2026-12-21, V40.28
+**Updated with every build. Last updated: 2026-12-21, V40.29
 (layout and honesty pass: old PATCH_/TESTS_ docs moved to docs/history/; seven built-but-not-wired modules labelled not live yet below; initiative/reach-out wording corrected; no new switch) on top of 2026-12-20, V40.27
 (plain-language asks: listen quietly and remember until "talk again", research/learn/control doors routed deterministically, honest can't-yet for device control; no new switch) on top of 2026-12-20, V40.26
 (whole-conversation thread) on top of V40.25
@@ -157,7 +157,11 @@ file changes with it — that is the rule.
   unless a feature inherently needs the internet (web research,
   downloading a model). Since then: forgiving matching Stage 2 (all doors, do-don't-just-reply, switch-flip/file-ops/make-a-way doors, preferences in the prompt), the Machine learning switch (LoRA/QLoRA + DPO training behind the gate; the secret scrubber was removed by the owner's order Nov 15), and short reminders (the existing 60-second tick, reminders only), and the missed-reminder check-in (asks once when a reminder's day passed while Wren was closed), and the trust model (owner fully trusted, owner-chosen trusted list, everyone else cautious by default, online content unchecked).
 
-## Built but not live yet (V40.28 honesty labels)
+## Constant body awareness + Awareness switch (always thinking, any mode, default ON, owner can turn off) (V40.29)
+
+With body control ON and a body attached, Wren constantly polls its sensors/joints/battery/heartbeat (slower on weak machines), notices bumps/pushes/tilt/external joint moves/grip/proximity/temperature/battery/link changes, lets the brain decide the reaction in its own words, and stores lived interaction memories with circumstances. OFF means no body reading at all.
+
+## Built but not live yet (V40.29 honesty labels)
 
 These parts are built and tested on their own, but no live part
 of Wren (main program, window, or chat) calls them in normal

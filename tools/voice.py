@@ -1732,6 +1732,13 @@ def _brain_reply_stream(prompt, on_sentence, job_id=None):
         from tools import forever_memory as _fm
         from tools import persona as _personamod
         _store = _fm.load_memories()
+        try:
+            from tools import body_awareness as _bamod
+            from tools import awareness as _awmod
+            _bb = (_bamod.prompt_block(switches=_read_switches()) + "\n\n" + _awmod.prompt_block(switches=_read_switches())).strip()
+            _br = _bamod.recall_block(prompt)
+            if _bb or _br: prompt = ((_bb + "\n\n" + _br).strip() + "\n\n" + prompt)
+        except Exception: pass
         prompt = _personamod.prompt_with_persona(
             prompt_with_thread(prompt, store=_store),
             capabilities=_live_capabilities(),
@@ -1818,8 +1825,15 @@ def _brain_reply(text):
         from tools import forever_memory as _fm
         from tools import persona as _personamod
         _store = _fm.load_memories()
+        try:
+            from tools import body_awareness as _bamod
+            from tools import awareness as _awmod
+            _bb = (_bamod.prompt_block(switches=_read_switches()) + "\n\n" + _awmod.prompt_block(switches=_read_switches())).strip()
+            _br = _bamod.recall_block(text)
+            _txt = ((_bb + "\n\n" + _br).strip() + "\n\n" + text) if (_bb or _br) else text
+        except Exception: _txt = text
         prompt = _personamod.prompt_with_persona(
-            prompt_with_thread(text, store=_store),
+            prompt_with_thread(_txt, store=_store),
             capabilities=_live_capabilities(),
             app_name=_fm.app_name(_store),
             nickname=_fm.app_nickname(_store))

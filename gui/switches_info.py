@@ -64,6 +64,7 @@ _DEFAULTS = {
     # Default OFF.
     "initiative": False,
     "keep_thinking": True,
+    "awareness": True,
     # --- reach out (V40.10): Wren contacts people on its own
     # initiative. Default OFF.
     "reach_out": False,
@@ -392,6 +393,9 @@ SWITCHES = (
     {"key": "keep_thinking",
      "label": "Keep thinking / keep working (no limit)",
      "explanation": "When you say 'keep thinking about ...' or 'keep working on ...', Wren thinks a piece, does other things, comes back and thinks more, over and over with no limit on rounds or time, saving its progress each time, until it is solved or you say stop. Talking to Wren always comes first. On by default because your asking is the permission. Off means Wren cannot keep thinking in the background at all. The Master switch still stops it."},
+    {"key": "awareness",
+     "label": "Awareness (always thinking, any mode)",
+     "explanation": "Wren keeps a background awareness loop thinking in any mode — conversation, room, screen context it already has, time, tasks, and its robot body when body control is on — and decides in its own words whether to speak or stay silent, yielding to conversation. Camera, microphone, screen and body senses still need their own switches. On by default. Off means the awareness loop cannot run, read, or think from senses at all. The Master switch still stops it."},
     {"key": "reach_out",
      "label": "Reach out (contact people on its own)",
      "explanation": "NOT LIVE YET: the switch and its permission gate are real, but no live part of Wren proposes a reach-out today, so turning this on by itself sends nothing to anyone. When it is wired in, it will only ever message someone you have named and trust, never a guessed person or a stranger, with every message written down and announced plainly. Off means Wren never sends a message unless you tell it to. The Master switch still stops it."},

@@ -1638,11 +1638,21 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 base=_tree_base(paths))
         except Exception:
             _trust_block = ""
+        try:
+            from tools import body_awareness as _bamod
+            _body_block = _bamod.prompt_block(base=_tree_base(paths), switches=switches_info.read_switches(paths.get("switches")))
+            _body_recall = _bamod.recall_block(text, base=_tree_base(paths))
+            if _body_recall: _body_block = (_body_block + "\n\n" + _body_recall).strip()
+            from tools import awareness as _awmod
+            _aw = _awmod.prompt_block(base=_tree_base(paths), switches=switches_info.read_switches(paths.get("switches")))
+            if _aw: _body_block = (_body_block + "\n\n" + _aw).strip()
+        except Exception:
+            _body_block = ""
         _kernel = personamod.build_prompt(tier=_tier, capabilities=_caps,
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + "\n\n" + prompt
+        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
     except Exception:
         pass
     _save_last_cited(used_ids, paths.get("last_cited"))

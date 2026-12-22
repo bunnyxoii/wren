@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.28"
+VERSION = "Wren V40.29"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -126,6 +126,7 @@ _DEFAULT_SWITCHES = {
     # --- keep thinking/working (V40.20, Bunny Dec 14): no
     # limit when she asks. Default ON; OFF means cannot use.
     "keep_thinking": True,
+    "awareness": True,
     # --- reach out (V40.10): Wren contacts people on its own
     # initiative. Default OFF.
     "reach_out": False,
@@ -3161,7 +3162,7 @@ def cmd_sync(a):
 
 
 def _explain_door_reply(text, reply):
-    """Door finds it, brain explains it (V40.28) — the CLI
+    """Door finds it, brain explains it (V40.29) — the CLI
     half of gui/chat.py explain_door_reply: the say_it
     chokepoint, brain words by default when a model is
     routed, canned wording labelled source="canned_fallback"
@@ -3182,6 +3183,11 @@ def _explain_door_reply(text, reply):
 
 def cmd_talk(a):
     s = switches()
+    try:
+        from tools import awareness as _aw
+        _loop=_aw.AwarenessLoop(switches=s, base=BASE, context_fn=lambda: {"mode":"cli"})
+        _loop.tick()  # one awareness think per CLI turn; GUI/voice run the thread
+    except Exception: pass
     b = blocked()
     if b:
         print(b)
@@ -3310,7 +3316,7 @@ def cmd_talk(a):
     _cmd_reply = _handle_command_turn(
         a.text, store, people, profile, day, s, speaker=_trust_speaker)
     if _cmd_reply is not None:
-        # Door finds it, brain explains it (V40.28): the whole
+        # Door finds it, brain explains it (V40.29): the whole
         # command chain through the one chokepoint, same as
         # the GUI half. Empty stays empty (listen silence).
         _explained = _explain_door_reply(a.text, _cmd_reply)
@@ -3573,7 +3579,7 @@ def cmd_talk(a):
             _steer = _guidemod.steer(a.text, tier=_tier, switches=s,
                                      base=BASE)
             _style = _steer.get("tone")
-            # Guide steering consumed (V40.28), same as the GUI
+            # Guide steering consumed (V40.29), same as the GUI
             # half: swearing, dearest, recent actions and the
             # self-question injection ride in the prompt, not
             # just the tone. Empty when the guide is off.
@@ -3673,11 +3679,21 @@ def cmd_talk(a):
                           else "other"))
         except Exception:
             _standing_block = ""
+        try:
+            from tools import body_awareness as _bamod
+            _body_block = _bamod.prompt_block(base=BASE, switches=s)
+            _body_recall = _bamod.recall_block(text, base=BASE)
+            if _body_recall: _body_block = (_body_block + "\n\n" + _body_recall).strip()
+            from tools import awareness as _awmod
+            _aw = _awmod.prompt_block(base=BASE, switches=s)
+            if _aw: _body_block = (_body_block + "\n\n" + _aw).strip()
+        except Exception:
+            _body_block = ""
         _kernel = personamod.build_prompt(tier=_tier, capabilities=_caps,
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + "\n\n" + prompt
+        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
     except Exception:
         pass
     # Do-channel observation (V36): something the do-channel

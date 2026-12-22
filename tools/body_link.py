@@ -1199,8 +1199,36 @@ class FakeBodyLink(BodyLink):
         # link to report battery through status() before attach;
         # _battery_percent was None until attach set it from identity.)
         self._battery_percent = 87
+        self.sensor_values = {"bump@base": 0, "touch@left_palm": 0, "force@wrist_3": 0.0, "imu@torso": 0.0, "proximity@base": 100.0, "temperature@torso": 25.0}
 
     # --- simulation controls (tests / demo only) ---------------------
+
+    # --- simulated body experience (V40.29 awareness testing) ---
+    def sensor_readings(self):
+        out=dict(self.sensor_values); out["battery"]=self._battery_percent; return out
+    def simulate_bump(self, where="base"):
+        self.sensor_values["bump@%s" % where] = 1
+        self.sensor_values["touch@left_palm"] = 1
+        self.sensor_values["touch@right_palm"] = 1
+        self.sensor_values["imu@torso"] = 9.0
+        self.sensor_values["force@wrist_3"] = 6.0
+        return {"ok": True, "reason": "Simulated bump at %s." % where}
+    def simulate_push(self, tilt_deg=12.0):
+        self.sensor_values["imu@torso"] = float(tilt_deg)
+        self.sensor_values["force@wrist_3"] = 5.0
+        return {"ok": True, "reason": "Simulated push, tilt %sdeg." % tilt_deg}
+    def simulate_tilt(self, tilt_deg=35.0):
+        self.sensor_values["imu@torso"] = float(tilt_deg)
+        return {"ok": True, "reason": "Simulated tilt %sdeg." % tilt_deg}
+    def simulate_external_joint(self, joint, deg):
+        self._positions[joint] = float(deg)
+        return {"ok": True, "reason": "Simulated external move of %s." % joint}
+    def simulate_battery(self, percent):
+        self._battery = percent; self._battery_percent = percent
+        return {"ok": True, "reason": "Simulated battery %s%%." % percent}
+    def simulate_calm(self):
+        self.sensor_values.update({"bump@base":0,"touch@left_palm":0,"force@wrist_3":0.0,"imu@torso":0.0})
+        return {"ok": True, "reason": "Simulated body calm."}
     def simulate_drop(self):
         """Cut the link: no more heartbeat, no more answers."""
         self._dropped = True
