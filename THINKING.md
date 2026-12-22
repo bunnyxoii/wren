@@ -12,7 +12,7 @@ a chemistry answer is worse than no model at all.
 
 ## 1. What the Helper must actually do
 
-For Noor (building) and for Bunny (her own copy, same build):
+For Mentor (building) and for Bunny (her own copy, same build):
 
 | Job | Needs | What goes wrong if the model is wrong |
 |---|---|---|
