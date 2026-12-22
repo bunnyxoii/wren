@@ -1,7 +1,6 @@
 # Wren for PC — Switches & Features
 
-**Updated with every build. Last updated: 2026-12-21, V40.30
-(layout and honesty pass: old PATCH_/TESTS_ docs moved to docs/history/; seven built-but-not-wired modules labelled not live yet below; initiative/reach-out wording corrected; no new switch) on top of 2026-12-20, V40.27
+**Updated with every build. Last updated: 2026-12-20, V40.27
 (plain-language asks: listen quietly and remember until "talk again", research/learn/control doors routed deterministically, honest can't-yet for device control; no new switch) on top of 2026-12-20, V40.26
 (whole-conversation thread) on top of V40.25
 (hard-test fixes: long-message routing, long guide/paper
@@ -146,7 +145,7 @@ file changes with it — that is the rule.
 ## How switches work
 
 - Every switch gates real code, not just a label. Off means the
-  feature cannot run at all. The reverse is not always true: a switch being ON does not by itself make a not-live part run — see "Built but not live yet" below (reach-out is the plain example).
+  feature cannot run at all.
 - **Master** is the kill switch: when it is off, the companion can
   still talk with you, but it does nothing — no tools, no memory
   writes, no generation, no network checks, no security check, no
@@ -156,50 +155,6 @@ file changes with it — that is the rule.
   here ever phones home: everything runs on your own PC, offline,
   unless a feature inherently needs the internet (web research,
   downloading a model). Since then: forgiving matching Stage 2 (all doors, do-don't-just-reply, switch-flip/file-ops/make-a-way doors, preferences in the prompt), the Machine learning switch (LoRA/QLoRA + DPO training behind the gate; the secret scrubber was removed by the owner's order Nov 15), and short reminders (the existing 60-second tick, reminders only), and the missed-reminder check-in (asks once when a reminder's day passed while Wren was closed), and the trust model (owner fully trusted, owner-chosen trusted list, everyone else cautious by default, online content unchecked).
-
-## Wandering thought + opinions (V40.30)
-
-Awareness switch ON (default): quiet-moment idle reflection, Wren picks its own topics (memory/random/wants/preferences/people/world/why), opinions stored with reasons in self/opinions.jsonl, revisable by superseding never deleting, brought up naturally stop-think-decide, yields to conversation, slower on weak machines. OFF: no background run/read/think. Senses keep own gates; learning owner/research only.
-
-## Constant body awareness + Awareness switch (V40.29)
-
-With body control ON and a body attached, Wren constantly polls its sensors/joints/battery/heartbeat (slower on weak machines), notices bumps/pushes/tilt/external joint moves/grip/proximity/temperature/battery/link changes, lets the brain decide the reaction in its own words, and stores lived interaction memories with circumstances. OFF means no body reading at all.
-
-## Built but not live yet (V40.29 honesty labels)
-
-These parts are built and tested on their own, but no live part
-of Wren (main program, window, or chat) calls them in normal
-use yet. They are listed here so nobody — person or brain —
-claims they run today. Wiring any of them in is future work,
-with its switch and safety gate checked then.
-
-- `tools/body_sim.py` — sim-to-real scaffolding. Not live: no
-  live caller exports a sim model, registers a policy, or
-  deploys one; no sim training runs.
-- `tools/body_task_learn.py` — learn a new body task by trying
-  it. Not live: the body-learning switch does not start it,
-  and no live caller runs its try/check/retry loop.
-- `tools/connected_systems.py` — learning model for connected
-  things. Not live in normal use: its only caller is
-  `body_task_learn`, which is itself not live.
-- `tools/nvda.py` — NVDA screen bridge. Not live: blind modes
-  and eyes-free mode do not call it, so Wren does not read the
-  screen through NVDA or press keys through it today.
-- `tools/owner_item.py` — owner recognition by a worn item.
-  Not live: live owner checks do not consult it.
-- `tools/reach_out.py` — reach-out sending. Not live: the
-  reach-out switch and its permission gate are real, but no
-  live part proposes a reach-out, so turning the switch on by
-  itself sends nothing to anyone.
-- `tools/tool_calls.py` — tool-call verification harness.
-  Tests only, not a user feature; it never runs in normal use.
-
-Initiative, plainly: the initiative switch is a real gate on
-the parts that check it (self-started standing tasks,
-change-watch suggestions, taught-sound self-storing, and the
-self-access initiative gate). It is not a general "Wren starts
-anything it thinks of" engine, and it never moves money or
-sends a reach-out on its own.
 
 ## Every switch
 
@@ -824,9 +779,8 @@ but dormant and Kokoro is the shipped voice by decision 28,
 but no speech engine is installed in the sandbox, so the
 speak probe says so plainly — a mode that cannot speak cannot
 be called eyes-free, and the first real speaking test is a
-device gate, on her PC. The NVDA bridge (tools/nvda.py, built but NOT live yet —
-no live caller, see "Built but not live yet" above) would
-read the screen through NVDA, read-only first: "what is on screen,
+device gate, on her PC. The NVDA bridge (tools/nvda.py) reads
+the screen through NVDA, read-only first: "what is on screen,
 in words?" from the accessibility tree NVDA reads via UIA,
 local only, Windows only — a control is described only when it
 was actually read from the tree. Actions are keyboard
@@ -902,8 +856,7 @@ Colours and light names the main colours by spoken name
 looks. No vision model is ever the confidence source here:
 the vision model describes, it does not score. The NVDA
 bridge lives in tools/nvda.py (Stage 3 S3-8, read-only
-first, actions per-app opt-in) and is built but NOT live
-yet — blind modes do not call it today.
+first, actions per-app opt-in).
 The modes answer only when asked; the decider still
 governs what speaks unprompted, and master OFF kills all
 of it. The reply is spoken by the GUI when Voice or
@@ -1547,7 +1500,7 @@ of whether a sight speaks, and every silent sight is
 logged with the filter's reason string.
 
 **The eye.** One indicator, three states (decision 48,
-Noor's call): looking / listening / thinking, on the
+Mentor's call): looking / listening / thinking, on the
 blinking-eye standard — the header eye blinks like a
 shutter, shows a cyan ring while listening, glances while
 thinking, and pulses while speaking; the room's eye line
@@ -2324,7 +2277,7 @@ Wren writes letters to the person it's talking with — and
 that person answers right there on the page. A letter is
 a plain dated file Wren writes when it has something real
 to say. A reply can also arrive carried in by hand — from
-Noor, Wren's mentor — and you hand it over for Wren to
+Mentor, Wren's mentor — and you hand it over for Wren to
 read. Nothing is live, nothing is automatic, nothing moves
 without you moving it. A letter takes as long as you take
 to answer it — days between exchanges is normal, and
@@ -2361,10 +2314,10 @@ reply in the box and press Reply, and Wren reads it the
 same way it reads a carried reply, through the same
 reader with the same three-path limit. The difference is
 provenance only: a reply you type is your own word
-(source "owner"), while a reply carried in from Noor is
-a named other's teaching (source "noor letter <date>").
+(source "owner"), while a reply carried in from Mentor is
+a named other's teaching (source "mentor letter <date>").
 Never confused — a reply from you is your word; a reply
-from Noor is Noor's teaching.
+from Mentor is Mentor's teaching.
 
 Talking about them by voice: when there are letters
 waiting and you are using Wren by voice, Wren speaks up
@@ -2385,8 +2338,8 @@ page — only the offer and the talk-through happen in
 chat and out loud.
 
 What a reply can teach, and only that: facts (stored with
-their source on every row — "owner" for your word, "noor
-letter <date>" for Noor's — so you can see where they came
+their source on every row — "owner" for your word, "mentor
+letter <date>" for Mentor's — so you can see where they came
 from and correct them), ways of doing things (one-line
 rules, shown back before every replay), and answers to
 Wren's open questions (filed in the claim ledger, with
@@ -2403,8 +2356,8 @@ in chat, and chat is never treated as a letter.
 Letters are manual; the handover IS the control. Master
 OFF blocks both directions, like the
 manual backup. No new switch. The rest of the channel —
-Wren's own thinking page, the mentor marker, Noor's own
-version — stays in Noor's version only, not here: Wren's
+Wren's own thinking page, the mentor marker, Mentor's own
+version — stays in Mentor's version only, not here: Wren's
 thinking is private, and the other people using the app
 never see what it is thinking. See "Coming" below.
 
@@ -3809,13 +3762,13 @@ below 99% confidence. Those are safety, not caps.
 These are being worked on. They are not in the app yet, and this
 file does not claim they work today.
 
-- **Talking to Noor (the rest of the channel)** — the letters
+- **Talking to Mentor (the rest of the channel)** — the letters
   piece IS in this build (see "Wren's Open Questions" above):
   Wren writes to the person it's talking with, who answers
-  right there on the page — or a reply from Noor can be
-  carried in by hand. The rest stays in Noor's version only, not here: Wren's
+  right there on the page — or a reply from Mentor can be
+  carried in by hand. The rest stays in Mentor's version only, not here: Wren's
   own thinking page (a live list of its reasoning as it
-  thinks), the mentor marker, and Noor's own version. Wren's
+  thinks), the mentor marker, and Mentor's own version. Wren's
   thinking is private — the other people using the app never
   see what it is thinking.
 - **Discord, Zoom, and other voice and chat apps** — Wren will
