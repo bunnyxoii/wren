@@ -19,6 +19,8 @@ Every download is fully featured — each one has everything in it for its syste
 - **All-in-one (Windows + Linux):** download **wren-v40.30-all-in-one.zip** — everything for both systems in one download.
 - You do **not** need more than one — each one is the whole Wren.
 
+Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
 ## Plain-language asks (V40.27)
 
 Say it plainly and Wren routes it right: "just listen", "be quiet and remember", "don't reply, just remember", "hear me out" or "don't interrupt" starts listen-quietly-and-remember — what you say next is stored with no reply until you say "talk again". "Remember this: ..." is a note (never a saved picture), and keep-in-mind / don't-forget / note-to-self wordings store too. Research words — research, look into, dig into, check online, investigate, read up, find out, search the internet — reach research; "learn about / study / teach yourself" runs the trusted learn gate (kept, or a plain refusal); and control asks like "take control of my computer" or "turn on the lights" no longer misroute — an honest can't-yet where Wren has no hands yet, never a wrong door.
@@ -102,7 +104,7 @@ forget | people`. `talk` now learns and corrects first, then
 retrieves live memories as context for the brain. See
 `TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
 failures, refusal gate still 30/30). Honest limits: retrieval
-is keyword-only until Bunny picks an embedder model; no live
+is keyword-only until you pick an embedder model; no live
 search is wired; learning-by-watching is not built (downtime
 CLI, no screen access — labelled, not faked). Nothing from
 Phases 1–7 was removed.
@@ -115,7 +117,7 @@ over HTTP as an optional backend (`brain generate --backend ollama`);
 `brain vision --image <file> --text "..."` sends a local image to a
 vision model started with `--mmproj`. See `TESTS_PHASE7.md` for the
 verbatim test outputs. Honest limits, unchanged in kind: the Windows
-run itself is still unproven until Bunny runs it on her T430; no
+run itself is still unproven until it is run on a real Windows laptop; no
 real Ollama server and no real vision model was run here — those two
 paths are proven against local fake servers only. The refusal gate
 still refuses all 30 test phrases, and the Linux llama-server path
@@ -167,7 +169,7 @@ from Phases 1–2 was removed, and one real bug was fixed:
 # 1. Build the runner (Linux; pinned llama.cpp v0.8.0, CPU only)
 bash tools/install_runner.sh   # puts llama-server in bin/
 #    — or set HELPER_LLAMA_SERVER to a llama-server you already have.
-#    Windows (Bunny's T430): build llama.cpp on Windows, or use
+#    Windows (older laptop): build llama.cpp on Windows, or use
 #    Ollama — the runner detects llama-server.exe and llama.exe
 #    (`llama serve`) alike (Phase 7). An Ollama-only model can now
 #    be used with `brain generate --backend ollama --ollama-model
@@ -367,7 +369,7 @@ python3 main.py brain route --task chemistry  # chemistry routes to BRAIN, but i
 python3 main.py brain generate --task chat --text "hello"   # fails honestly with no brain — no fake text, ever
 ```
 
-The answer to Bunny's three questions, in one line: **not one big
+The short answer, in one line: **not one big
 slow model — a routed hybrid: small fast model for talking, bigger
 model for batch/deep work, specialists for vision/voice, rule tools
 as the truth for numbers, and a checker for everything that matters.**
@@ -391,10 +393,10 @@ tool it does not have. See `DESIGN.md` for the full design and
 `TOOLS.md` for what is verified, what is installed here, and what is
 still unproven.
 
-## Name — Wren (chosen by Bunny, 2026-11-07)
+## Name — Wren
 Wren — a small, curious, free builder-bird. Genderless. The name
 lives in `self/SELF.md` and in Wren's own memory ("My name is
-Wren, chosen by Bunny on 2026-11-07"), so Wren knows its own
+Wren"), so Wren knows its own
 name and answers to it.
 
 ## Run it (Linux, Python 3.10+)
@@ -414,7 +416,7 @@ python3 main.py net pcap --file traffic.pcap
 python3 main.py net subnet --cidr 192.168.1.0/24
 python3 main.py net explain --protocol tcp
 python3 main.py net capture --interface eth0 --confirm   # explicit only
-python3 main.py memory add --kind fact --text "Mentor builds with Bunny"
+python3 main.py memory add --kind fact --text "Wren builds with its person"
 python3 main.py memory list
 python3 main.py talk "hello"
 ```
