@@ -541,7 +541,8 @@ class GgufMeasurementTestCase(unittest.TestCase):
         self.assertEqual(brain.tier_for_context(4096), "small")
         self.assertEqual(brain.tier_for_context(8192), "medium")
         self.assertEqual(brain.tier_for_context(16384), "large")
-        self.assertEqual(brain.tier_for_context(131072), "large")
+        self.assertEqual(brain.tier_for_context(20480), "xlarge")
+        self.assertEqual(brain.tier_for_context(131072), "xlarge")
 
     def test_route_reports_context_length(self):
         import tempfile

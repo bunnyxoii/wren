@@ -392,6 +392,79 @@ def is_cut_off(text, truncated=False, stop_type=None,
     return bool(hit_limit)
 
 
+# --- Thinking brains and empty replies (V40.31) ---------------------
+# A thinking brain can spend its whole reserve in <think>
+# blocks (or reasoning_content, when the server splits it
+# out) and say nothing at all — measured live Dec 23 2026
+# on the 4B starter at a 120-token cap, and the same shape
+# bites larger thinking brains at their caps. The reserve
+# is raised for thinking brains in tools/brain.py; here the
+# second defence lives: a reply that is ALL thinking is
+# continued into an answer (the think block is closed in
+# the prefill and the brain speaks from its own thinking),
+# up to two answer legs, instead of coming back empty.
+# Only when the brain still says nothing after that is the
+# turn an honest think-only failure — never a faked reply.
+_THINK_BLOCK_RE = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>",
+                             re.I | re.S)
+_THINK_OPEN_RE = re.compile(r"<think(?:ing)?>", re.I)
+_THINK_CLOSE_RE = re.compile(r"</think(?:ing)?>", re.I)
+
+
+def visible_text(text):
+    """The spoken part of a reply: think blocks removed, an
+    unclosed think block and everything after it removed,
+    stray closers removed. "" when nothing was said."""
+    try:
+        out = _THINK_BLOCK_RE.sub("", str(text or ""))
+        out = re.sub(r"<think(?:ing)?>.*$", "", out,
+                     flags=re.I | re.S)
+        out = _THINK_CLOSE_RE.sub("", out)
+        return out.strip()
+    except Exception:
+        return (text or "").strip()
+
+
+def has_thinking(text):
+    """True when the reply carries private thinking markup."""
+    return bool(_THINK_OPEN_RE.search(str(text or "")))
+
+
+def is_think_only(text):
+    """True when the brain thought something and said
+    nothing — the empty-reply shape V40.31 continues."""
+    return bool(has_thinking(text)) and not visible_text(text)
+
+
+def close_think_block(text):
+    """The reply with its think block closed, ready to
+    prefill: the brain continues after </think> with the
+    answer its thinking was heading for."""
+    text = str(text or "")
+    opens = [m.end() for m in _THINK_OPEN_RE.finditer(text)]
+    closes = [m.end() for m in _THINK_CLOSE_RE.finditer(text)]
+    if opens and (not closes or opens[-1] > closes[-1]):
+        return text + "\n</think>\n"
+    return text + "\n"
+
+
+def answer_reserve(output_reserve, context):
+    """Reserve for an answer-after-thinking leg: at least
+    512 tokens of reply room (a low caller cap is what
+    starved the reply in the first place), the full tier
+    reserve for larger brains, never more than half the
+    context so the continuation prompt still fits."""
+    try:
+        reserve = max(int(output_reserve or 0), 512)
+    except Exception:
+        reserve = 512
+    try:
+        reserve = min(reserve, int(context) // 2)
+    except Exception:
+        pass
+    return max(reserve, 64)
+
+
 def trim_chunk_overlap(accumulated, chunk):
     """Drop words at the start of a continuation chunk that
     repeat the end of what is already said (up to 12 words):
@@ -3428,6 +3501,28 @@ def _post_completion(port, prompt, output_reserve, temperature,
         elif data.get("stopped_word"):
             stop_type = "word"
     truncated = bool(data.get("truncated")) or stop_type == "limit"
+    # V40.31: some server builds split a thinking brain's
+    # private reasoning into reasoning_content and leave
+    # content empty when the cap ran out mid-thought. That
+    # is not an empty brain — it thought something and said
+    # nothing yet. Carry the thinking as a think block so
+    # the caller's continuation / answer-after-thinking legs
+    # can turn it into a spoken reply.
+    reasoning = (data.get("reasoning_content")
+                 or data.get("reasoning") or "")
+    if not text and str(reasoning).strip():
+        text = "<think>" + str(reasoning).strip()
+        if stop_type in ("eos", "word"):
+            text += "\n</think>"
+        return {"ok": True, "text": text, "truncated": truncated,
+                "stop_type": stop_type, "think_only": True,
+                "reasoning_text": str(reasoning),
+                "model_output_tokens": pred_n,
+                "elapsed_seconds": round(elapsed, 2),
+                "tokens_per_second": (
+                    round(pred_n / elapsed, 2)
+                    if pred_n and elapsed > 0 else None),
+                "prompt_estimate_tokens": max(1, len(prompt) // 4)}
     if not text:
         # Empty content, with the stop signal attached: the
         # caller decides what an empty reply means. A
@@ -3509,6 +3604,7 @@ def _post_completion_stream(port, prompt, output_reserve, temperature,
     reader = threading.Thread(target=_read_lines, daemon=True)
     reader.start()
     raw_text = ""
+    reasoning_text = ""
     stop_type = None
     truncated = False
     pred_n = None
@@ -3540,8 +3636,30 @@ def _post_completion_stream(port, prompt, output_reserve, temperature,
             if not isinstance(data, dict):
                 continue
             last_data = data
+            # V40.31: reasoning split into its own field is
+            # fed through the same think filter (wrapped in
+            # think tags), so it is never spoken and the
+            # caller can continue it into an answer.
+            rdelta = (data.get("reasoning_content")
+                      or data.get("reasoning") or "")
+            if rdelta:
+                if not reasoning_text:
+                    try:
+                        on_delta("<think>")
+                    except Exception:
+                        pass
+                reasoning_text += rdelta
+                try:
+                    on_delta(rdelta)
+                except Exception:
+                    pass
             delta = data.get("content") or ""
             if delta:
+                if reasoning_text and not raw_text:
+                    try:
+                        on_delta("\n</think>\n")
+                    except Exception:
+                        pass
                 raw_text += delta
                 try:
                     on_delta(delta)
@@ -3570,6 +3688,23 @@ def _post_completion_stream(port, prompt, output_reserve, temperature,
         except Exception:
             pass
     elapsed = time.time() - started
+    if not (raw_text or "").strip() and reasoning_text.strip():
+        # All thinking, nothing said yet (V40.31): hand the
+        # thinking back as a think block; the caller
+        # continues it into an answer instead of failing.
+        think_text = "<think>" + reasoning_text.strip()
+        if stop_type in ("eos", "word"):
+            think_text += "\n</think>"
+        return {"ok": True, "text": think_text,
+                "truncated": truncated, "stop_type": stop_type,
+                "think_only": True,
+                "reasoning_text": reasoning_text,
+                "model_output_tokens": pred_n,
+                "elapsed_seconds": round(elapsed, 2),
+                "tokens_per_second": (
+                    round(pred_n / elapsed, 2)
+                    if pred_n and elapsed > 0 else None),
+                "prompt_estimate_tokens": max(1, len(prompt) // 4)}
     if not (raw_text or "").strip():
         return {"ok": False,
                 "error": "llama-server returned empty content. "
@@ -3630,6 +3765,7 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
     think = _sr.ThinkFilter()
     buf = _sr.SentenceBuffer()
     merged = ""
+    raw_tail = ""
     sentences_spoken = 0
     with _lock_for(("llama", handle["port"])):
         clear_stop()
@@ -3684,7 +3820,7 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                 merged = merged + text
                 return buf.feed(text)
 
-            def _run_leg(leg_prompt, is_first):
+            def _run_leg(leg_prompt, is_first, leg_reserve=None):
                 """Stream one leg. Returns the leg's result
                 dict (the _post_completion_stream shape), with
                 "leg_done" True when the leg was a DONE
@@ -3723,6 +3859,8 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                     _emit(_append_text(text))
 
                 def _on_delta(delta):
+                    nonlocal raw_tail
+                    raw_tail = (raw_tail + str(delta or ""))[-8000:]
                     filtered = think.feed(delta)
                     if not filtered:
                         return
@@ -3737,7 +3875,8 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                 if grammar is not None:
                     post_kwargs["grammar"] = grammar
                 result = _post_completion_stream(
-                    handle["port"], leg_prompt, output_reserve,
+                    handle["port"], leg_prompt,
+                    leg_reserve or output_reserve,
                     temperature, _on_delta, None, **post_kwargs)
                 if seam is not None:
                     if seam.is_done:
@@ -3789,7 +3928,8 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                         % max_continuations)
                     break
                 cont_prompt, cont_err = _continuation_prompt(
-                    user_text, merged, context, output_reserve)
+                    user_text, merged or raw_tail, context,
+                            output_reserve)
                 if cont_err:
                     # The context filled mid-reply: the
                     # continuation prompt does not fit. Fold
@@ -3811,7 +3951,8 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                         context_compressed = True
                         compressions_used += 1
                         cont_prompt, cont_err = _continuation_prompt(
-                            user_text, merged, context, output_reserve)
+                            user_text, merged or raw_tail, context,
+                            output_reserve)
                     if cont_err:
                         ran_out = True
                         ran_out_reason = cont_err
@@ -3858,6 +3999,48 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                 last = nxt
                 _report_progress(on_progress, continuations + 1, merged,
                                  total_tokens, total_elapsed)
+            # Answer-after-thinking legs (V40.31, streamed
+            # twin of generate_on_server): nothing spoken yet
+            # and the brain was thinking — close the think
+            # block in the prefill and let it speak from its
+            # own thinking, up to two legs, before calling
+            # the turn think-only. Nothing has been spoken,
+            # so the answer leg cannot repeat a sentence.
+            answer_legs = 0
+            while (grammar is None and answer_legs < 2
+                   and not (merged or "").strip()
+                   and (think.saw_think or has_thinking(raw_tail))):
+                reserve_a = answer_reserve(output_reserve, context)
+                cont_prompt, cont_err = _continuation_prompt(
+                    user_text, close_think_block(raw_tail), context,
+                    reserve_a)
+                if cont_err:
+                    break
+                # The prefill closed the think block; the
+                # filter starts outside thinking again.
+                think.state = think.OUTSIDE
+                think._hold = ""
+                before = len(merged)
+                try:
+                    nxt = _run_leg(cont_prompt, False,
+                                   leg_reserve=reserve_a)
+                except GenerationStopped:
+                    raise
+                except Exception:
+                    break
+                answer_legs += 1
+                continuations += 1
+                leg_sizes.append(len(merged) - before)
+                if not nxt.get("ok") or nxt.get("leg_done"):
+                    break
+                total_tokens += nxt.get("model_output_tokens") or 0
+                total_elapsed += nxt.get("elapsed_seconds") or 0
+                last = nxt
+                if (merged or "").strip():
+                    ran_out = bool(nxt.get("truncated"))
+                    ran_out_reason = (
+                        "answer-after-thinking leg cut off"
+                        if ran_out else None)
             # A reply that was all private thinking: nothing
             # was said, and the error says so plainly instead
             # of faking a reply. (An empty first leg already
@@ -3920,6 +4103,7 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                    "port": handle["port"],
                    "streamed": True,
                    "sentences_spoken": sentences_spoken,
+                   "answer_legs": answer_legs,
                    "think_only": False}
             return out
         except GenerationStopped:
@@ -4179,9 +4363,68 @@ def generate_on_server(handle, user_text, context, output_reserve,
                 last = nxt
                 _report_progress(on_progress, continuations + 1, text,
                                  total_tokens, total_elapsed)
-            if ran_out:
+            # Answer-after-thinking legs (V40.31): the whole
+            # reply so far is private thinking and nothing was
+            # said — either the brain stopped after thinking
+            # (eos) or the continuation cap ran out mid-think.
+            # Close the think block in the prefill and let the
+            # brain speak from its own thinking, with real
+            # reply room (answer_reserve). Up to two legs (a
+            # brain may dive back into thinking once). A
+            # grammar call never gets this: its shape is
+            # constrained and think markup cannot appear.
+            answer_legs = 0
+            while (grammar is None and answer_legs < 2
+                   and is_think_only(text)):
+                reserve_a = answer_reserve(output_reserve, context)
+                cont_prompt, cont_err = _continuation_prompt(
+                    user_text, close_think_block(text), context,
+                    reserve_a)
+                if cont_err:
+                    break
+                try:
+                    nxt = _post_completion(handle["port"], cont_prompt,
+                                           reserve_a, temperature,
+                                           None)
+                except GenerationStopped:
+                    raise
+                except Exception:
+                    break
+                answer_legs += 1
+                continuations += 1
+                if not nxt["ok"]:
+                    leg_sizes.append(0)
+                    break
+                chunk = (nxt["text"] or "").strip()
+                if chunk.upper() in ("DONE", "DONE."):
+                    leg_sizes.append(0)
+                    break
+                if not chunk:
+                    leg_sizes.append(0)
+                    break
+                # Close the think block in the record too, or
+                # the answer chunk joins INSIDE the unclosed
+                # thinking and still reads as nothing said.
+                text = close_think_block(text)
+                text = join_reply_chunks(text, chunk)
+                leg_sizes.append(len(chunk))
+                total_tokens += nxt.get("model_output_tokens") or 0
+                total_elapsed += nxt.get("elapsed_seconds") or 0
+                last = nxt
+                if visible_text(text):
+                    # The brain spoke. It only still counts as
+                    # ran-out if this leg itself was cut off.
+                    ran_out = bool(nxt.get("truncated"))
+                    ran_out_reason = (
+                        "answer-after-thinking leg cut off"
+                        if ran_out else None)
+                _report_progress(on_progress, continuations + 1, text,
+                                 total_tokens, total_elapsed)
+            if ran_out and visible_text(text):
                 text = text + RAN_OUT_NOTE
             out = {"ok": True, "text": text,
+                   "think_only": is_think_only(text),
+                   "answer_legs": answer_legs,
                    "truncated": bool(ran_out),
                    "stop_type": last.get("stop_type"),
                    "model_output_tokens": total_tokens,

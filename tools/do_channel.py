@@ -731,7 +731,7 @@ def _decision_prompt_variant(models_dir=None):
         routed = _brain.route("decide", models_dir=models_dir)
         if not routed or not routed.get("model"):
             return "v2"
-        if routed.get("tier") in ("small", "medium", "large"):
+        if routed.get("tier") in ("small", "medium", "large", "xlarge"):
             return "v3"
         return "v2"
     except Exception:

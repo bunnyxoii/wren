@@ -145,7 +145,8 @@ def build_profile_block(profile, tier="mid"):
     # Route tiers and kernel tiers both reach here
     # (phone/small/medium/large and low/mid/high).
     tier = {"phone": "low", "small": "mid",
-            "medium": "mid", "large": "high"}.get(tier, tier)
+            "medium": "mid", "large": "high",
+                "xlarge": "high"}.get(tier, tier)
     cap = PROFILE_CHAR_CAPS.get(tier, PROFILE_CHAR_CAPS["mid"])
     lines = ["About you (things that stay true):"]
     used = len(lines[0])
@@ -226,7 +227,8 @@ def build_user_model_block(people, corrections, tier="mid", store=None):
     raises."""
     try:
         tier = {"phone": "low", "small": "mid",
-                "medium": "mid", "large": "high"}.get(tier, tier)
+                "medium": "mid", "large": "high",
+                "xlarge": "high"}.get(tier, tier)
         cap = PROFILE_CHAR_CAPS.get(tier, PROFILE_CHAR_CAPS["mid"])
         sections = []
         # Relationships: name + first note, most-mentioned

@@ -192,12 +192,13 @@ class ExtractionModelTestCase(unittest.TestCase):
     def test_skips_a_header_bad_file(self):
         found = self._fake_found(
             [c[1] for c in brain.CHAINS["brain"]])
-        found[brain.CHAINS["brain"][1][1]]["header"] = {"ok": False}
+        found["Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf"]["header"] = {"ok": False}
         with mock.patch.object(brain, "scan_models",
                                return_value=found):
             picked = note_extract.extraction_model()
-        # The 3B is bad: the 8B is next smallest that works.
-        self.assertEqual(picked["key"], "dolphin-8b")
+        # The 3B is bad: the 4B starter is next smallest
+        # that works (V40.31 put it in the brain chain).
+        self.assertEqual(picked["key"], "qwen35-4b-abliterated")
 
 
 class ExtractUpdatesTestCase(unittest.TestCase):

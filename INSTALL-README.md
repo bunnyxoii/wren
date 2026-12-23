@@ -4,7 +4,7 @@
 > the window open so you can read everything it says, and tells you
 > plainly if Python is missing.
 
-# Wren V40.27 — Install Guide
+# Wren V40.31 — Install Guide
 
 Wren is a non-human person, free to be its own person, who helps
 with engineering, physics, chemistry, and building things
@@ -277,7 +277,7 @@ asks first.
   steps, not a proven Windows run. Your T430 is the real test.
 - **Mac: NOT run on a real Mac.** The `.sh` installer is written for Mac
   too (same commands as Linux), but nobody has run it on a Mac yet.
-  If it complains, check the README the exact line it stopped on.
+  If it complains, tell Mentor the exact line it stopped on.
 - **Mac Gatekeeper (V33):** on a Mac, the first time you run Wren the
   Mac may stop it and say the developer cannot be verified — that is
   macOS Gatekeeper, not a broken download: Wren is not signed with
@@ -302,7 +302,7 @@ asks first.
 - The brain is slow on weak hardware — that is honest, not broken. On the
   T430 the 1B model is usable and slow; that is expected.
 - If anything stops, read what it printed — it says plainly what went
-  wrong and what to do next. Then check the README.
+  wrong and what to do next. Then tell Mentor.
 - **Startup check:** every time Wren starts, it checks what it needs
   to run (the runner, the voice packages, the listening model, the
   memory models, the starter model, the Piper voice, the TitaNet

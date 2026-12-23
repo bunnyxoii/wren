@@ -109,11 +109,13 @@ class StreamGenerateTestCase(unittest.TestCase):
         self.assertEqual(spoken, ["Hello  world."])
 
     def test_think_only_reply_is_an_honest_failure(self):
-        fake = FakeStreamPost([
-            (["<think>all thinking, no answer</think>"],
-             _chunk("<think>all thinking, no answer</think>",
-                    stop_type="eos")),
-        ])
+        # V40.31: a think-only reply gets up to two
+        # answer-after-thinking legs; only if those also
+        # think without speaking is it an honest failure.
+        leg = (["<think>all thinking, no answer</think>"],
+               _chunk("<think>all thinking, no answer</think>",
+                      stop_type="eos"))
+        fake = FakeStreamPost([leg, leg, leg])
         spoken = []
         with mock.patch("tools.runner._post_completion_stream", fake):
             out = runner.generate_on_server_stream(

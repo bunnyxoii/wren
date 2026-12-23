@@ -461,9 +461,14 @@ def _route_for_path(path, slot_key="brain"):
             arch = None
         ctx, reserve = brain.BUDGETS[tier]
         stem = p.stem
+        # V40.31: a picked thinking brain gets thinking
+        # reserve (reasoning + reply), like a chained one.
+        thinking = brain.is_thinking_model(stem, p.name)
+        if thinking:
+            reserve = brain.thinking_output_reserve(tier, ctx)
         result = {
             "task": "chat", "slot": "brain", "model": stem,
-            "file": p.name, "tier": tier,
+            "file": p.name, "tier": tier, "thinking": thinking,
             "tier_source": tier_source,
             "parameters_billions": params_b,
             "architecture": arch,
@@ -773,9 +778,12 @@ def _route_for_file(filename, models_dir=None):
                     ctx, reserve = brain.BUDGETS[tier]
         except Exception:
             pass
+        thinking = brain.is_thinking_model(key, filename)
+        if thinking:
+            reserve = brain.thinking_output_reserve(tier, ctx)
         result = {
             "task": "chat", "slot": "brain", "model": key,
-            "file": filename, "tier": tier,
+            "file": filename, "tier": tier, "thinking": thinking,
             "tier_source": tier_source,
             "parameters_billions": None,
             "architecture": None,

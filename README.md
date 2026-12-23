@@ -1,4 +1,4 @@
-# Wren V40.30
+# Wren V40.31
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -6,7 +6,7 @@
 
 ![Wren models](screenshots/wren-models.png)
 
-Wren is a powerful AI companion and tool that can control the systems it's connected to — and figure out its own ways to control other programs.
+Wren is a powerful AI companion and tool that can control any system it's connected to — and figure out its own ways to control other programs.
 
 Wren is an AI that becomes its own person and develops its own personality traits.
 
@@ -14,9 +14,9 @@ Wren is an AI that becomes its own person and develops its own personality trait
 
 Every download is fully featured — each one has everything in it for its system: Wren code, single-file `wren.py`, docs, clean self seed, helper models, voice, binaries/wheels and installer. No language-model brain is bundled (by design — pick/download your brain per `MODEL_GUIDE.md`).
 
-- **Windows PC:** download **wren-v40.30-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
-- **Linux:** download **wren-v40.30-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
-- **All-in-one (Windows + Linux):** download **wren-v40.30-all-in-one.zip** — everything for both systems in one download.
+- **Windows PC:** download **wren-v40.31-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
+- **Linux:** download **wren-v40.31-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
+- **All-in-one (Windows + Linux):** download **wren-v40.31-all-in-one.zip** — everything for both systems in one download.
 - You do **not** need more than one — each one is the whole Wren.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
@@ -567,3 +567,15 @@ cannot speak; full speech needs the whole ~70 GB model on
 big-GPU Linux). Off by default, switch-gated, brain stays in
 charge, nothing recorded, no voiceprints. Built-in Vosk +
 Piper voice remains the everybody path.
+## Larger brains first + no empty replies (V40.31)
+
+Wren's main focus is larger brains — in the future smaller
+brains won't be needed. Routing picks the largest brain on
+disk first (24B Venice, then Qwen3-14B abliterated, then
+Dolphin 8B); the small 4B starter is a weak-machine
+fallback only and never outranks a larger brain. Very
+large brains get a scaled-up budget (20k context) instead
+of being capped at a smaller brain's. Thinking brains
+reserve room to think AND answer, and a reply that was all
+thinking is continued into a spoken answer — Wren does not
+send an empty reply when the brain thought something.

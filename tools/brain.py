@@ -69,7 +69,26 @@ def local_runner_for_route(route):
 # from the guide, used only for RAM estimates, never as proof of loading.
 CHAINS = {
     "brain": [
+        # Largest first (Bunny, Dec 23 2026: main focus is
+        # larger brains; in the future smaller ones won't be
+        # needed). The 4B starter is a weak-machine fallback
+        # only — it never outranks a larger brain on disk.
+        # An owner pick in the Models tab still overrides the
+        # whole chain (a big file on a small machine is the
+        # owner's call to make, and to unmake).
+        ("dolphin-24b-venice",
+         "Dolphin-Mistral-24B-Venice-Edition-Q4_K_M.gguf",
+         14.33, "xlarge"),
+        ("dolphin-24b-venice-iq3",
+         "Dolphin-Mistral-24B-Venice-Edition-IQ3_M.gguf",
+         10.65, "xlarge"),
+        ("qwen3-14b-abliterated",
+         "Qwen3-14B-abliterated-Q4_K_M.gguf", 9.0, "large"),
         ("dolphin-8b", "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf", 4.92, "medium"),
+        # V40.31: the 4B starter the installer downloads. It
+        # was reasoner-only, so a weak machine with only the
+        # starter had NO main brain (local test Dec 23 2026).
+        ("qwen35-4b-abliterated", "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf", 2.71, "small"),
         ("dolphin-3b", "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf", 2.02, "small"),
         ("dolphin-1b", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", 0.81, "phone"),
     ],
@@ -82,6 +101,10 @@ CHAINS = {
         # to the bigger brain (parallel_brains, via execute()).
         ("dolphin-1b", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", 0.81, "phone"),
         ("dolphin-3b", "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf", 2.02, "small"),
+        # V40.31: a 4B-only weak machine must still decide/draft
+        # (and a 4B beside a big brain decides cheaply, leaving
+        # the big brain for the reply itself).
+        ("qwen35-4b-abliterated", "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf", 2.71, "small"),
         ("dolphin-8b", "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf", 4.92, "medium"),
     ],
     "draft": [
@@ -101,6 +124,10 @@ CHAINS = {
         # uses the "brain" chain — only the drafting moves here.
         ("dolphin-1b", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", 0.81, "phone"),
         ("dolphin-3b", "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf", 2.02, "small"),
+        # V40.31: a 4B-only weak machine must still decide/draft
+        # (and a 4B beside a big brain decides cheaply, leaving
+        # the big brain for the reply itself).
+        ("qwen35-4b-abliterated", "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf", 2.71, "small"),
         ("dolphin-8b", "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf", 4.92, "medium"),
     ],
     "coder": [
@@ -112,6 +139,7 @@ CHAINS = {
         ("qwen-coder-14b", "Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf", 9.0, "large"),
         ("qwen-coder-7b", "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf", 4.68, "medium"),
         ("dolphin-8b", "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf", 4.92, "medium"),
+        ("qwen35-4b-abliterated", "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf", 2.71, "small"),
         ("dolphin-3b", "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf", 2.02, "small"),
     ],
     "reasoner": [
@@ -152,6 +180,7 @@ CHAINS = {
     "security": [
         ("dolphin-cyber-8b", "Dolphin3.0-Llama3.1-8B-abliterated.Q4_K_M.gguf", 5.0, "medium"),
         ("dolphin-8b", "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf", 4.92, "medium"),
+        ("qwen35-4b-abliterated", "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf", 2.71, "small"),
         ("dolphin-3b", "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf", 2.02, "small"),
     ],
     "vision": [
@@ -272,7 +301,85 @@ BUDGETS = {
     "small": (4096, 512),
     "medium": (8192, 768),
     "large": (16384, 1024),
+    # V40.31, larger brains are the main focus (Bunny, Dec 23
+    # 2026): a 20B+ brain is not crippled to the 14B budget.
+    # 24k context / 1536 reserve — roomy without asking a
+    # 32 GB card for a 32k KV cache beside 25 GB of weights.
+    "xlarge": (20480, 1536),
 }
+
+# Thinking brains (V40.31): models whose private reasoning
+# arrives in <think> blocks / reasoning_content and can eat
+# the whole output reserve before a word is spoken (local
+# test Dec 23 2026: the 4B at a 120-token cap spent every
+# token thinking, content empty). A thinking brain gets a
+# bigger reserve — thinking room PLUS reply room — scaled
+# by tier so larger thinking brains are not tuned to the
+# little starter. The runner also continues an all-thinking
+# reply into an answer (tools/runner.py), so the reserve is
+# the first defence, not the only one.
+THINKING_MODEL_KEYS = {
+    "qwen35-4b-abliterated", "qwen3-14b-abliterated",
+    "r1-14b-abliterated", "r1-14b-abliterated-mradermacher",
+    "r1-14b-uncensored-bartowski", "r1-14b",
+    "r1-7b-uncensored", "r1-7b",
+}
+THINKING_RESERVES = {
+    "phone": 768, "small": 1024, "medium": 1536,
+    "large": 2048, "xlarge": 3072,
+}
+# Floor for an explicit small max_tokens cap on a thinking
+# brain: a caller asking for a brief reply still gets a
+# reply, not 120 tokens of private thinking and silence.
+# The cap stays a ceiling — the model stops when it is done.
+THINKING_MIN_RESERVE = 512
+
+
+def is_thinking_model(model_key=None, filename=None):
+    """True when this brain thinks in <think> blocks before
+    speaking. Known chain keys, plus plain name signs for an
+    owner-picked file the chains do not know (Qwen3 / R1 /
+    thinking in the name). Never raises."""
+    try:
+        if model_key in THINKING_MODEL_KEYS:
+            return True
+        name = str(filename or model_key or "").lower()
+        return ("qwen3" in name or "deepseek-r1" in name
+                or "-r1-" in name or "thinking" in name)
+    except Exception:
+        return False
+
+
+def thinking_output_reserve(tier, context):
+    """Output reserve for a thinking brain at this tier:
+    the tier's thinking reserve, never more than half the
+    context (the prompt keeps its half)."""
+    reserve = THINKING_RESERVES.get(tier, 1024)
+    try:
+        reserve = min(reserve, int(context) // 2)
+    except Exception:
+        pass
+    return max(reserve, BUDGETS.get(tier, (0, 512))[1])
+
+
+def effective_reserve(route, max_tokens=None):
+    """The n_predict reserve one generation actually gets.
+    No explicit cap: the route's reserve (already raised for
+    thinking brains at routing time). Explicit cap: the cap,
+    except a thinking brain is floored at
+    THINKING_MIN_RESERVE so a brief-reply ask cannot starve
+    the spoken reply entirely. Never above the route
+    reserve. Never raises."""
+    try:
+        reserve = int((route or {}).get("output_reserve") or 512)
+    except Exception:
+        reserve = 512
+    if max_tokens is None:
+        return reserve
+    capped = min(reserve, int(max_tokens))
+    if (route or {}).get("thinking"):
+        capped = max(capped, min(reserve, THINKING_MIN_RESERVE))
+    return capped
 
 # Tier -> fraction of the prompt budget the trimmer aims at
 # (research note #34, fixer #3 — cheap insurance, 2026-11-11).
@@ -291,6 +398,7 @@ TIER_MARGIN = {
     "small": 0.95,
     "medium": 1.0,
     "large": 1.0,
+    "xlarge": 1.0,
 }
 
 
@@ -314,7 +422,7 @@ def tier_margin(tier):
 # prompt-budget trimmer as a safety net. Phone stays at one:
 # its 1024-token budget cannot afford more.
 TALK_MEMORY_TOP_K = {"phone": 1, "small": 8, "medium": 8,
-                     "large": 8}
+                     "large": 8, "xlarge": 8}
 
 
 def talk_memory_top_k(route):
@@ -943,8 +1051,10 @@ def _gguf_parameter_count_uncached(path):
 def tier_for_parameters(parameters):
     """Tier from a measured parameter count: under 2B is the
     phone tier, under 5B small, under 10B medium, 10B and up
-    large. The same boundaries the chain tiers already use,
-    applied to a measurement instead of a filename."""
+    large, 20B and up xlarge (V40.31 — larger brains are the
+    main focus and are not crippled to a smaller budget).
+    The same boundaries the chain tiers already use, applied
+    to a measurement instead of a filename."""
     billions = parameters / 1e9
     if billions < 2:
         return "phone"
@@ -952,10 +1062,12 @@ def tier_for_parameters(parameters):
         return "small"
     if billions < 10:
         return "medium"
-    return "large"
+    if billions < 20:
+        return "large"
+    return "xlarge"
 
 
-_TIER_ORDER = ("phone", "small", "medium", "large")
+_TIER_ORDER = ("phone", "small", "medium", "large", "xlarge")
 
 
 def tier_for_context(context_length):
@@ -1258,9 +1370,19 @@ def route(task, models_dir=None):
                 ctx_len = None
                 ceiling_note = ""
             ctx, reserve = BUDGETS[tier]
+            # V40.31: a thinking brain's reserve carries its
+            # private reasoning PLUS the spoken reply, so the
+            # thinking cannot eat the whole budget and leave
+            # an empty reply. The prompt budget shrinks by the
+            # same amount — the trimmer sheds static context
+            # first, the thread stays reserved.
+            thinking = is_thinking_model(key, filename)
+            if thinking:
+                reserve = thinking_output_reserve(tier, ctx)
             result = {
                 "task": task, "slot": slot, "model": key,
                 "file": filename, "tier": tier,
+                "thinking": thinking,
                 "tier_source": tier_source,
                 "parameters_billions": params_b,
                 "architecture": arch,
@@ -1576,9 +1698,7 @@ def _run_single_pass(r, prompt, max_tokens=None, temperature=0.7,
     runner ran — except the "backend" field, which names it."""
     from tools import runner
     model_path = Path(r["on_disk"]["path"])
-    reserve = r["output_reserve"]
-    if max_tokens is not None:
-        reserve = min(reserve, int(max_tokens))
+    reserve = effective_reserve(r, max_tokens)
     # Trim memory context to the tier budget instead of letting
     # the runner refuse an over-long prompt (see
     # fit_prompt_to_budget — the request itself is never cut).
@@ -1643,9 +1763,7 @@ def _run_together_passes(primary_route, critic_route, prompt,
             return {"ok": False, "error": started_c["error"],
                     "stage": "critic-start"}
         handles.append(started_c["handle"])
-        reserve_p = primary_route["output_reserve"]
-        if max_tokens is not None:
-            reserve_p = min(reserve_p, int(max_tokens))
+        reserve_p = effective_reserve(primary_route, max_tokens)
         primary_out = runner.generate_on_server(
             started_p["handle"], fit_prompt_to_budget(
                 prompt, primary_route["context"], reserve_p,
@@ -1659,9 +1777,7 @@ def _run_together_passes(primary_route, critic_route, prompt,
                     "stopped": bool(primary_out.get("stopped"))}
         critique_prompt = build_critique_prompt(
             primary_route["task"], prompt, primary_out["text"])
-        reserve_c = critic_route["output_reserve"]
-        if max_tokens is not None:
-            reserve_c = min(reserve_c, int(max_tokens))
+        reserve_c = effective_reserve(critic_route, max_tokens)
         critic_out = runner.generate_on_server(
             started_c["handle"], fit_prompt_to_budget(
                 critique_prompt, critic_route["context"], reserve_c,
@@ -1700,9 +1816,7 @@ def _run_together_passes_gpt4all(primary_route, critic_route,
             return {"ok": False, "error": loaded_c["error"],
                     "stage": "critic-start"}
         handles.append(loaded_c["handle"])
-        reserve_p = primary_route["output_reserve"]
-        if max_tokens is not None:
-            reserve_p = min(reserve_p, int(max_tokens))
+        reserve_p = effective_reserve(primary_route, max_tokens)
         primary_out = gpt4all_backend.generate_on_handle(
             handles[0], fit_prompt_to_budget(
                 prompt, primary_route["context"], reserve_p,
@@ -1715,9 +1829,7 @@ def _run_together_passes_gpt4all(primary_route, critic_route,
                     "stopped": bool(primary_out.get("stopped"))}
         critique_prompt = build_critique_prompt(
             primary_route["task"], prompt, primary_out["text"])
-        reserve_c = critic_route["output_reserve"]
-        if max_tokens is not None:
-            reserve_c = min(reserve_c, int(max_tokens))
+        reserve_c = effective_reserve(critic_route, max_tokens)
         critic_out = gpt4all_backend.generate_on_handle(
             handles[1], fit_prompt_to_budget(
                 critique_prompt, critic_route["context"], reserve_c,
@@ -2360,12 +2472,30 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
         if not picked["ok"]:
             return {"ok": False, "error": picked["error"], "route": None}
         slot = TASK_SLOTS.get(task, "brain")
-        ctx, reserve = BUDGETS["small"]
-        if max_tokens is not None:
-            reserve = min(reserve, int(max_tokens))
+        # V40.31: an Ollama brain is sized by the size in its
+        # name (24b/32b -> xlarge, 14b -> large) instead of
+        # every Ollama model being crippled to the small
+        # budget, and a thinking Ollama brain gets thinking
+        # reserve like a local one.
+        _oname = str(picked["model"]).lower()
+        _otier = "small"
+        for _sz, _tr in (("70b", "xlarge"), ("32b", "xlarge"),
+                         ("30b", "xlarge"), ("24b", "xlarge"),
+                         ("14b", "large"), ("8b", "medium")):
+            if _sz in _oname:
+                _otier = _tr
+                break
+        ctx, reserve = BUDGETS[_otier]
+        _othinking = is_thinking_model(None, _oname)
+        if _othinking:
+            reserve = thinking_output_reserve(_otier, ctx)
+        reserve = effective_reserve(
+            {"output_reserve": reserve, "thinking": _othinking},
+            max_tokens)
         ollama_route = {
             "task": task, "slot": slot, "model": picked["model"],
-            "file": None, "tier": None, "context": ctx,
+            "file": None, "tier": _otier, "thinking": _othinking,
+            "context": ctx,
             "output_reserve": reserve, "prompt_budget": ctx - reserve,
             "backend": "ollama",
             "status": (f"routed to Ollama model {picked['model']} "
@@ -2447,9 +2577,7 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
         return {"ok": False, "error": r["status"], "route": r}
     from tools import runner
     model_path = Path(r["on_disk"]["path"])
-    reserve = r["output_reserve"]
-    if max_tokens is not None:
-        reserve = min(reserve, int(max_tokens))
+    reserve = effective_reserve(r, max_tokens)
     try:
         # Single-model fast path. Why-reasoning still applies here
         # for reasoning-heavy tasks (a heavy task forced single, or
@@ -2676,9 +2804,7 @@ def generate_stream(task, prompt, on_sentence, job_id=None,
         return {"ok": False, "error": r["status"], "route": r}
     from tools import runner
     model_path = Path(r["on_disk"]["path"])
-    reserve = r["output_reserve"]
-    if max_tokens is not None:
-        reserve = min(reserve, int(max_tokens))
+    reserve = effective_reserve(r, max_tokens)
     try:
         framed = apply_why_frame(task, prompt)
         fitted = fit_prompt_to_budget(
@@ -2818,9 +2944,7 @@ def generate_vision(prompt, image_path, models_dir=None,
         d = Path(models_dir) if models_dir else MODELS_DIR
         mmproj_path = d / mmproj_name
     model_path = Path(r["on_disk"]["path"])
-    reserve = r["output_reserve"]
-    if max_tokens is not None:
-        reserve = min(reserve, int(max_tokens))
+    reserve = effective_reserve(r, max_tokens)
     # The guide runs here too (V28, item 9): steer on the
     # vision prompt before the vision model is called. A
     # vision prompt describes an image, never a self-question

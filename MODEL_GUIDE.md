@@ -143,10 +143,12 @@ able to use tools (function calling / structured output).
 | WORKSTATION only | Dolphin 24B | `bartowski/Dolphin3.0-Llama3.1-24B-GGUF` (family pattern; verify file list) | 14.33 GB | ~20 GB | no / no / no / batch–overnight |
 | NOT recommended | Dolphin 70B | Family exists, ~42.5 GB Q4 | 42.52 GB | 48 GB+ | no on any machine Bunny owns — listed so nobody downloads it by mistake |
 
-Fallback chain (BRAIN): 8B → 4B → rule tools (no brain).
-(V40.10: the 1B/3B are no longer in the chain — they run too
-poorly to be recommended; the 4B starter is the smallest brain
-Wren recommends.)
+Fallback chain (BRAIN): 24B Venice → Qwen3-14B abliterated →
+Dolphin 8B → 4B starter → rule tools (no brain). Larger brains
+are the recommended main path; the 4B starter is a weak-machine
+fallback only, and it never outranks a larger brain on disk.
+(V40.31. A Models-tab pick overrides the chain — pick a smaller
+brain by hand if a big file is too much for your machine.)
 If no GGUF is in `models/`, `brain status` says
 "brain loaded: NO — rule tools only" and `talk` says so too.
 It never pretends a reply came from a model that is not loaded.
@@ -425,7 +427,7 @@ huggingface-cli download second-state/All-MiniLM-L6-v2-Embedding-GGUF --include 
 
 Check it: `python3 main.py memory search --smart --text "..."` says
 smart search when the file is there, and keyword-only when it is
-not (see PATCH_VECTOR_SEARCH.md for the wiring). `vector status`
+not (see docs/history/PATCH_VECTOR_SEARCH.md for the wiring). `vector status`
 reports the file, its checksum against the tested one above, and
 whether the llama-server binary was found.
 

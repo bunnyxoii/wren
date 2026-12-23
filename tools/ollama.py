@@ -261,6 +261,38 @@ def _generate_locked(model, user_text, url=None, max_tokens=None,
             return {"ok": False, "error": err}
         msg = (data.get("message") or {})
         chunk = (msg.get("content") or "").strip()
+        # V40.31: a thinking brain may return its reasoning
+        # in message.thinking with empty content when the
+        # cap ran out mid-thought. That thought something
+        # and said nothing — continue it into an answer
+        # (bounded) instead of an empty-reply failure.
+        thinking = (msg.get("thinking") or "").strip()
+        if not chunk and thinking and not text \
+                and continuations < max_continuations + 2:
+            messages.append({"role": "assistant",
+                             "content": "<think>" + thinking
+                             + "\n</think>"})
+            messages.append({"role": "user", "content":
+                             "Now say your answer in your own "
+                             "words."})
+            if max_tokens is not None and int(max_tokens) < 512:
+                max_tokens = 512
+            continuations += 1
+            leg_sizes.append(0)
+            continue
+        if chunk and runner.is_think_only(chunk) and not text \
+                and continuations < max_continuations + 2:
+            messages.append({"role": "assistant",
+                             "content": runner.close_think_block(
+                                 chunk)})
+            messages.append({"role": "user", "content":
+                             "Now say your answer in your own "
+                             "words."})
+            if max_tokens is not None and int(max_tokens) < 512:
+                max_tokens = 512
+            continuations += 1
+            leg_sizes.append(0)
+            continue
         if not chunk:
             if text:
                 leg_sizes.append(0)

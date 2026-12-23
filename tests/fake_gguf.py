@@ -35,6 +35,10 @@ FAKE_PARAMS = {
     "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf": 1235818528,
     "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf": 7615616512,
     "Qwen2.5-VL-7B-Instruct-abliterated.Q4_K_M.gguf": 7615616512,
+    "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf": 4022468096,
+    "Qwen3-14B-abliterated-Q4_K_M.gguf": 14800000000,
+    "Dolphin-Mistral-24B-Venice-Edition-Q4_K_M.gguf": 23600000000,
+    "Dolphin-Mistral-24B-Venice-Edition-IQ3_M.gguf": 23600000000,
 }
 FAKE_SIZES = {
     "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf": 4920749472,
@@ -42,6 +46,10 @@ FAKE_SIZES = {
     "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf": 807697440,
     "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf": 4683074400,
     "Qwen2.5-VL-7B-Instruct-abliterated.Q4_K_M.gguf": 4683073952,
+    "Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf": 2707514688,
+    "Qwen3-14B-abliterated-Q4_K_M.gguf": 9000000000,
+    "Dolphin-Mistral-24B-Venice-Edition-Q4_K_M.gguf": 14330000000,
+    "Dolphin-Mistral-24B-Venice-Edition-IQ3_M.gguf": 14330000000,  # sparse; Q4_K tensor data must fit
 }
 _Q4_K_TYPE = 12  # tools/runner.py _GGUF_TENSOR_TYPE
 

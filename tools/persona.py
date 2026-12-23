@@ -356,7 +356,7 @@ TIER_STYLE = {
 # the machine's RAM: a 1B brain on a big machine still has
 # a 1024-token prompt budget.
 KERNEL_TIERS = {"phone": "low", "small": "mid", "medium": "mid",
-                "large": "high"}
+                "large": "high", "xlarge": "high"}
 
 
 def kernel_tier(tier):
