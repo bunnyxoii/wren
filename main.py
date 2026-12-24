@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.32"
+VERSION = "Wren V40.33"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -505,7 +505,9 @@ def cmd_status(_a):
     for slot, r in st["slots"].items():
         if r["model"]:
             print(f"  {slot}: {r['model']} ({r['file']}), tier {r['tier']}, "
-                  f"context {r['context']}, output reserve {r['output_reserve']}, "
+                  f"context {r['context']} allocated of "
+                  f"{r.get('capability_context') or r['context']} available, "
+                  f"output reserve {r['output_reserve']}, "
                   f"prompt budget {r['prompt_budget']}")
         else:
             print(f"  {slot}: NO BRAIN LOADED — rule tools only")

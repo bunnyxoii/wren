@@ -73,8 +73,8 @@ def test_known_table_when_header_unread():
 def test_continuation_no_leg_cap_for_capability_reserve():
     assert runner.continuations_for_reserve(16384) is None
     assert runner.continuations_for_reserve(65536) is None
-    # Weak/unknown reserves keep tier legs.
-    assert runner.continuations_for_reserve(512) == 5
+    # V40.33: brain decides thinking length at every size.
+    assert runner.continuations_for_reserve(512) is None
 
 
 def test_long_answer_continues_past_old_leg_cap():
@@ -124,7 +124,9 @@ def test_user_picks_another_uses_that_one(tmp_path):
     model_picker.set_pick("brain", TWENTYFOUR_B, models)
     route = brain.route("chat", models)
     assert route["file"] == TWENTYFOUR_B
-    assert route["context"] == 131072  # full potential
+    # V40.33: full potential available, allocation need-sized.
+    assert route["capability_context"] == 131072
+    assert route["context"] < 131072
 
 
 def test_picked_brain_missing_no_silent_switch(tmp_path):

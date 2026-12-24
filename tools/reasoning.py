@@ -175,12 +175,21 @@ def resolve_reasoner_route(models_dir=None, model_key=None):
                 tier, _dropped, _note = brain.apply_header_ceiling(
                     tier, ctx_len)
         ctx, reserve = brain.BUDGETS[tier]
+        cap_ctx, cap_reserve, _cs = brain.capability_budget(
+            tier, context_length=ctx_len, model_key=model_key,
+            filename=filename,
+            thinking=brain.is_thinking_model(model_key, filename))
+        ctx, reserve = brain.initial_budget(
+            tier, cap_ctx,
+            brain.is_thinking_model(model_key, filename))
         route = {"task": "reason", "slot": "reasoner",
                  "model": model_key, "file": filename, "tier": tier,
                  "tier_source": tier_source,
                  "parameters_billions": params_b,
                  "context_length": ctx_len,
                  "context": ctx, "output_reserve": reserve,
+                 "capability_context": cap_ctx,
+                 "capability_reserve": cap_reserve,
                  "prompt_budget": ctx - reserve,
                  "on_disk": entry,
                  "fallback_chain": [c[0] for c in

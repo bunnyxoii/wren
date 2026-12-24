@@ -522,8 +522,10 @@ class TestExplicitThinkerPickRoute(unittest.TestCase):
                 "Dolphin3.0-Llama3.2-1B-thinker-Q4_K_M.gguf")
             # Everything _run_single_pass reads.
             self.assertEqual(route["tier"], "phone")
-            self.assertEqual(route["context"], 131072)  # V40.32 no caps
-            self.assertEqual(route["output_reserve"], 131072//8)
+            # V40.33: ceiling available, need-sized start.
+            self.assertEqual(route["capability_context"], 131072)
+            self.assertEqual(route["context"], 1536)
+            self.assertEqual(route["output_reserve"], 512)
             self.assertEqual(route["prompt_budget"], 1024)
             self.assertIn("path", route["on_disk"])
         finally:

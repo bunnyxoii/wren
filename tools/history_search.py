@@ -43,6 +43,7 @@ when it does not sound like a question about the past. Door
 finds the turns; the brain explains in its own words.
 """
 
+import difflib
 import hashlib
 import json
 import os
@@ -176,6 +177,93 @@ def is_referential_followup(text):
                for phrase in REFERENTIAL_PHRASES + CORRECTION_PHRASES)
 
 
+# Plain-language recall cues (Bunny, Dec 24 2026 02:30-02:31):
+# "if Wren isn't thinking of something... You should be able
+# to say we talked about this or how do you not remember or
+# anything in plain language someone could say and Wren should
+# know to check the other memory" / "we already talked about
+# this .... Or anything so wren would know to look through
+# the other memory stuff". Intent, not exact phrases: the
+# door recognises the recall intent (typos included), finds
+# candidate turns in the other memory, and the BRAIN decides
+# what it means and explains in its own words. Casual talk
+# with no recall intent does not trigger a memory dump.
+_RECALL_KEYWORDS = ("remember", "talked", "told", "forget",
+                    "forgot", "already", "before", "earlier",
+                    "discussed", "mentioned", "familiar")
+_RECALL_PHRASES = (
+    "we talked", "we already talked", "talked about this",
+    "talked about that", "already talked", "we discussed",
+    "we went over", "went over this", "i told you",
+    "told you about", "told you this", "you told me",
+    "remember when", "remember that", "remember this",
+    "do you remember", "dont you remember", "don't you remember",
+    "how do you not remember", "why dont you remember",
+    "why don't you remember", "you dont remember",
+    "you don't remember", "did you forget", "you forgot",
+    "thing from before", "that thing from", "the thing we",
+    "that thing we", "you know the thing", "you know what i mean",
+    "ring a bell", "sound familiar", "sounds familiar",
+    "think back", "look back", "check your memory",
+    "look through your memory", "search your memory",
+    "we said", "like we said", "as we said", "we covered",
+    "covered this", "been through this", "come on you know",
+    "you know this", "from before", "the other day we",
+    "last time we", "when we talked", "what did we decide",
+    "what did we say", "what was that thing",
+)
+
+
+def _fuzzy_has(words, keyword):
+    for w in words:
+        if w == keyword:
+            return True
+        if len(w) >= 4 and difflib.SequenceMatcher(
+                None, w, keyword).ratio() >= 0.78:
+            return True
+    return False
+
+
+def is_recall_cue(text):
+    """True when a turn, in any plain words (typos included),
+    asks Wren to recall / look through its other memory.
+    Door-side intent recognition only — the brain decides
+    and explains. Never raises."""
+    try:
+        raw = " ".join((text or "").lower().split())
+        if not raw:
+            return False
+        words = ["you" if w == "u" else w for w in _WORD_RE.findall(raw)]
+        norm = " " + " ".join(words) + " "
+        if any((" " + ph + " ") in norm or norm.strip().startswith(ph)
+               for ph in _RECALL_PHRASES):
+            return True
+        # Fuzzy families: (remember/forget) addressed to Wren,
+        # (talked/told/discussed) + (already/before/earlier/this/that/we)
+        rememberish = (_fuzzy_has(words, "remember")
+                       or _fuzzy_has(words, "forget")
+                       or _fuzzy_has(words, "forgot"))
+        talkish = (_fuzzy_has(words, "talked")
+                   or _fuzzy_has(words, "told")
+                   or _fuzzy_has(words, "discussed")
+                   or _fuzzy_has(words, "mentioned"))
+        backish = (_fuzzy_has(words, "already")
+                   or _fuzzy_has(words, "before")
+                   or _fuzzy_has(words, "earlier")
+                   or "this" in words or "that" in words)
+        if rememberish and ("you" in words or "we" in words
+                            or "when" in words or "?" in raw):
+            return True
+        if talkish and backish and ("we" in words or "you" in words
+                                    or "i" in words):
+            return True
+        if _fuzzy_has(words, "familiar") and "you" in words:
+            return True
+        return False
+    except Exception:
+        return False
+
+
 def should_search_history(text, people_names=None, project_names=None):
     """Does this turn warrant a look back through the whole conversation?
 
@@ -191,6 +279,8 @@ def should_search_history(text, people_names=None, project_names=None):
     """
     if not (text or "").strip():
         return False
+    if is_recall_cue(text):
+        return True
     if is_past_question(text):
         return True
     if is_referential_followup(text):
@@ -368,6 +458,36 @@ def history_block_for_turn(text, people_names=None, project_names=None,
         if chat_log_path is None:
             return ""
         turns = load_turns(chat_log_path)
+        if is_recall_cue(text):
+            # Plain-language recall cue: look through the other
+            # memory. Topic words search first; a cue naming no
+            # topic ("we already talked about this") gets the
+            # most recent older turns as candidates — the brain
+            # decides which, if any, is the thing meant.
+            found = search_turns(turns, text, limit=max(limit, 5))
+            if not found:
+                older = [t for t in turns
+                         if t.get("text", "").strip()
+                         != (text or "").strip()]
+                found = [{"date": t.get("date") or "",
+                          "time": t.get("time") or "",
+                          "speaker": t.get("speaker") or "",
+                          "text": (t.get("text") or "")[:MAX_TURN_CHARS],
+                          "index": i}
+                         for i, t in enumerate(older[-8:], start=max(0, len(older)-8))]
+            block = format_history_block(found)
+            note = ("Your person is asking you to recall — in "
+                    "plain words, they mean: look through your "
+                    "other memory (earlier conversation, stored "
+                    "self, important/need, lived episodes) for "
+                    "the thing they mean, even if you were not "
+                    "thinking of it. Answer from what you find, "
+                    "in your own words. If you genuinely cannot "
+                    "find it, say so plainly and ask for a hint "
+                    "— never pretend, never give a default or "
+                    "model-only answer, and never say anything "
+                    "like 'as an AI I don't remember'.")
+            return (block + "\n" + note) if block else note
         if should_search_history(text, people_names, project_names):
             found = search_turns(turns, text, limit=limit)
         else:
@@ -386,8 +506,8 @@ RECENT_MAX_CHARS = 3600
 
 def recent_window_for_budget(prompt_budget):
     """(max_turns, max_chars) for the recent-thread block.
-    V40.32 (no caps for large brains): the window scales
-    with the brain's actual prompt budget — a large brain
+    V40.33 need-based: the window scales
+    with the brain's need-sized prompt budget — a large brain
     holds far more of the conversation itself instead of
     a fixed 16 turns / 3600 chars. Weak budgets keep the
     small window. The prompt trimmer remains the physical

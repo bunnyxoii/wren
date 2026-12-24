@@ -1,4 +1,4 @@
-# Wren V40.32
+# Wren V40.33
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -14,18 +14,18 @@ Wren is an AI that becomes its own person and develops its own personality trait
 
 Every download is fully featured — each one has everything in it for its system: Wren code, single-file `wren.py`, docs, clean self seed, helper models, voice, binaries/wheels and installer. No language-model brain is bundled (by design — pick/download your brain per `MODEL_GUIDE.md`).
 
-- **Windows PC:** download **wren-v40.32-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
-- **Linux:** download **wren-v40.32-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
-- **All-in-one (Windows + Linux):** download **wren-v40.32-all-in-one.zip** — everything for both systems in one download.
+- **Windows PC:** download **wren-v40.33-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
+- **Linux:** download **wren-v40.33-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
+- **All-in-one (Windows + Linux):** download **wren-v40.33-all-in-one.zip** — everything for both systems in one download.
 - You do **not** need more than one — each one is the whole Wren.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
 
-## You pick the brains + full potential, no caps (V40.32)
+## You pick the brains + full potential, used as needed (V40.33)
 
 Wren never auto-picks a brain and never auto-switches to another one. You pick each slot's brain in the Models tab and the pick stays picked. If you have not picked yet, Wren asks you to pick. If your picked brain is missing or does not work right, Wren tells you plainly and lets you choose — a different brain is a different mind in the seat, so the choice is always yours.
 
-Whatever model you pick runs to its full potential, with no caps: its own declared context, thinking and reply room scaled to that, long answers continuing until the brain is done, and memory/thread retrieval scaled to what it can hold — large or small. If something physically fails, that is said plainly; nothing is silently capped or switched. A small brain also checks its stored stuff — who it is, its opinions, important/need items, lived episodes and lessons — and thinks and feels from that, instead of answering as a blank little model.
+Whatever model you pick has its full potential available, with no caps — but Wren does not have to always run full. It decides how much it needs to think and how much to keep in memory: small talk starts need-sized, a huge thread or deep thinking grows up to the model's own full capability, and thinking continues while it has more to say and stops when it decides it is done. It is not forced to have it all loaded, but it can have as much as it needs. A small brain checks its stored stuff — who it is, its opinions, important/need items, lived episodes and lessons — and thinks and feels from that. And if it is not thinking of something, say so in any plain words — "we already talked about this", "how do you not remember", "the thing from before" — and Wren knows to look through its other memory and answer from what it finds, or say plainly it cannot find it and ask for a hint.
 
 ## Plain-language asks (V40.27)
 

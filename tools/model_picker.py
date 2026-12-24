@@ -462,11 +462,13 @@ def _route_for_path(path, slot_key="brain"):
             arch = None
         stem = p.stem
         thinking = brain.is_thinking_model(stem, p.name)
-        # V40.32: a picked large brain runs at its own
-        # capability, no tier cap (header context wins).
-        ctx, reserve, ctx_source = brain.capability_budget(
+        # V40.33: capability ceiling available (header wins);
+        # allocation starts need-sized and grows as needed.
+        cap_ctx, cap_reserve, ctx_source = brain.capability_budget(
             tier, context_length=ctx_len, model_key=stem,
             filename=p.name, thinking=thinking)
+        # V40.33: ceiling available, allocation need-sized.
+        ctx, reserve = brain.initial_budget(tier, cap_ctx, thinking)
         result = {
             "task": "chat", "slot": "brain", "model": stem,
             "file": p.name, "tier": tier, "thinking": thinking,
@@ -475,6 +477,8 @@ def _route_for_path(path, slot_key="brain"):
             "architecture": arch,
             "context_length": ctx_len,
             "context": ctx, "output_reserve": reserve,
+            "capability_context": cap_ctx,
+            "capability_reserve": cap_reserve,
             "context_source": ctx_source,
             "prompt_budget": ctx - reserve,
             "on_disk": entry,
@@ -779,9 +783,10 @@ def _route_for_file(filename, models_dir=None):
         except Exception:
             pass
         thinking = brain.is_thinking_model(key, filename)
-        ctx, reserve, ctx_source = brain.capability_budget(
+        cap_ctx, cap_reserve, ctx_source = brain.capability_budget(
             tier, context_length=ctx_len, model_key=key,
             filename=filename, thinking=thinking)
+        ctx, reserve = brain.initial_budget(tier, cap_ctx, thinking)
         result = {
             "task": "chat", "slot": "brain", "model": key,
             "file": filename, "tier": tier, "thinking": thinking,
@@ -790,6 +795,8 @@ def _route_for_file(filename, models_dir=None):
             "architecture": (measured.get("architecture") if measured.get("ok") else None),
             "context_length": ctx_len,
             "context": ctx, "output_reserve": reserve,
+            "capability_context": cap_ctx,
+            "capability_reserve": cap_reserve,
             "context_source": ctx_source,
             "prompt_budget": ctx - reserve,
             "on_disk": entry,

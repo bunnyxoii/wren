@@ -351,16 +351,18 @@ _KNOWN_CONTEXT_SIGNS = (
 
 def capability_budget(tier, context_length=None, model_key=None,
                       filename=None, thinking=False):
-    """(context, output_reserve, source) for one brain.
+    """(capability_context, capability_reserve, source).
 
-    Large/xlarge: the model's own capability, no tier cap.
-    context = declared GGUF context_length, else the
-    known-model table, else the tier budget (source says
-    which, plainly). Reserve scales with capability.
-    Phone/small/medium keep their tier budgets — weak
-    machines keep weak-machine fallbacks, and a small brain
-    instead checks its stored self (tools/stored_self.py).
-    Never raises."""
+    V40.33 (Bunny Dec 24 2026): full potential must be
+    AVAILABLE with no caps, but the brain does not have to
+    always run full — "it can use what it needs and not use
+    what it doesn't need to whenever however it chooses and
+    decides". So this is the CEILING (declared GGUF
+    context_length, else known-model table/name sign, else
+    tier floor), never the allocation. Actual use starts
+    need-sized (initial_budget) and grows to this ceiling
+    only as the conversation/task/thinking needs it
+    (need_sized_route). Never raises."""
     base_ctx, base_reserve = BUDGETS.get(tier, (4096, 512))
     # V40.32 clarified (Bunny Dec 23 23:54): do not design
     # around machine memory limits — WHATEVER model the
@@ -399,6 +401,101 @@ def capability_budget(tier, context_length=None, model_key=None,
     # stops when it is done, the reserve is room, not a quota.
     reserve = min(reserve, capability // 2)
     return capability, reserve, source
+
+
+def initial_budget(tier, capability_context=None, thinking=False):
+    """Need-sized starting (context, reserve): the tier's
+    sensible room, never above the model's capability.
+    Small talk starts small even on a huge-ceiling brain;
+    need_sized_route grows it when need actually shows up."""
+    base_ctx, base_reserve = BUDGETS.get(tier, (4096, 512))
+    ctx = base_ctx
+    if capability_context:
+        try:
+            ctx = min(ctx, int(capability_context))
+        except Exception:
+            pass
+    reserve = (thinking_output_reserve(tier, ctx) if thinking
+               else base_reserve)
+    reserve = min(reserve, max(128, ctx // 2))
+    return ctx, reserve
+
+
+def need_sized_route(route, prompt=None, max_tokens=None,
+                     need_tokens=None):
+    """A copy of route allocated for THIS need (V40.33).
+
+    Context starts at the route's need-sized allocation and
+    grows (doubling steps, plainly recorded in
+    allocation_source) to fit the actual prompt + output
+    room, up to capability_context — full potential
+    available, never pre-allocated, never capped below
+    need. Output room: the initial reserve, or an explicit
+    larger ask, up to the capability reserve; thinking
+    length itself is the brain's choice — the runner
+    continues while it has more and stops when it decides
+    it is done, so the reserve is room per leg, not a quota
+    and not a total cap. Never raises."""
+    r = dict(route or {})
+    try:
+        capability = int(r.get("capability_context")
+                         or r.get("context") or 0)
+    except Exception:
+        capability = 0
+    try:
+        ctx = int(r.get("context") or 0)
+    except Exception:
+        ctx = 0
+    if not ctx:
+        ctx, _res = initial_budget(r.get("tier"), capability or None,
+                                   bool(r.get("thinking")))
+    if capability and ctx >= capability and ctx > initial_budget(
+            r.get("tier"), capability, bool(r.get("thinking")))[0]:
+        # A route built before V40.33 (or by hand) carrying
+        # the full ceiling as its allocation: start need-sized.
+        # Growth below re-expands it if this prompt needs it.
+        ctx, _res = initial_budget(r.get("tier"), capability,
+                                   bool(r.get("thinking")))
+        r["output_reserve"] = _res
+    try:
+        reserve = int(r.get("output_reserve") or 512)
+    except Exception:
+        reserve = 512
+    cap_reserve = r.get("capability_reserve")
+    if max_tokens is not None:
+        try:
+            want = int(max_tokens)
+        except Exception:
+            want = reserve
+        if want > reserve:
+            reserve = want
+            if cap_reserve:
+                reserve = min(reserve, int(cap_reserve))
+    prompt_tokens = 0
+    if prompt:
+        # chars/4 estimate + wrapper/headroom margin.
+        prompt_tokens = len(str(prompt)) // 4 + 512
+    if need_tokens:
+        prompt_tokens = max(prompt_tokens, int(need_tokens))
+    need = prompt_tokens + reserve
+    grown_from = ctx
+    while ctx < need and (not capability or ctx < capability):
+        ctx = min(ctx * 2, capability) if capability else ctx * 2
+    if capability:
+        ctx = min(ctx, capability)
+    reserve = min(reserve, max(128, ctx // 2)) if ctx else reserve
+    r["context"] = ctx
+    r["output_reserve"] = reserve
+    r["prompt_budget"] = max(0, ctx - reserve)
+    if capability:
+        r["capability_context"] = capability
+    r["allocation_source"] = (
+        "need-sized: %d allocated of %d available (full "
+        "potential available, used as needed)" % (ctx, capability)
+        if capability else "need-sized: %d allocated" % ctx)
+    if ctx > grown_from:
+        r["allocation_source"] += "; grew from %d for this need" % grown_from
+    return r
 
 # Thinking brains (V40.31): models whose private reasoning
 # arrives in <think> blocks / reasoning_content and can eat
@@ -468,9 +565,18 @@ def effective_reserve(route, max_tokens=None):
         reserve = 512
     if max_tokens is None:
         return reserve
-    capped = min(reserve, int(max_tokens))
+    # V40.33: an explicit larger ask is need — room grows
+    # toward the capability reserve, not capped at the
+    # need-sized starting reserve.
+    ceiling = reserve
+    try:
+        ceiling = max(reserve, int((route or {}).get(
+            "capability_reserve") or reserve))
+    except Exception:
+        pass
+    capped = min(ceiling, int(max_tokens))
     if (route or {}).get("thinking"):
-        capped = max(capped, min(reserve, THINKING_MIN_RESERVE))
+        capped = max(capped, min(ceiling, THINKING_MIN_RESERVE))
     return capped
 
 # Tier -> fraction of the prompt budget the trimmer aims at
@@ -518,15 +624,12 @@ TALK_MEMORY_TOP_K = {"phone": 1, "small": 8, "medium": 8,
 
 
 def talk_memory_top_k(route):
-    """Retrieved-memory count for a talk turn. V40.32 (no
-    caps for large brains): the count scales with the
-    route's actual prompt budget — roughly one memory row
-    per 512 prompt tokens, relevance-ordered by the
-    retriever, with the prompt trimmer as the physical
-    safety net — instead of a fixed count ceiling that
-    dropped what matters on a brain that could hold far
-    more. Weak tiers keep their small counts. An unknown
-    tier fails safe to 3."""
+    """Retrieved-memory count for a talk turn. V40.33
+    need-based: scales with the route's NEED-SIZED prompt
+    budget (not the capability ceiling) — relevance-ordered
+    rows as needed, roughly one per 512 prompt tokens; a
+    bigger need grows the allocation and this with it.
+    Unknown tier fails safe to 3."""
     route = route or {}
     tier = route.get("tier")
     base = TALK_MEMORY_TOP_K.get(tier, 3)
@@ -1322,6 +1425,7 @@ def _no_brain_route(task, slot, status, needs_pick=False,
         "tier": None, "tier_source": None,
         "parameters_billions": None, "architecture": None,
         "context_length": None, "context": None,
+        "capability_context": None, "capability_reserve": None,
         "output_reserve": None, "prompt_budget": None,
         "on_disk": {}, "fallback_chain": [],
         "needs_pick": needs_pick, "pick": pick,
@@ -1625,6 +1729,7 @@ def _run_single_pass(r, prompt, max_tokens=None, temperature=0.7,
     is the same either way, so the caller never knows which
     runner ran — except the "backend" field, which names it."""
     from tools import runner
+    r = need_sized_route(r, prompt=prompt, max_tokens=max_tokens)
     model_path = Path(r["on_disk"]["path"])
     reserve = effective_reserve(r, max_tokens)
     # Trim memory context to the tier budget instead of letting
@@ -1675,6 +1780,11 @@ def _run_together_passes(primary_route, critic_route, prompt,
             primary_route, critic_route, prompt,
             max_tokens=max_tokens)
     from tools import runner
+    primary_route = need_sized_route(primary_route, prompt=prompt,
+                                     max_tokens=max_tokens)
+    critic_route = need_sized_route(
+        critic_route, need_tokens=len(str(prompt or "")) // 2 + 1024,
+        max_tokens=max_tokens)
     handles = []
     try:
         started_p = runner.start_server(
@@ -1730,6 +1840,11 @@ def _run_together_passes_gpt4all(primary_route, critic_route,
     {...}} or {"ok": False, "error": ..., "stage": ...}."""
     from tools import gpt4all_backend
     from tools import runner
+    primary_route = need_sized_route(primary_route, prompt=prompt,
+                                     max_tokens=max_tokens)
+    critic_route = need_sized_route(
+        critic_route, need_tokens=len(str(prompt or "")) // 2 + 1024,
+        max_tokens=max_tokens)
     handles = []
     try:
         loaded_p = gpt4all_backend.load(
@@ -2414,18 +2529,27 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
                 _otier = _tr
                 break
         _othinking = is_thinking_model(None, _oname)
-        # V40.32: no caps — a large Ollama brain gets its
-        # capability context (name-sign table, labelled).
-        ctx, reserve, _ctx_source = capability_budget(
+        # V40.33: capability ceiling available (name-sign,
+        # labelled); allocation need-sized, grows as needed.
+        cap_ctx, cap_reserve, _ctx_source = capability_budget(
             _otier, model_key=None, filename=_oname,
             thinking=_othinking)
-        reserve = effective_reserve(
-            {"output_reserve": reserve, "thinking": _othinking},
-            max_tokens)
+        _init_ctx, _init_res = initial_budget(_otier, cap_ctx,
+                                              _othinking)
+        _sized = need_sized_route(
+            {"tier": _otier, "thinking": _othinking,
+             "context": _init_ctx, "output_reserve": _init_res,
+             "capability_context": cap_ctx,
+             "capability_reserve": cap_reserve},
+            prompt=prompt, max_tokens=max_tokens)
+        ctx = _sized["context"]
+        reserve = effective_reserve(_sized, max_tokens)
         ollama_route = {
             "task": task, "slot": slot, "model": picked["model"],
             "file": None, "tier": _otier, "thinking": _othinking,
-            "context": ctx,
+            "context": ctx, "capability_context": cap_ctx,
+            "capability_reserve": cap_reserve,
+            "allocation_source": _sized["allocation_source"],
             "output_reserve": reserve, "prompt_budget": ctx - reserve,
             "backend": "ollama",
             "status": (f"routed to Ollama model {picked['model']} "
@@ -2506,6 +2630,7 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
     if r["model"] is None:
         return {"ok": False, "error": r["status"], "route": r}
     from tools import runner
+    r = need_sized_route(r, prompt=prompt, max_tokens=max_tokens)
     model_path = Path(r["on_disk"]["path"])
     reserve = effective_reserve(r, max_tokens)
     try:
@@ -2733,6 +2858,7 @@ def generate_stream(task, prompt, on_sentence, job_id=None,
     if r["model"] is None:
         return {"ok": False, "error": r["status"], "route": r}
     from tools import runner
+    r = need_sized_route(r, prompt=prompt, max_tokens=max_tokens)
     model_path = Path(r["on_disk"]["path"])
     reserve = effective_reserve(r, max_tokens)
     try:
@@ -2873,6 +2999,8 @@ def generate_vision(prompt, image_path, models_dir=None,
                     "route": r}
         d = Path(models_dir) if models_dir else MODELS_DIR
         mmproj_path = d / mmproj_name
+    r = need_sized_route(r, prompt=prompt, max_tokens=max_tokens,
+                         need_tokens=4096)
     model_path = Path(r["on_disk"]["path"])
     reserve = effective_reserve(r, max_tokens)
     # The guide runs here too (V28, item 9): steer on the

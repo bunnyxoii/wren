@@ -42,10 +42,12 @@ def _route_for_file(filename, entry):
             measured_ok = True
     except Exception:
         tier = "phone"
+    cap_ctx = cap_reserve = None
     try:
-        ctx, reserve, _src = brain.capability_budget(
-            tier, filename=filename,
-            thinking=brain.is_thinking_model(None, filename))
+        _thinking = brain.is_thinking_model(None, filename)
+        cap_ctx, cap_reserve, _src = brain.capability_budget(
+            tier, filename=filename, thinking=_thinking)
+        ctx, reserve = brain.initial_budget(tier, cap_ctx, _thinking)
     except Exception:
         ctx, reserve = (1536, 512)
     return {"model": filename, "file": filename,
@@ -53,6 +55,8 @@ def _route_for_file(filename, entry):
             "tier_source": ("measured" if measured_ok
                             else "phone-fallback"),
             "context": ctx, "output_reserve": reserve,
+            "capability_context": cap_ctx,
+            "capability_reserve": cap_reserve,
             "prompt_budget": ctx - reserve}
 
 

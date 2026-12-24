@@ -314,10 +314,13 @@ def format_brain_status(st):
                      % st.get("hardware_tier"))
     for slot, r in (st.get("slots") or {}).items():
         if r.get("model"):
-            lines.append("  %s: %s (%s), tier %s, context %s, "
+            lines.append("  %s: %s (%s), tier %s, context %s "
+                         "allocated of %s available, "
                          "output reserve %s, prompt budget %s"
                          % (slot, r["model"], r["file"], r["tier"],
-                            r["context"], r["output_reserve"],
+                            r["context"],
+                            r.get("capability_context") or r["context"],
+                            r["output_reserve"],
                             r["prompt_budget"]))
         else:
             lines.append("  %s: NO BRAIN LOADED — rule tools only" % slot)

@@ -352,43 +352,37 @@ class ContinuationPromptTestCase(unittest.TestCase):
 
 class TierScaledLegCapTestCase(unittest.TestCase):
     def test_leg_cap_scales_by_reserve(self):
-        # Small brains get smaller chunks and MORE legs; bigger
-        # brains get more room per leg. Every tier can produce
-        # about the same total answer (~3000 tokens).
-        self.assertEqual(runner.continuations_for_reserve(512), 5)
-        self.assertEqual(runner.continuations_for_reserve(768), 3)
-        self.assertEqual(runner.continuations_for_reserve(1024), 2)
-        # An unknown reserve falls back to the plain default.
-        self.assertEqual(runner.continuations_for_reserve(999), 3)
-        self.assertEqual(runner.continuations_for_reserve(None), 3)
+        # V40.33: no leg cap at any reserve — the brain
+        # decides when it is done.
+        for reserve in (512, 768, 1024, 999, None):
+            self.assertIsNone(runner.continuations_for_reserve(reserve))
 
     def test_phone_tier_gets_five_legs_by_default(self):
+        # V40.33: continues past the old 5-leg cap while the
+        # brain has more, stops when it decides it is done.
         fake = FakePost([
             _chunk("part %d " % i, stop_type="limit", tokens=40)
-            for i in range(6)])
+            for i in range(8)] + [_chunk("done.", tokens=5)])
         with mock.patch("tools.runner._post_completion", fake):
             out = runner.generate_on_server(
                 HANDLE, "List the parts.", context=1536,
                 output_reserve=512)
         self.assertTrue(out["ok"])
-        self.assertTrue(out["ran_out_of_room"])
-        self.assertEqual(out["continuations_used"], 5)
-        # One first chunk plus exactly five continuations.
-        self.assertEqual(fake.calls, 6)
+        self.assertFalse(out["ran_out_of_room"])
+        self.assertGreater(out["continuations_used"], 5)
 
     def test_large_tier_gets_two_legs_by_default(self):
+        # V40.33: past the old 2-leg cap, stops when done.
         fake = FakePost([
             _chunk("part %d " % i, stop_type="limit", tokens=40)
-            for i in range(4)])
+            for i in range(5)] + [_chunk("done.", tokens=5)])
         with mock.patch("tools.runner._post_completion", fake):
             out = runner.generate_on_server(
                 HANDLE, "List the parts.", context=16384,
                 output_reserve=1024)
         self.assertTrue(out["ok"])
-        self.assertTrue(out["ran_out_of_room"])
-        self.assertEqual(out["continuations_used"], 2)
-        # One first chunk plus exactly two continuations.
-        self.assertEqual(fake.calls, 3)
+        self.assertFalse(out["ran_out_of_room"])
+        self.assertGreater(out["continuations_used"], 2)
 
     def test_explicit_cap_still_wins_over_the_tier_default(self):
         fake = FakePost([
@@ -482,9 +476,11 @@ class GgufMeasurementTestCase(unittest.TestCase):
             self.assertEqual(r["tier"], "phone")
             self.assertEqual(r["tier_source"], "measured")
             self.assertEqual(r["parameters_billions"], 1.24)
-            # V40.32 no caps: 1B at its full declared context.
-            self.assertEqual(r["context"], 131072)
-            self.assertEqual(r["output_reserve"], 131072 // 8)
+            # V40.33: full declared context available,
+            # allocation need-sized (phone tier start).
+            self.assertEqual(r["capability_context"], 131072)
+            self.assertEqual(r["context"], 1536)
+            self.assertEqual(r["output_reserve"], 512)
 
     def test_gguf_header_returns_context_and_quantisation(self):
         # Fixer #2: the header reader reports the file's own
@@ -792,10 +788,10 @@ class BrainGenerateTestCase(unittest.TestCase):
                 out = brain.generate("chat", "List the parts.",
                                      models_dir=d)
             self.assertTrue(out["ok"])
-            # V40.32 no caps: full declared context + scaled
-            # reserve, even for the 1B.
-            self.assertEqual(seen["reserve"], 131072 // 8)
-            self.assertEqual(seen["context"], 131072)
+            # V40.33: short ask on the 1B allocates need-sized,
+            # not its full declared context.
+            self.assertEqual(seen["reserve"], 512)
+            self.assertEqual(seen["context"], 1536)
 
 
 class NoTimeoutTestCase(unittest.TestCase):

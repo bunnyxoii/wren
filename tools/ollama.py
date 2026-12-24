@@ -188,19 +188,15 @@ def generate(model, user_text, url=None, max_tokens=None,
     "truncated" is True only in that case. One generation at a
     time (the runner's lock) and stoppable like the llama path:
     a stop returns the stopped dict, never a partial reply.
-    max_continuations None (the default) scales the cap by the
-    output reserve like the llama path (see
-    runner.continuations_for_reserve); with no reserve given
-    it falls back to 3. The carried context is bounded like
+    max_continuations None (the default) means no leg cap
+    (V40.33: the brain decides when it is done), like the
+    llama path. The carried context is bounded like
     the llama path: each leg's assistant turn carries only the
     TAIL of what was said so far, never the whole merged
     answer — carrying the whole answer would grow the prompt
     by a full chunk per leg and outgrow a small model's
     context."""
-    if max_continuations is None:
-        max_continuations = (
-            runner.continuations_for_reserve(max_tokens)
-            if max_tokens is not None else runner.MAX_CONTINUATIONS)
+    # None stays None: continue until the brain is done.
     with runner._GENERATION_LOCK:
         runner.clear_stop()
         return _generate_locked(

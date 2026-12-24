@@ -154,13 +154,20 @@ it does not switch brains on its own, because a different
 brain is a different mind in the seat. The lists in this guide
 are recommendations for what to download, never an automatic
 choice. Larger brains are the recommended main path.
-Whatever model you pick runs to its full potential, with no
-caps (V40.32): its own declared context, thinking/reply room
-scaled to that, long answers continuing until the brain is
-done, memory/thread retrieval scaled to what it can hold —
-large or small, with no shrinking to be safe for weak
-machines. If something physically fails, that failure is said
-plainly and you decide; nothing is silently capped or
+Whatever model you pick has its full potential available,
+with no caps (V40.32, clarified V40.33): its own declared
+context is the ceiling it may grow to — but it does not have
+to always run full. It uses what it needs and does not use
+what it does not need, whenever and however it chooses and
+decides. Small talk starts need-sized (so a model declaring
+a huge context does not allocate all of it for "hi"); a huge
+thread, long document or deep thinking grows the allocation
+up to full capability. Thinking length is the brain's
+choice: long answers continue while it has more to say and
+stop when it decides it is done. Memory/thread/stored-stuff
+retrieval pulls what is relevant and needed, important/need
+always kept. If something physically fails, that failure is
+said plainly and you decide; nothing is silently capped or
 switched. A small brain also checks its stored stuff (self,
 opinions, important/need, lived episodes, lessons) and thinks
 and feels from that.

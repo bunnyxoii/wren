@@ -195,22 +195,15 @@ def continuations_for_reserve(output_reserve):
     explicit max_continuations still wins wherever the caller
     passes one.
 
-    V40.32 (Bunny: large models think and hold as much as
-    they are capable of, no caps): a large-capability
-    reserve (>= 4096, which only a large/xlarge brain at
-    its own capability context gets) returns None —
-    continue until the brain is actually done. The loop
+    V40.33 (Bunny Dec 24 2026): thinking length is the
+    brain's choice — it uses what it needs, whenever and
+    however it decides. Returns None (no leg ceiling) for
+    every reserve: continue only while the brain has more
+    to say, stop when it decides it is done. The loop
     still stops honestly on empty/DONE/no-progress/failed
-    legs and on the owner's stop; there is no leg ceiling
-    cutting a big brain's answer off. Small reserves keep
-    their tier legs (weak-machine fallback)."""
-    try:
-        reserve = int(output_reserve)
-    except (TypeError, ValueError):
-        return MAX_CONTINUATIONS
-    if reserve >= 4096:
-        return None
-    return CONTINUATIONS_BY_RESERVE.get(reserve, MAX_CONTINUATIONS)
+    legs and on the owner's stop — those are the brain
+    being done or the owner deciding, not a cap."""
+    return None
 # NO-TIMEOUT RULE (2026-11-08): the brain gets as long
 # as it needs to finish thinking — there is NO generation
 # timeout. A long answer on a slow model used to die by timeout

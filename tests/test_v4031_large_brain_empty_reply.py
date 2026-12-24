@@ -56,9 +56,10 @@ def test_4b_only_routes_as_main_brain(tmp_path):
     assert route["model"] == "qwen35-4b-abliterated"
     assert route["tier"] == "small"
     assert route["thinking"] is True
-    # V40.32 no caps: full capability context + scaled reserve.
-    assert route["context"] == 131072
-    assert route["output_reserve"] == 131072 // 4
+    # V40.33: full capability available, need-sized start.
+    assert route["capability_context"] == 131072
+    assert route["context"] == 4096
+    assert route["output_reserve"] == 1024
     assert route["prompt_budget"] == route["context"] - route["output_reserve"]
 
 
@@ -89,9 +90,10 @@ def test_largest_brain_wins(tmp_path):
     route = brain.route("chat", models)
     assert route["model"] == "dolphin-24b-venice-iq3"
     assert route["tier"] == "xlarge"
-    # V40.32: no caps — the 24B runs at its own capability
-    # context (known-model table; fake header declares none).
-    assert route["context"] == 131072
+    # V40.33: 24B capability available (known-model table),
+    # allocation need-sized until need grows it.
+    assert route["capability_context"] == 131072
+    assert route["context"] == 20480
 
 
 def test_14b_thinking_brain_large_tier_reserve(tmp_path):
@@ -102,9 +104,10 @@ def test_14b_thinking_brain_large_tier_reserve(tmp_path):
     assert route["model"] == "qwen3-14b-abliterated"
     assert route["tier"] == "large"
     assert route["thinking"] is True
-    # V40.32 no caps: reserve scales with capability.
-    assert route["context"] == 131072
-    assert route["output_reserve"] == 131072 // 4
+    # V40.33: capability available, need-sized start.
+    assert route["capability_context"] == 131072
+    assert route["context"] == 16384
+    assert route["output_reserve"] == 2048
 
 
 def test_xlarge_tier_for_20b_plus():

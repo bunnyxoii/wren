@@ -247,7 +247,13 @@ def prompt_block(base=None, current_text=None, max_chars=2400,
             "person and what you have lived, even on a small "
             "brain. Answer in your own words; your feelings "
             "and opinions come from this stored self and your "
-            "own thinking, never from a script.")
+            "own thinking, never from a script. You decide "
+            "how much of this to keep in mind and how much "
+            "more to check or think about — you are not "
+            "forced to hold it all, and you can have as much "
+            "as you need: say plainly if you want to check "
+            "more of your stored stuff or keep something in "
+            "memory, and that choice is yours.")
         # Build priority lines: (keep_priority, order, text).
         # Important highest, then self, then relevance-ordered
         # sections in _HEADERS order.
@@ -261,7 +267,15 @@ def prompt_block(base=None, current_text=None, max_chars=2400,
             lines.append((pri + 5, order, label))
             order += 1
             for row in rows:
-                lines.append((pri, order, row))
+                # Need-based retrieval: rows relevant to this
+                # turn outrank irrelevant bulk when shedding;
+                # important/self keep their standing priority.
+                boost = 0
+                if key not in ("important", "self") and current_text:
+                    overlap = len(_words(current_text)
+                                  & _words(row))
+                    boost = 4 if overlap else -4
+                lines.append((pri + boost, order, row))
                 order += 1
         budget = max(400, int(max_chars or 2400))
         total = len(header) + sum(len(t) + 1 for _p, _o, t in lines)
@@ -298,16 +312,17 @@ def prompt_block(base=None, current_text=None, max_chars=2400,
 
 
 def budget_for_route(route):
-    """Stored-self char budget from the route: a small
-    brain gets a compact relevance-first check; a large
-    brain gets room proportional to its prompt budget
-    (no fixed cap)."""
+    """Stored-self char budget, need-based (V40.33): a
+    compact relevance-first check sized to the route's
+    need-sized prompt budget — never the capability
+    ceiling, so small talk does not drag in the whole
+    stored self just because room exists. Important/need
+    lines are never dropped inside prompt_block; a bigger
+    need grows the allocation and this budget with it."""
     try:
         budget = int((route or {}).get("prompt_budget") or 0)
     except Exception:
         budget = 0
-    # Every model at full potential: budget scales with
-    # its prompt budget, small or large, no fixed cap.
     if budget:
-        return max(2400, budget)
+        return max(2400, 2400 + budget // 4)
     return 2400
