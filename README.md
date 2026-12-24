@@ -567,6 +567,19 @@ cannot speak; full speech needs the whole ~70 GB model on
 big-GPU Linux). Off by default, switch-gated, brain stays in
 charge, nothing recorded, no voiceprints. Built-in Vosk +
 Piper voice remains the everybody path.
+## Important / need memory (V40.31)
+
+Tell Wren something is important to you, or that you need
+something from them — in any plain words, not one exact
+phrase — and Wren always remembers it until it is no longer
+needed or relevant. It survives topic switches, restarts
+and long gaps, is brought up when it fits what you are
+doing or deciding, and needs stay open until fulfilled or
+you release them. Say done / never mind in any plain way
+and it is retired, archived never deleted; if Wren is
+unsure whether something is done, it asks instead of
+dropping it.
+
 ## Larger brains first + no empty replies (V40.31)
 
 Wren's main focus is larger brains — in the future smaller
