@@ -1879,6 +1879,16 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                         "chat", p, allow_request_split=True))
                 if _fired_u:
                     g = dict(g, text=_plain)
+                # Stale-reply bleed (V40.38, GPU V40.37): same
+                # CLI shape — brain re-answers the new message.
+                _fresh, _fired_s = \
+                    history_search.stale_reply_regenerate(
+                        text, g["text"],
+                        (paths or {}).get("chat_log"),
+                        lambda p: brain.generate(
+                            "chat", p, allow_request_split=True))
+                if _fired_s:
+                    g = dict(g, text=_fresh)
             except Exception:
                 pass
             # Identity guard (V37): the small brain sometimes

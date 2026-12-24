@@ -89,4 +89,4 @@ def test_persona_body_capability():
 
 def test_version():
     main = (BASE / "main.py").read_text(encoding="utf-8")
-    assert 'VERSION = "Wren V40.37"' in main
+    assert 'VERSION = "Wren V40.38"' in main

@@ -63,7 +63,7 @@ def test_no_brain_no_canned_opinion(tmp_path):
     assert aw.read_opinions(str(tmp_path))==[]
 
 def test_version_parity():
-    assert 'VERSION = "Wren V40.37"' in (BASE/"main.py").read_text()
+    assert 'VERSION = "Wren V40.38"' in (BASE/"main.py").read_text()
     for f in ("main.py","gui/chat.py","tools/voice.py","gui/app.py"):
         assert "awareness" in (BASE/f).read_text(), f
     assert set(aw.TOPIC_KINDS)=={"memory","random","wants","preferences","people","world","why"}

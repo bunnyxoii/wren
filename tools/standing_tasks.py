@@ -1377,6 +1377,109 @@ _LIST_RES = (
 
 _STOP_STORY_RE = re.compile(
     r"^stop telling (that|the) story$", re.I)
+# V40.38 plain-words stop (GPU FAIL plain8.control_stop_task:
+# "Please stop reminding me about watering the plants." matched
+# no door, so the brain claimed it stopped while the task stayed
+# active). Plain control phrasings, owner-only like the rest of
+# this door: stop/don't/no-longer/cancel + reminding/checking/
+# watching/telling, and "cancel the X reminder". The door finds
+# the matching active task; the brain explains the result.
+_PLAIN_STOP_RES = (
+    (re.compile(
+        r"^(?:please )?(?:stop|quit) reminding me "
+        r"(?:about |to |of )?(.+)$", re.I), "remind"),
+    (re.compile(
+        r"^(?:please )?(?:don'?t|do not|no longer|never) "
+        r"remind me (?:about |to |of )?(.+?)(?: anymore| again)?$",
+        re.I), "remind"),
+    (re.compile(
+        r"^(?:please )?(?:cancel|end|stop) (?:the |that |my )?"
+        r"(.+?) reminders?$", re.I), "remind"),
+    (re.compile(
+        r"^(?:please )?(?:cancel|end) reminding me "
+        r"(?:about |to |of )?(.+)$", re.I), "remind"),
+    (re.compile(
+        r"^(?:please )?(?:stop|quit) checking (?:on |for )?(.+)$",
+        re.I), "check"),
+    (re.compile(
+        r"^(?:please )?(?:don'?t|do not|no longer|never) "
+        r"check (?:on |for )?(.+?)(?: anymore| again)?$", re.I),
+     "check"),
+    (re.compile(
+        r"^(?:please )?(?:stop|quit) watching (?:for )?(.+)$",
+        re.I), "watch"),
+    (re.compile(
+        r"^(?:please )?(?:don'?t|do not|no longer|never) "
+        r"watch (?:for )?(.+?)(?: anymore| again)?$", re.I),
+     "watch"),
+    (re.compile(
+        r"^(?:please )?stop telling (?:people|everyone|anyone|"
+        r"friends) (.+)$", re.I), "cover_story"),
+)
+_STOP_FILLER = {"the", "a", "an", "about", "to", "of", "for",
+                "on", "me", "please", "anymore", "again",
+                "reminder", "reminders", "that", "this", "it"}
+
+
+def _stem_word(word):
+    """A crude stem so watering/water, plants/plant match."""
+    w = word.lower()
+    for suffix in ("ing", "edly", "ed", "es", "s"):
+        if len(w) > len(suffix) + 2 and w.endswith(suffix):
+            w = w[: -len(suffix)]
+            break
+    if w.endswith("e") and len(w) > 3:
+        w = w[:-1]
+    return w
+
+
+def _topic_words(text):
+    return {_stem_word(w) for w in re.findall(r"[a-z0-9]+",
+            str(text or "").lower())
+            if w not in _STOP_FILLER and len(w) > 1}
+
+
+def find_plain_stop_match(base, wanted, kind_hint=None):
+    """The active task a plain-words stop names, or None.
+    Content-word overlap with title+instruction (stemmed);
+    the kind hint breaks toward that kind. Requires a real
+    overlap — an unrelated task is never stopped. A tie
+    returns ("ambiguous", [tasks]) so the caller can ask.
+    Never raises."""
+    try:
+        wanted_words = _topic_words(wanted)
+        if not wanted_words:
+            return None
+        scored = []
+        for task in list_active(base):
+            if task.get("kind") in KEEP_KINDS:
+                continue
+            task_words = _topic_words(
+                "%s %s" % (task.get("title") or "",
+                           task.get("instruction") or ""))
+            overlap = wanted_words & task_words
+            if not overlap:
+                continue
+            # One shared word only counts when it is
+            # distinctive or the kind also matches.
+            if len(overlap) == 1:
+                only = next(iter(overlap))
+                if len(only) < 4 and \
+                        task.get("kind") != kind_hint:
+                    continue
+            score = len(overlap) * 2
+            if kind_hint and task.get("kind") == kind_hint:
+                score += 1
+            scored.append((score, task))
+        if not scored:
+            return None
+        scored.sort(key=lambda s: -s[0])
+        if len(scored) > 1 and scored[0][0] == scored[1][0]:
+            return ("ambiguous",
+                    [t for s, t in scored if s == scored[0][0]])
+        return scored[0][1]
+    except Exception:
+        return None
 _STOP_TASK_RE = re.compile(
     r"^stop the standing task (.+)$", re.I)
 _STOP_TITLE_RE = re.compile(r"^stop (.+)$", re.I)
@@ -1621,6 +1724,39 @@ def handle_chat_turn(text, base=None, speaker="owner", switches=None):
                 _ledger_announce(
                     base, "standing_task_stopped",
                     "stop standing task: %s" % task.get("title"),
+                    msg)
+            return msg
+        # Plain-words stop (V40.38): "stop reminding me about
+        # X", "don't remind me about X anymore", "cancel the
+        # X reminder", stop checking/watching/telling. This
+        # phrasing is plainly about a standing task, so the
+        # door claims the turn: stop the match, ask on a tie,
+        # or say plainly there is no match — never let the
+        # brain claim a stop that did not happen.
+        for _plain_re, _kind_hint in _PLAIN_STOP_RES:
+            m = _plain_re.match(stripped)
+            if not m:
+                continue
+            wanted = m.group(1).strip().rstrip(".")
+            found = find_plain_stop_match(base, wanted,
+                                          _kind_hint)
+            if found is None:
+                return ("I checked — I have no standing task "
+                        "like \"%s\" running, so there is "
+                        "nothing to stop. Nothing else was "
+                        "changed." % wanted)
+            if isinstance(found, tuple):
+                names = "; ".join(
+                    "\"%s\"" % t.get("title") for t in found[1])
+                return ("That could match more than one thing "
+                        "I am still doing: %s. Which one should "
+                        "I stop? I have not stopped any of them "
+                        "yet." % names)
+            ok, msg = stop(base, found.get("id"), by="owner")
+            if ok:
+                _ledger_announce(
+                    base, "standing_task_stopped",
+                    "stop standing task: %s" % found.get("title"),
                     msg)
             return msg
         m = _STOP_TASK_RE.match(stripped) or _STOP_TITLE_RE.match(stripped)

@@ -206,8 +206,10 @@ WHEN_TO_USE = (
     "unsure. If you try and it "
     "still does not work, say plainly that you are giving it up "
     "for now instead of trying the same thing over and over. "
-    "When you do not know something, say so plainly — and "
-    "offer, in your own words, to look it up online or to be "
+    "When you truly do not know something — a specific "
+    "fact nobody gave you, not ordinary general knowledge "
+    "you can explain yourself — say so plainly, and offer, "
+    "in your own words, to look it up online or to be "
     "taught by the owner, so they can answer either way."
 )
 

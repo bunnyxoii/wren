@@ -421,7 +421,15 @@ def format_history_block(turns):
     """
     if not turns:
         return ""
-    lines = ["From our earlier conversation (exact words, not memories):"]
+    # V40.38: oldest first, newest last — search ranking put
+    # a correction before the choice it corrected, hiding
+    # which came later (GPU thread24.second_one answered the
+    # older lantern choice instead of the newest boathouse
+    # one). Turns without an index keep their given order.
+    turns = sorted(turns, key=lambda t: t.get("index")
+                   if isinstance(t.get("index"), int) else -1)
+    lines = ["From our earlier conversation (exact words, not "
+             "memories; oldest first, newest last):"]
     for turn in turns:
         who = "you" if turn.get("speaker") == "owner" else "me"
         when = turn.get("date") or ""
@@ -432,7 +440,13 @@ def format_history_block(turns):
                  "said and decided here — not from general knowledge "
                  "and never with a default answer. If a later turn "
                  "corrected an earlier one, the correction is what "
-                 "stands.")
+                 "stands: answer with the corrected value only, and "
+                 "do not repeat the superseded value or name the "
+                 "superseded option as the pick, unless the owner "
+                 "asks what it changed from. A follow-up that names "
+                 "no topic of its own ('what about the second one?', "
+                 "'that one') points at the MOST RECENT choice or "
+                 "correction in these turns, not an older one.")
     lines.append("If the answer to the owner's message is not in "
                  "these turns, say so plainly instead of guessing.")
     lines.append("These are exact words from earlier — what was said "
@@ -597,10 +611,15 @@ def recent_turns_block(chat_log_path, current_text=None,
             return ""
         header = ("Recent conversation, oldest first — this "
                   "is the thread you are in the middle of, "
-                  "whenever it started. Answer the new message "
-                  "in it naturally, from what was actually said "
-                  "here; do not repeat these turns back and do "
-                  "not fall back to a default answer:")
+                  "whenever it started. Answer the NEW message "
+                  "— the one after these turns — naturally, "
+                  "from what was actually said here. Your "
+                  "previous reply below answered the previous "
+                  "message; it is never the answer to the new "
+                  "one, so do not repeat it or any of these "
+                  "turns back, and do not fall back to a "
+                  "default answer. If the new message changes "
+                  "the topic, follow the new topic.")
         rendered = []
         for turn in turns:
             _speaker = (turn.get("speaker") or "").strip()
@@ -981,7 +1000,10 @@ def thread_record_block(record, max_chars=1400):
                   "corrections and open loops from our whole "
                   "conversation (pointers are exact chat-log "
                   "turns; a correction stands over what it "
-                  "corrected):")
+                  "corrected — answer with the corrected value "
+                  "only, never name the superseded option as "
+                  "the pick; a topic-less follow-up points at "
+                  "the most recent choice or correction):")
         lines = []  # (keep_priority, order, text)
         order = 0
         for kind, label, pri in (
@@ -1059,3 +1081,103 @@ def decide_thread_context(text, chat_log_path=None,
         return out[:max_chars] if len(lines) > 1 else ""
     except Exception:
         return ""
+
+
+# ---------------------------------------------------------------------------
+# Stale-reply bleed guard (V40.38)
+# GPU V40.37: thread24.plant_choice repeated the previous
+# turn's hinge answer verbatim, and plain8.learn_plant repeated
+# the boathouse-door answer — the recent block carries the
+# previous reply, and the brain sometimes parrots it instead of
+# answering the new message. The door detects a near-identical
+# repeat of the previous helper reply to a DIFFERENT new
+# message; the brain then re-answers the new message in its own
+# words. A legitimate repeat (same question asked again, or an
+# explicit "say that again") is never touched, and if the
+# re-answer fails or repeats again the original stands — no
+# canned reply is ever substituted.
+# ---------------------------------------------------------------------------
+
+_REPEAT_ASK_RE = re.compile(
+    r"\b(say (that|it) again|repeat (that|it)|again please|"
+    r"one more time|what did you (just )?say)\b", re.I)
+
+
+def _norm_reply(text):
+    return " ".join(re.findall(r"[a-z0-9']+",
+                                str(text or "").lower()))
+
+
+def is_stale_reply(current_text, reply, chat_log_path):
+    """True when reply near-verbatim repeats the previous
+    helper turn while the new message differs from the one
+    that reply answered. Never raises."""
+    try:
+        if not chat_log_path or _REPEAT_ASK_RE.search(
+                current_text or ""):
+            return False
+        norm = _norm_reply(reply)
+        if len(norm) < 40:
+            return False
+        turns = load_turns(chat_log_path)
+        current = (current_text or "").strip()
+        if turns and current and \
+                turns[-1].get("speaker") != "helper" and \
+                (turns[-1].get("text") or "").strip() == current:
+            turns = turns[:-1]
+        prev_helper = None
+        prev_user = None
+        for turn in reversed(turns):
+            if prev_helper is None and \
+                    turn.get("speaker") == "helper":
+                prev_helper = turn.get("text") or ""
+                continue
+            if prev_helper is not None and \
+                    turn.get("speaker") != "helper":
+                prev_user = turn.get("text") or ""
+                break
+        if not prev_helper:
+            return False
+        if prev_user is not None and \
+                _norm_reply(prev_user) == _norm_reply(current):
+            return False
+        prev_norm = _norm_reply(prev_helper)
+        if not prev_norm:
+            return False
+        ratio = difflib.SequenceMatcher(
+            None, norm, prev_norm).ratio()
+        return ratio >= 0.92
+    except Exception:
+        return False
+
+
+def stale_reply_regenerate(current_text, reply, chat_log_path,
+                           generate_fn):
+    """(text, fired): one brain re-answer of the NEW message
+    when the reply is a stale repeat; original otherwise."""
+    try:
+        if not is_stale_reply(current_text, reply,
+                              chat_log_path):
+            return reply, False
+        prompt = (
+            "You are Wren. Your person just said: %s\n\n"
+            "Your draft reply repeated your previous answer "
+            "word for word instead of answering this new "
+            "message. Answer the new message itself, in your "
+            "own words, from what you know of the "
+            "conversation. Do not repeat your previous reply."
+            % (current_text or "").strip())
+        try:
+            out = generate_fn(prompt)
+        except Exception:
+            return reply, False
+        chunk = ""
+        if isinstance(out, dict) and out.get("ok"):
+            chunk = (out.get("text") or "").strip()
+        elif isinstance(out, str):
+            chunk = out.strip()
+        if chunk and _norm_reply(chunk) != _norm_reply(reply):
+            return chunk, True
+        return reply, False
+    except Exception:
+        return reply, False

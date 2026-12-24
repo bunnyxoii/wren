@@ -20,4 +20,4 @@ def test_fake_gguf_helper_imports():
 def test_version_is_v4036():
     main = (Path(__file__).resolve().parent.parent
             / "main.py").read_text(errors="replace")
-    assert 'VERSION = "Wren V40.37"' in main
+    assert 'VERSION = "Wren V40.38"' in main

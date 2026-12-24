@@ -1,4 +1,4 @@
-# Wren V40.37
+# Wren V40.38
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Plain-words control + loop fixes (V40.38)
+
+The completed V40.37 large-brain GPU run (user-picked 24B and 14B brains live on GPU) found real bugs, now fixed: saying "please stop reminding me about watering the plants" (or "don't remind me about that anymore", "cancel the watering reminder") now actually stops the standing task instead of only sounding like it did; a thinking brain that falls into repeating the same sentences is cut cleanly to one cycle instead of looping; a reply that repeats the previous answer instead of answering the new message is re-answered; corrections answer with the corrected value only; "what about the second one?" points at the most recent choice; Wren never claims it physically checked something it did not check; and ordinary general knowledge (why tides happen, why bread dough rests) is answered in its own words instead of "I don't know, I could look it up".
 
 ## Large-brain GPU proof + fixes (V40.37)
 

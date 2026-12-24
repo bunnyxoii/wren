@@ -430,9 +430,78 @@ def visible_text(text):
         # brain left before its real reply (live 14B: "?", "-",
         # single CJK char on their own line).
         out = re.sub(r"^\S\s*\n\s*\n", "", out)
+        # V40.38: stray leading punctuation tokens on the same
+        # line as the reply (live 14B loop replies began
+        # "?  I don't know ..." / "; ? I don't know ...").
+        out = re.sub(r"^[?;:,\s]+(?=[A-Z\"'])", "", out.strip())
         return out.strip()
     except Exception:
         return (text or "").strip()
+
+
+# --- Repetition loop guard (V40.38) -------------------------------
+# GPU V40.37: the 14B thinking brain fell into a no-stop loop —
+# "? I don't know how a pendulum clock keeps time. I could look
+# it up online if you'd like me to do that. ? I don't know ..."
+# repeated for the kernel's whole 1200s. Two causes, both proven
+# in code: no repeat penalty was sent to llama-server at all,
+# and the continuation loop accepted each repeated chunk as
+# progress (trim_chunk_overlap only trims a tail overlap), so
+# unlimited legs kept re-adding the same sentences. The guard
+# below detects a sentence cycle (A B A B, or A A A) and cuts
+# cleanly at the start of the repeat, keeping one full cycle.
+# A single repeated sentence with different neighbours (a
+# refrain, a quoted line) is legitimate and is kept. This is
+# not a reply-time or length rule: long, varied replies are
+# untouched; only a verbatim loop is cut.
+_SENTENCE_END_RE = re.compile(r"[.!?]+(?=\s|$)|\n+")
+
+
+def _norm_sentence(sentence):
+    words = re.findall(r"[a-z0-9']+", (sentence or "").lower())
+    return " ".join(words)
+
+
+def repetition_loop_cut(text):
+    """(text, cut) — text truncated before a verbatim sentence
+    cycle repeats, cut=True when that happened. Sentences
+    under four words never count (short lines repeat
+    legitimately). Never raises."""
+    try:
+        raw = str(text or "")
+        spans = []
+        _pos = 0
+        for m in _SENTENCE_END_RE.finditer(raw):
+            spans.append((_pos, _norm_sentence(
+                raw[_pos:m.end()])))
+            _pos = m.end()
+        if raw[_pos:].strip():
+            spans.append((_pos, _norm_sentence(raw[_pos:])))
+        spans = [(start, norm) for start, norm in spans
+                 if len(norm.split()) >= 4]
+        seen = {}
+        for i, (start, norm) in enumerate(spans):
+            if norm in seen:
+                j = seen[norm]
+                # A cycle: the next sentence also repeats the
+                # one that followed the first occurrence (or
+                # this repeat is the last sentence and the
+                # cycle already ran twice before it).
+                nxt = spans[i + 1][1] if i + 1 < len(spans) \
+                    else None
+                after_first = spans[j + 1][1] \
+                    if j + 1 < len(spans) else None
+                if nxt is not None and nxt == after_first:
+                    return re.sub(r"\s+[?;:,]+$", "",
+                                  raw[:start].rstrip()), True
+                if nxt is None and i - j >= 2:
+                    return re.sub(r"\s+[?;:,]+$", "",
+                                  raw[:start].rstrip()), True
+            else:
+                seen[norm] = i
+        return raw, False
+    except Exception:
+        return text, False
 
 
 def has_thinking(text):
@@ -3478,6 +3547,13 @@ def _post_completion(port, prompt, output_reserve, temperature,
         "prompt": prompt,
         "n_predict": output_reserve,
         "temperature": temperature,
+        # V40.38: a repeat penalty rides every generation —
+        # without one the 14B thinking brain looped the same
+        # two sentences for 1200s on GPU (V40.37). Mild (1.1)
+        # so legitimate repetition still works; the loop
+        # guard in repetition_loop_cut is the hard stop.
+        "repeat_penalty": 1.1,
+        "repeat_last_n": 256,
         "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>",
                  "[INST]", "\n- They said:", "\n- You said:",
                  "\nThey said:", "\nYou said:"],
@@ -3588,6 +3664,13 @@ def _post_completion_stream(port, prompt, output_reserve, temperature,
         "prompt": prompt,
         "n_predict": output_reserve,
         "temperature": temperature,
+        # V40.38: a repeat penalty rides every generation —
+        # without one the 14B thinking brain looped the same
+        # two sentences for 1200s on GPU (V40.37). Mild (1.1)
+        # so legitimate repetition still works; the loop
+        # guard in repetition_loop_cut is the hard stop.
+        "repeat_penalty": 1.1,
+        "repeat_last_n": 256,
         "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>",
                  "[INST]", "\n- They said:", "\n- You said:",
                  "\nThey said:", "\nYou said:"],
@@ -4273,6 +4356,11 @@ def generate_on_server(handle, user_text, context, output_reserve,
             if not first["ok"]:
                 return first
             text = first["text"]
+            # V40.38 repetition guard: a first chunk already
+            # looping verbatim is cut to one cycle and never
+            # continued — more legs only re-add the loop
+            # (GPU V40.37: 1200s of the same two sentences).
+            text, _loop_cut = repetition_loop_cut(text)
             # Leg sizes (research note #34, fixer #6): the chars
             # added by each generation leg, in order — the first
             # chunk, then one entry per continuation pass. A
@@ -4304,8 +4392,9 @@ def generate_on_server(handle, user_text, context, output_reserve,
             compressions_used = 0
             _report_progress(on_progress, 1, text, total_tokens,
                              total_elapsed)
-            while is_cut_off(text, last.get("truncated"), last.get("stop_type"),
-                             last.get("model_output_tokens"), output_reserve):
+            while not _loop_cut and is_cut_off(
+                    text, last.get("truncated"), last.get("stop_type"),
+                    last.get("model_output_tokens"), output_reserve):
                 if (max_continuations is not None
                         and continuations >= max_continuations):
                     ran_out = True
@@ -4384,6 +4473,22 @@ def generate_on_server(handle, user_text, context, output_reserve,
                 chunk = trim_chunk_overlap(text, chunk)
                 if not chunk:
                     leg_sizes.append(0)
+                    break
+                # V40.38: a chunk that starts repeating what
+                # was already said verbatim is a loop, not
+                # progress — keep one cycle, stop cleanly
+                # (not ran-out: the answer is complete).
+                _merged, _loop_cut = repetition_loop_cut(
+                    join_reply_chunks(text, chunk))
+                if _loop_cut:
+                    leg_sizes.append(
+                        max(0, len(_merged) - len(text)))
+                    text = _merged
+                    total_tokens += nxt.get(
+                        "model_output_tokens") or 0
+                    total_elapsed += nxt.get(
+                        "elapsed_seconds") or 0
+                    last = nxt
                     break
                 text = join_reply_chunks(text, chunk)
                 leg_sizes.append(len(chunk))

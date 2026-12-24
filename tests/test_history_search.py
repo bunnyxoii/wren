@@ -159,7 +159,7 @@ class TestBlock(unittest.TestCase):
             {"date": "2026-11-09", "speaker": "owner", "text": "Tomas bakes blueberry bread."},
             {"date": "2026-11-09", "speaker": "helper", "text": "Noted."},
         ])
-        self.assertIn("From our earlier conversation (exact words, not memories):", block)
+        self.assertIn("From our earlier conversation (exact words, not memories; oldest first, newest last):", block)
         self.assertIn("[2026-11-09, you] Tomas bakes blueberry bread.", block)
         self.assertIn("[2026-11-09, me] Noted.", block)
         self.assertIn("say so plainly instead of guessing", block)

@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.37"
+VERSION = "Wren V40.38"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3916,6 +3916,17 @@ def cmd_talk(a):
                         "chat", p, allow_request_split=True))
                 if _fired_u:
                     g = dict(g, text=_plain)
+                # Stale-reply bleed (V40.38, GPU V40.37): a
+                # reply repeating the previous answer verbatim
+                # to a different new message is re-answered by
+                # the brain; same GUI shape.
+                _fresh, _fired_s = \
+                    history_search.stale_reply_regenerate(
+                        a.text, g["text"], dayreview.CHAT_LOG,
+                        lambda p: brain.generate(
+                            "chat", p, allow_request_split=True))
+                if _fired_s:
+                    g = dict(g, text=_fresh)
             except Exception:
                 pass
             # Identity guard (V37): the small brain sometimes

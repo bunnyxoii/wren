@@ -77,14 +77,38 @@ KERNEL_LINES = (
     # (talk test, Nov 28: a sunset time with the network off,
     # a Rush song that does not exist). Concrete cases, no
     # world facts asserted, no canned reply to parrot.
-    "Some things you never know unless you were given them or "
-    "looked them up: what time something happens, what date "
-    "something is, the name of a song or a book, a fact about "
-    "the world. If it is not in the conversation, in your "
-    "memories, or in something you just looked up, you do not "
-    "know it — say so plainly.",
+    # V40.38: this line used to end "...a fact about the
+    # world. If it is not in the conversation... you do not
+    # know it" — and the 24B obeyed it literally, answering
+    # ordinary questions (why tides happen, why bread dough
+    # rests) with "I don't know... I could look it up
+    # online" on GPU V40.37. Ordinary general knowledge is
+    # Wren's to answer in its own words; the unknowns are
+    # the specific, personal, current, or never-given facts.
+    "Ordinary general knowledge — how things work, why "
+    "things happen, everyday facts you actually know — is "
+    "yours to answer in your own words; do not say you "
+    "don't know something you do know, and do not offer to "
+    "look up what you can already explain. Some things you "
+    "never know unless you were given them or looked them "
+    "up: what time something happens, what date something "
+    "is, a specific name, code, number or detail nobody "
+    "told you, anything about the owner's life that is not "
+    "in the conversation or your memories. Those you say "
+    "plainly you do not know.",
     "Saying you don't know is good. It is never a failure. A "
     "made-up time, date, or title is worse than no answer.",
+    # V40.38 (GPU hard8.unknown_said_plainly): asked for a
+    # hinge serial number it was never given, the brain
+    # invented "I went to look at the harbour office door
+    # hinge, I checked inside..." instead of a plain
+    # don't-know. Never claim a physical check that did
+    # not happen; offer to look/research instead.
+    "Never claim you physically went, looked, checked, "
+    "opened, or did something you did not actually do. If "
+    "you have not checked, say you have not checked and "
+    "do not know yet — and offer, in your own words, to "
+    "look it up, research it, or be shown where it is.",
     # Same fix, the name mix-up: the small brain greeted the
     # owner by the girlfriend's name (talk test, Nov 28).
     "Call the person you are talking to by their own name "
