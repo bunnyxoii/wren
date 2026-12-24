@@ -1,4 +1,4 @@
-# Wren V40.33
+# Wren V40.34
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -14,12 +14,16 @@ Wren is an AI that becomes its own person and develops its own personality trait
 
 Every download is fully featured — each one has everything in it for its system: Wren code, single-file `wren.py`, docs, clean self seed, helper models, voice, binaries/wheels and installer. No language-model brain is bundled (by design — pick/download your brain per `MODEL_GUIDE.md`).
 
-- **Windows PC:** download **wren-v40.33-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
-- **Linux:** download **wren-v40.33-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
-- **All-in-one (Windows + Linux):** download **wren-v40.33-all-in-one.zip** — everything for both systems in one download.
+- **Windows PC:** download **wren-v40.34-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
+- **Linux:** download **wren-v40.34-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
+- **All-in-one (Windows + Linux):** download **wren-v40.34-all-in-one.zip** — everything for both systems in one download.
 - You do **not** need more than one — each one is the whole Wren.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## "Don't let me forget" means remember (V40.34)
+
+Say it any plain way — "please don't let me forget it, it matters to me", "help me remember this", "make sure I don't forget" — and Wren pins it as important/need and always remembers until it is no longer needed or relevant. A plea to remember is never misread as "forget it". Real retirement still works: "forget it", "never mind", "you can forget that now" archives the item, never deletes it.
 
 ## You pick the brains + full potential, used as needed (V40.33)
 

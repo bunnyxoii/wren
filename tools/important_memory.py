@@ -1,4 +1,5 @@
-"""Important / need memory (V40.31, Bunny Dec 23 2026).
+"""Important / need memory (V40.31, Bunny Dec 23 2026;
+negated-forget fix V40.34, Dec 24 2026).
 
 Bunny's words: if we tell Wren something is important to us,
 or we need something from them, they will always remember it
@@ -72,6 +73,22 @@ _NEED_SIGNS = (
     r"you have to (remember|make sure)", r"gotta remember",
     r"have to remember", r"need(s)? to remember",
 )
+# Remember-requests (V40.34): "don't let me forget it" is a
+# plea TO remember, not retirement -- the "forget it" inside
+# it must never be read as "forget it". Checked BEFORE retire
+# signs. Any plain words, typos included; brain still decides.
+_REMEMBER_REQUEST_SIGNS = (
+    r"(don'?t|dont|do not|never) (ever )?(let me|allow me) (ever )?(forget|forgget|forgett)",
+    r"(don'?t|dont|do not|never) (ever )?forget",
+    r"please (don'?t|dont|do not|never) (let me )?forget",
+    r"help me (remember|remmember|remeber|not forget)",
+    r"make sure (i|we) (don'?t|dont|do not|never) forget",
+    r"remind me so (i|we) (don'?t|dont|do not) forget",
+    r"keep me from forgetting",
+    r"(don'?t|dont|do not|never) let me lose track",
+    r"promise (me )?you'?ll remind me",
+    r"(don'?t|dont) let (this|that|it) slip (my mind|away)",
+)
 _RETIRE_SIGNS = (
     r"never ?mind", r"forget (it|that|about it)", r"not needed",
     r"no longer (needed|necessary|important|relevant)",
@@ -114,6 +131,13 @@ def candidate(text):
     t = _norm(text)
     if not t:
         return None
+    if _has(_REMEMBER_REQUEST_SIGNS, t):
+        # A plea to remember beats any retire-looking words
+        # inside it ("don't let me forget it"). Need-flavoured
+        # asks (help me / make sure / remind me) are needs.
+        if _has(_NEED_SIGNS, t) and not _has(_IMPORTANT_SIGNS, t):
+            return "need"
+        return "important"
     if _has(_UNSURE_SIGNS, t) and _has(_RETIRE_SIGNS + _IMPORTANT_SIGNS, t):
         return "unsure_retire"
     if _has(_RETIRE_SIGNS, t):
@@ -220,7 +244,10 @@ def brain_judge(text, kind_hint, generate_fn):
             "or NEITHER (casual mention)? Examples: 'can you "
             "make sure you remind me about my pills' is NEED. "
             "'this matters to me, Sundays stay quiet' is "
-            "IMPORTANT. 'remember this funny meme' is NEITHER. "
+            "IMPORTANT. 'please don't let me forget it, it "
+            "matters to me' is IMPORTANT (a plea TO remember, "
+            "never retirement). 'help me remember this' is "
+            "NEED. 'remember this funny meme' is NEITHER. "
             "Answer one word: IMPORTANT, NEED, or NEITHER."
             % text)
         allowed = {"important", "need", "neither"}
