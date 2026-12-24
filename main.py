@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.31"
+VERSION = "Wren V40.32"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3536,8 +3536,11 @@ def cmd_talk(a):
         # as the GUI talk path (see gui/chat.py). Inside the
         # memory_recall gate: recall OFF means the turn alone.
         try:
+            _rt, _rc = history_search.recent_window_for_budget(
+                r.get("prompt_budget") if isinstance(r, dict) else None)
             _recent = history_search.recent_turns_block(
-                dayreview.CHAT_LOG, current_text=a.text)
+                dayreview.CHAT_LOG, current_text=a.text,
+                max_turns=_rt, max_chars=_rc)
         except Exception:
             _recent = ""
         if _recent:
@@ -3718,7 +3721,7 @@ def cmd_talk(a):
             _body_recall = _bamod.recall_block(text, base=BASE)
             if _body_recall: _body_block = (_body_block + "\n\n" + _body_recall).strip()
             from tools import awareness as _awmod
-            _aw = _awmod.prompt_block(base=BASE, switches=s)
+            _aw = _awmod.prompt_block(base=BASE, switches=s, include_opinions=False)
             if _aw: _body_block = (_body_block + "\n\n" + _aw).strip()
         except Exception:
             _body_block = ""
@@ -3726,7 +3729,19 @@ def cmd_talk(a):
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + ("\n\n" + _important_block if _important_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
+        # Stored-self check (V40.32): especially on a small
+        # brain, Wren checks its stored stuff — self,
+        # opinions, lived episodes, lessons, wants, thread
+        # — and thinks/feels from that, relevance-first.
+        try:
+            from tools import stored_self as _storedmod
+            _stored_block = _storedmod.prompt_block(
+                base=BASE, current_text=a.text,
+                max_chars=_storedmod.budget_for_route(r),
+                switches=s, include_important=False)
+        except Exception:
+            _stored_block = ""
+        prompt = _kernel + ("\n\n" + _stored_block if _stored_block else "") + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + ("\n\n" + _important_block if _important_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
     except Exception:
         pass
     # Do-channel observation (V36): something the do-channel
@@ -9698,8 +9713,7 @@ def cmd_v15(a):
                       "Pick one with: two-model thinker <model file> "
                       "(a file in models/), or clear the pick with: "
                       "two-model thinker auto." % (
-                          current or "auto — the smallest other "
-                          "loaded model"))
+                          current or "not picked — no background thinker runs"))
                 return 0
             result = twomod.set_thinker_model(name)
             if not result.get("ok"):
@@ -9712,8 +9726,8 @@ def cmd_v15(a):
                       "thinker uses it when both models fit in RAM."
                       % picked)
             else:
-                print("Thinker model cleared — the smallest other "
-                      "loaded model is used instead.")
+                print("Thinker model cleared — no background "
+                      "thinker runs until you pick one.")
             return 0
         if a.sub == "timing":
             # Stage 3 S3-6: the thinker timing so far — how long

@@ -143,7 +143,7 @@ class LargeModelTestCase(unittest.TestCase):
         self.assertEqual(measured["parameters"], 70_000_000_000)
         self.assertEqual(
             brain.tier_for_parameters(measured["parameters"]),
-            "large")
+            "xlarge")  # V40.31 20B+ tier
 
     def test_no_size_cap_beyond_70b(self):
         """Beyond 70B too: a 100 GB / 120B file passes the
@@ -169,11 +169,11 @@ class LargeModelTestCase(unittest.TestCase):
             route = model_picker.picked_route(slot,
                                               models_dir=self.models)
             self.assertIsNotNone(route)
-            self.assertEqual(route["tier"], "large")
+            self.assertEqual(route["tier"], "xlarge")
         routed = brain.route("chat", models_dir=self.models)
         self.assertEqual(
             routed["file"], "Dolphin3.0-Llama3.1-70B-Q4_K_M.gguf")
-        self.assertEqual(routed["tier"], "large")
+        self.assertEqual(routed["tier"], "xlarge")
 
     def test_three_large_brains_shape(self):
         """Three large brains: sequential on a small machine

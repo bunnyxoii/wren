@@ -278,10 +278,13 @@ def generate_on_handle(handle, user_text, context, output_reserve,
                               % (strat, e.__class__.__name__, e))
                 continue
             text = (text or "").strip()
-            # V40.31: all thinking, nothing said — one retry
-            # with real reply room and a plain answer-now
-            # ask, instead of an empty reply.
-            if text and _runner.is_think_only(text):
+            # V40.31/V40.32: all thinking, nothing said —
+            # retry with real reply room and a plain
+            # answer-now ask until it speaks or a retry
+            # adds nothing new (no leg cap), instead of an
+            # empty reply.
+            _prev_retry = None
+            while text and _runner.is_think_only(text):
                 try:
                     retry = _attempt(
                         handle, strat, system,
@@ -289,10 +292,15 @@ def generate_on_handle(handle, user_text, context, output_reserve,
                         "in your own words.",
                         max(reserve, 512))
                     retry = (retry or "").strip()
-                    if retry and _runner.visible_text(retry):
-                        text = retry
                 except Exception:
-                    pass
+                    break
+                if not retry or retry == _prev_retry:
+                    break
+                _prev_retry = retry
+                if _runner.visible_text(retry):
+                    text = retry
+                    break
+                text = retry
             if text:
                 handle["strategy"] = strat
                 _STRATEGY_BY_MODEL[handle["path"]] = strat

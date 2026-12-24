@@ -7,7 +7,8 @@ brain slots (Brain 1, Brain 2, Brain 3). Each dropdown lists
 the GGUF files on disk plus "auto"; each slot is picked
 individually, or just one brain runs.
 
-- "auto" means the usual fallback chain for that slot
+- no pick means no brain runs for that slot (V40.32:
+  the user picks; Wren never auto-picks or auto-switches)
   (tools/brain.py route()). For Brain 2 auto means the critic
   pick (the first different model, as tools/two_model.py
   picks it); for Brain 3 auto means the next brain-chain
@@ -87,7 +88,7 @@ from tools.gen_slots import hardware_gate, probe_hardware, ram_advice
 
 BASE = Path(__file__).resolve().parent.parent
 PICKS_FILE = "model_picks.json"
-AUTO = "auto"
+AUTO = "— pick a brain —"  # V40.32: no auto-select; this entry means not picked yet
 
 # The five GGUF slots that take a pick, in slot order. "chain"
 # is the brain.CHAINS key the slot's auto fallback uses.
@@ -459,13 +460,13 @@ def _route_for_path(path, slot_key="brain"):
             tier_source = "size-estimate"
             params_b = None
             arch = None
-        ctx, reserve = brain.BUDGETS[tier]
         stem = p.stem
-        # V40.31: a picked thinking brain gets thinking
-        # reserve (reasoning + reply), like a chained one.
         thinking = brain.is_thinking_model(stem, p.name)
-        if thinking:
-            reserve = brain.thinking_output_reserve(tier, ctx)
+        # V40.32: a picked large brain runs at its own
+        # capability, no tier cap (header context wins).
+        ctx, reserve, ctx_source = brain.capability_budget(
+            tier, context_length=ctx_len, model_key=stem,
+            filename=p.name, thinking=thinking)
         result = {
             "task": "chat", "slot": "brain", "model": stem,
             "file": p.name, "tier": tier, "thinking": thinking,
@@ -474,6 +475,7 @@ def _route_for_path(path, slot_key="brain"):
             "architecture": arch,
             "context_length": ctx_len,
             "context": ctx, "output_reserve": reserve,
+            "context_source": ctx_source,
             "prompt_budget": ctx - reserve,
             "on_disk": entry,
             "fallback_chain": [c[0] for c in chain],
@@ -734,7 +736,7 @@ def _route_for_file(filename, models_dir=None):
                 # as unusable (a verdict of "bad file" is the
                 # normal no-pick below, and stays silent).
                 print("I could not verify %s (%s) — no route for "
-                      "it, so the next model in the chain is used."
+                      "it; Wren has NOT switched brains."
                       % (filename, e))
                 return None
             if verdict is not None:
@@ -762,7 +764,6 @@ def _route_for_file(filename, models_dir=None):
             tier = brain.tier_for_parameters(
                 measured["parameters"])
             tier_source = "measured"
-        ctx, reserve = brain.BUDGETS[tier]
         ctx_len = None
         ceiling_note = ""
         # The header was already measured above — reusing it
@@ -775,23 +776,24 @@ def _route_for_file(filename, models_dir=None):
                         brain.apply_header_ceiling(tier, ctx_len))
                     if _dropped:
                         tier_source = tier_source + "+header"
-                    ctx, reserve = brain.BUDGETS[tier]
         except Exception:
             pass
         thinking = brain.is_thinking_model(key, filename)
-        if thinking:
-            reserve = brain.thinking_output_reserve(tier, ctx)
+        ctx, reserve, ctx_source = brain.capability_budget(
+            tier, context_length=ctx_len, model_key=key,
+            filename=filename, thinking=thinking)
         result = {
             "task": "chat", "slot": "brain", "model": key,
             "file": filename, "tier": tier, "thinking": thinking,
             "tier_source": tier_source,
-            "parameters_billions": None,
-            "architecture": None,
+            "parameters_billions": (round(measured["parameters"]/1e9,2) if measured.get("ok") else None),
+            "architecture": (measured.get("architecture") if measured.get("ok") else None),
             "context_length": ctx_len,
             "context": ctx, "output_reserve": reserve,
+            "context_source": ctx_source,
             "prompt_budget": ctx - reserve,
             "on_disk": entry,
-            "fallback_chain": [c[0] for c in brain.CHAINS["brain"]],
+            "fallback_chain": [],  # V40.32: no auto fallback
             "status": (f"picked {key} ({filename}), tier {tier}"),
         }
         if ceiling_note:
@@ -803,7 +805,7 @@ def _route_for_file(filename, models_dir=None):
 
 def picked_route(slot_key, models_dir=None):
     """The route for a slot's stored pick, or None when the
-    slot is on auto or the pick cannot be used (file gone,
+    slot has no pick or the pick cannot be used (file gone,
     bad header, too small, unmeasurable). A path pick (a file
     browsed from anywhere on the PC) is routed from the file
     itself, not from models/. For Vision the route carries
@@ -887,7 +889,7 @@ def _runner_refusal(slot_key, filename, models_dir=None, base=None):
                     "architecture is %s) — Vision needs a "
                     "Qwen-VL model with its mmproj (vision "
                     "projector). Pick one of the vision models, "
-                    "or leave Vision on auto." % arch)
+                    "or leave Vision unpicked." % arch)
         mmproj = _vision_mmproj_for_path(filename, models_dir)
         if not mmproj:
             return (f"That vision model needs its mmproj (vision "
@@ -901,7 +903,7 @@ def _runner_refusal(slot_key, filename, models_dir=None, base=None):
         return ("That file is not a vision model — Vision needs "
                 "a Qwen-VL model with its mmproj (vision "
                 "projector). Pick one of the vision models, or "
-                "leave Vision on auto.")
+                "leave Vision unpicked.")
     mmproj = brain.vision_mmproj(models_dir, entry[0])
     if not mmproj:
         return (f"Routed to {entry[0]} but its mmproj (vision "
@@ -938,7 +940,7 @@ def set_pick(slot_key, name, models_dir=None, base=None,
     self/model_picks.json. Other picks are kept as they are.
 
     ``name`` is a model file name (or a unique part of one);
-    "" or "auto" clears the pick, so the usual chain is used
+    "" clears the pick, so no brain runs until the user picks
     instead. A name that matches no file on disk is refused
     plainly and nothing changes; a Vision pick that cannot
     run on the recorded runner is refused plainly too (see
@@ -964,7 +966,7 @@ def set_pick(slot_key, name, models_dir=None, base=None,
                                base=base, hardware_probe=hardware_probe)
     wanted = (name or "").strip()
     stored = ""
-    if wanted and wanted.lower() != AUTO:
+    if wanted and wanted.lower() not in ("auto", AUTO.lower()):
         if is_path_pick(wanted):
             # A browsed file from anywhere on the PC: check
             # the file itself, not the models/ listing. The
@@ -1138,15 +1140,15 @@ def pick_status(slot_key, models_dir=None, base=None):
         if not pick:
             return {"slot": slot_key, "label": label, "pick": "",
                     "file": None, "route": None,
-                    "detail": "auto — the usual fallback chain."}
+                    "detail": "not picked yet — please pick a brain (Wren never auto-picks)."}
         non_brain = _non_brain_reason(
             Path(pick).name if is_path_pick(pick) else pick)
         if non_brain is not None:
             return {"slot": slot_key, "label": label, "pick": pick,
                     "file": None, "route": None,
-                    "detail": (non_brain + " The usual chain is "
-                               "used instead — set the slot back "
-                               "to auto.")}
+                    "detail": (non_brain + " No brain runs "
+                               "for this slot until you pick "
+                               "one — Wren never auto-switches.")}
         route = picked_route(slot_key, models_dir)
         if route is not None:
             if is_path_pick(pick):
@@ -1158,14 +1160,14 @@ def pick_status(slot_key, models_dir=None, base=None):
                     "file": pick, "route": route,
                     "detail": detail}
         if is_path_pick(pick):
-            detail = (f"your pick {pick} is not there any more — "
-                      f"the usual chain is used instead. Pick "
-                      f"another model, or set it back to auto.")
+            detail = (f"your pick {pick} is not there any more. "
+                      f"Wren has NOT switched to another brain — "
+                      f"please pick another model.")
         else:
             detail = (f"your pick {pick} is not on disk (or "
-                      f"could not be read) — the usual chain "
-                      f"is used instead. Pick another model, "
-                      f"or set it back to auto.")
+                      f"could not be read). Wren has NOT "
+                      f"switched to another brain — please "
+                      f"pick another model.")
         return {"slot": slot_key, "label": label, "pick": pick,
                 "file": None, "route": None,
                 "detail": detail}
@@ -1178,7 +1180,8 @@ def pick_status(slot_key, models_dir=None, base=None):
 
 
 def _brain1_route(models_dir=None):
-    """Brain 1's route: its pick when set, else the chain."""
+    """Brain 1's route: the user's pick, or no brain
+    (V40.32 — never auto-picked)."""
     route = picked_route("brain", models_dir)
     if route is not None:
         return route
@@ -1190,60 +1193,28 @@ def _brain1_route(models_dir=None):
 
 
 def _brain2_route(models_dir=None, brain1_file=None):
-    """Brain 2's route: its pick when set, else the critic
-    pick (the first different model). A critic that is the
-    same file as Brain 1 is no second brain at all — the
-    pass re-reads the same model, and that is reported as
-    such, not counted as a second brain. Returns None when
-    there is no second model."""
+    """Brain 2's route: ONLY the user's Brain 2 pick
+    (V40.32 — no auto-select, Bunny). No pick -> no Brain 2,
+    never an auto-chosen critic. A pick that is the same
+    file as Brain 1 is no second brain."""
     route = picked_route("brain2", models_dir)
-    if route is not None:
-        return route
-    try:
-        pick = brain.pick_critic("chat", models_dir)
-    except Exception:
+    if route is None:
         return None
-    if pick.get("weak_check"):
+    if brain1_file and (_route_identity(route) == brain1_file
+                        or route.get("file") == brain1_file):
         return None
-    critic = pick.get("critic") or {}
-    if not critic.get("model") or not critic.get("file"):
-        return None
-    # brain1_file is Brain 1's identity (its on-disk path, or
-    # its file name): the same file by another name is still
-    # the same model, and two different files that merely
-    # share a name are not.
-    if brain1_file and (_route_identity(critic) == brain1_file
-                        or critic.get("file") == brain1_file):
-        return None
-    return critic
+    return route
 
 
 def _brain3_route(models_dir=None, used_files=()):
-    """Brain 3's route: its pick when set, else the first
-    brain-chain model on disk that Brains 1 and 2 are not
-    already using. Returns None when there is no third
-    model."""
+    """Brain 3's route: ONLY the user's Brain 3 pick
+    (V40.32 — no auto-select). No pick -> no Brain 3."""
     route = picked_route("brain3", models_dir)
-    if route is not None:
-        return route
-    try:
-        found = brain.scan_models(models_dir) or {}
-    except Exception:
+    if route is None:
         return None
-    used = set(used_files or ())
-    for _key, filename, _size, _tier in brain.CHAINS["brain"]:
-        if filename not in found:
-            continue
-        # used_files holds identities (on-disk paths): the
-        # candidate's own path decides, not its bare name — a
-        # models/ file that shares a name with a browsed file
-        # elsewhere is a different file.
-        if found[filename]["path"] in used:
-            continue
-        route = _route_for_file(filename, models_dir)
-        if route is not None:
-            return route
-    return None
+    if _route_identity(route) in set(used_files or ()):
+        return None
+    return route
 
 
 def brains_status(models_dir=None, base=None, ram_gb=None):
@@ -1406,7 +1377,7 @@ def startup_load(models_dir=None, base=None, ram_gb=None,
     together — otherwise they stay picked-but-not-loaded until
     needed, and the report says so. A stored pick whose file
     has moved or been deleted is a plain note naming it (the
-    usual chain is used instead, as route() already does) —
+    no brain runs and the user is told plainly) —
     never a crash, never a block on starting. Master OFF or
     Master OFF means nothing is loaded at startup.
     Music/Picture picks are NOT pre-loaded here: those engines

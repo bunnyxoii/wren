@@ -1679,8 +1679,12 @@ def prompt_with_thread(prompt, query=None, switches=None,
             out = _history + "\n\n" + out
         try:
             from tools import history_search as _hs
+            _rt, _rc = _hs.recent_window_for_budget(
+                (_route or {}).get("prompt_budget")
+                if isinstance(_route, dict) else None)
             _recent = _hs.recent_turns_block(
-                log_path, current_text=query)
+                log_path, current_text=query,
+                max_turns=_rt, max_chars=_rc)
         except Exception:
             _recent = ""
         if _recent:

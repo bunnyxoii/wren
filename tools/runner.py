@@ -193,11 +193,24 @@ def continuations_for_reserve(output_reserve):
     """How many continuation legs a tier gets, from its output
     reserve alone (the only tier fact the runner sees). An
     explicit max_continuations still wins wherever the caller
-    passes one."""
+    passes one.
+
+    V40.32 (Bunny: large models think and hold as much as
+    they are capable of, no caps): a large-capability
+    reserve (>= 4096, which only a large/xlarge brain at
+    its own capability context gets) returns None —
+    continue until the brain is actually done. The loop
+    still stops honestly on empty/DONE/no-progress/failed
+    legs and on the owner's stop; there is no leg ceiling
+    cutting a big brain's answer off. Small reserves keep
+    their tier legs (weak-machine fallback)."""
     try:
-        return CONTINUATIONS_BY_RESERVE[int(output_reserve)]
-    except (KeyError, TypeError, ValueError):
+        reserve = int(output_reserve)
+    except (TypeError, ValueError):
         return MAX_CONTINUATIONS
+    if reserve >= 4096:
+        return None
+    return CONTINUATIONS_BY_RESERVE.get(reserve, MAX_CONTINUATIONS)
 # NO-TIMEOUT RULE (2026-11-08): the brain gets as long
 # as it needs to finish thinking — there is NO generation
 # timeout. A long answer on a slow model used to die by timeout
@@ -402,7 +415,7 @@ def is_cut_off(text, truncated=False, stop_type=None,
 # second defence lives: a reply that is ALL thinking is
 # continued into an answer (the think block is closed in
 # the prefill and the brain speaks from its own thinking),
-# up to two answer legs, instead of coming back empty.
+# continuing until it speaks, instead of coming back empty.
 # Only when the brain still says nothing after that is the
 # turn an honest think-only failure — never a faked reply.
 _THINK_BLOCK_RE = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>",
@@ -3921,7 +3934,8 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                              last.get("stop_type"),
                              last.get("model_output_tokens"),
                              output_reserve):
-                if continuations >= max_continuations:
+                if (max_continuations is not None
+                        and continuations >= max_continuations):
                     ran_out = True
                     ran_out_reason = (
                         "leg cap reached (%d continuations)"
@@ -4003,11 +4017,11 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
             # twin of generate_on_server): nothing spoken yet
             # and the brain was thinking — close the think
             # block in the prefill and let it speak from its
-            # own thinking, up to two legs, before calling
+            # own thinking, leg after leg until it speaks, before calling
             # the turn think-only. Nothing has been spoken,
             # so the answer leg cannot repeat a sentence.
             answer_legs = 0
-            while (grammar is None and answer_legs < 2
+            while (grammar is None
                    and not (merged or "").strip()
                    and (think.saw_think or has_thinking(raw_tail))):
                 reserve_a = answer_reserve(output_reserve, context)
@@ -4278,7 +4292,8 @@ def generate_on_server(handle, user_text, context, output_reserve,
                              total_elapsed)
             while is_cut_off(text, last.get("truncated"), last.get("stop_type"),
                              last.get("model_output_tokens"), output_reserve):
-                if continuations >= max_continuations:
+                if (max_continuations is not None
+                        and continuations >= max_continuations):
                     ran_out = True
                     ran_out_reason = (
                         "leg cap reached (%d continuations)"
@@ -4369,12 +4384,14 @@ def generate_on_server(handle, user_text, context, output_reserve,
             # (eos) or the continuation cap ran out mid-think.
             # Close the think block in the prefill and let the
             # brain speak from its own thinking, with real
-            # reply room (answer_reserve). Up to two legs (a
-            # brain may dive back into thinking once). A
+            # reply room (answer_reserve). No leg cap
+            # (V40.32): it continues until the brain speaks,
+            # stops, or a leg adds nothing. A
             # grammar call never gets this: its shape is
             # constrained and think markup cannot appear.
             answer_legs = 0
-            while (grammar is None and answer_legs < 2
+            _prev_answer_chunk = None
+            while (grammar is None
                    and is_think_only(text)):
                 reserve_a = answer_reserve(output_reserve, context)
                 cont_prompt, cont_err = _continuation_prompt(
@@ -4399,9 +4416,12 @@ def generate_on_server(handle, user_text, context, output_reserve,
                 if chunk.upper() in ("DONE", "DONE."):
                     leg_sizes.append(0)
                     break
-                if not chunk:
+                if not chunk or chunk == _prev_answer_chunk:
+                    # No progress: the same thinking again.
+                    # Honest stop, not a leg cap.
                     leg_sizes.append(0)
                     break
+                _prev_answer_chunk = chunk
                 # Close the think block in the record too, or
                 # the answer chunk joins INSIDE the unclosed
                 # thinking and still reads as nothing said.

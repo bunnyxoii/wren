@@ -384,6 +384,26 @@ RECENT_MAX_TURNS = 16
 RECENT_MAX_CHARS = 3600
 
 
+def recent_window_for_budget(prompt_budget):
+    """(max_turns, max_chars) for the recent-thread block.
+    V40.32 (no caps for large brains): the window scales
+    with the brain's actual prompt budget — a large brain
+    holds far more of the conversation itself instead of
+    a fixed 16 turns / 3600 chars. Weak budgets keep the
+    small window. The prompt trimmer remains the physical
+    safety net."""
+    try:
+        budget = int(prompt_budget or 0)
+    except Exception:
+        budget = 0
+    if budget <= 3600:
+        return RECENT_MAX_TURNS, RECENT_MAX_CHARS
+    # Thread may use up to a quarter of the prompt budget
+    # (chars ~= 4/token), turns to match.
+    max_chars = budget  # budget/4 tokens * 4 chars
+    return max(RECENT_MAX_TURNS, max_chars // 225), max_chars
+
+
 def recent_turns_block(chat_log_path, current_text=None,
                        max_turns=RECENT_MAX_TURNS,
                        max_chars=RECENT_MAX_CHARS):

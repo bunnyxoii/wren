@@ -43,7 +43,9 @@ def _route_for_file(filename, entry):
     except Exception:
         tier = "phone"
     try:
-        ctx, reserve = brain.BUDGETS[tier]
+        ctx, reserve, _src = brain.capability_budget(
+            tier, filename=filename,
+            thinking=brain.is_thinking_model(None, filename))
     except Exception:
         ctx, reserve = (1536, 512)
     return {"model": filename, "file": filename,
@@ -111,17 +113,11 @@ def thinker_model_choice(models_dir=None, switches=None):
         return {"model": None, "file": None, "route": None,
                 "reason": ("thinker_model %r is not on disk — pick a "
                            "model that is loaded." % wanted)}
-    try:
-        pick = brain.pick_critic("chat", models_dir)
-    except Exception as e:
-        return {"model": None, "file": None, "route": None,
-                "reason": "the second model could not be picked (%s)." % e}
-    critic = pick.get("critic") or {}
-    if not critic.get("model"):
-        return {"model": None, "file": None, "route": None,
-                "reason": "no second model file is on disk."}
-    return {"model": critic.get("model"), "file": critic.get("file"),
-            "route": critic, "reason": pick.get("reason", "")}
+    # V40.32: no auto-select — no thinker pick, no thinker.
+    return {"model": None, "file": None, "route": None,
+            "reason": ("no background-thinker brain picked — "
+                       "please pick one (Wren never "
+                       "auto-picks a brain).")}
 
 
 def list_thinker_candidates(models_dir=None):

@@ -12,8 +12,9 @@ The tree is the single view of every model this app can hold:
   8  Reasoner          GGUF  (reasoner chain — slow, careful derivation)
 
 Slot kinds:
-- GGUF: a fallback chain read from tools/brain.py CHAINS — the
-  chains are NEVER duplicated or rewritten here. Loading one
+- GGUF: the user's picked brain for that slot (V40.32 —
+  Wren never auto-picks); brain.CHAINS is only the guide's
+  recommendation catalogue, never duplicated here. Loading one
   starts its runner and holds it resident: a llama-server
   process (tools/runner.py), or a GPT4All instance when
   GPT4All is the installed runner (tools/gpt4all_backend.py);

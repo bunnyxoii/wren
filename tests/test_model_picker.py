@@ -71,13 +71,13 @@ class PickerTest(unittest.TestCase):
 
     def test_list_choices_disk_plus_auto(self):
         choices = model_picker.list_choices(self.models)
-        self.assertEqual(choices[0], "auto")
+        self.assertEqual(choices[0], model_picker.AUTO)
         self.assertEqual(choices[1:], sorted(
             [BRAIN_8B, BRAIN_3B, BRAIN_1B, CODER_FILE]))
 
     def test_list_choices_missing_dir_is_auto_only(self):
         self.assertEqual(model_picker.list_choices(
-            self.root / "no-such-dir"), ["auto"])
+            self.root / "no-such-dir"), [model_picker.AUTO])
 
     def test_set_and_get_pick_round_trip(self):
         result = model_picker.set_pick(
@@ -184,10 +184,11 @@ class PickerTest(unittest.TestCase):
         self.assertIsNotNone(route["context"])
 
     def test_route_honours_the_pick(self):
-        # Auto routes to the 8B (first in the chain); the pick
-        # moves it to the 1B.
+        # V40.32: no pick -> asks, never auto-routes; the
+        # user's pick is what runs.
         auto = brain.route("chat", self.models)
-        self.assertEqual(auto["file"], BRAIN_8B)
+        self.assertIsNone(auto["model"])
+        self.assertTrue(auto["needs_pick"])
         model_picker.set_pick("brain", BRAIN_1B, self.models)
         picked = brain.route("chat", self.models)
         self.assertEqual(picked["file"], BRAIN_1B)
@@ -204,11 +205,10 @@ class PickerTest(unittest.TestCase):
         self.assertEqual(routed["file"], BRAIN_3B)
 
     def test_draft_route_falls_back_smallest_first_with_no_pick(self):
-        # No brain pick stored: the draft chain runs as before —
-        # smallest first, so an unpicked machine never loads the
-        # big brain just to draft numbered steps.
+        # V40.32 user-pick law: no pick -> asks, no fallback.
         routed = brain.route("draft", self.models)
-        self.assertEqual(routed["file"], BRAIN_1B)
+        self.assertIsNone(routed["model"])
+        self.assertTrue(routed["needs_pick"])
 
     def test_status_covers_every_chain_slot(self):
         # V36 fix (Nov 18): status() crashed with KeyError
@@ -219,17 +219,19 @@ class PickerTest(unittest.TestCase):
         st = brain.status(self.models)
         self.assertIn("decide", st["slots"])
         self.assertIn("draft", st["slots"])
-        self.assertEqual(st["slots"]["decide"]["file"], BRAIN_1B)
-        self.assertEqual(st["slots"]["draft"]["file"], BRAIN_1B)
+        # V40.32: no picks -> no brain in any slot.
+        self.assertIsNone(st["slots"]["decide"]["model"])
+        self.assertIsNone(st["slots"]["draft"]["model"])
         self.assertEqual(set(st["slots"]), set(brain.CHAINS))
 
     def test_route_falls_back_on_a_stale_pick_and_says_so(self):
         model_picker.set_pick("brain", BRAIN_1B, self.models)
         (self.models / BRAIN_1B).unlink()
         routed = brain.route("chat", self.models)
-        self.assertEqual(routed["file"], BRAIN_8B)
+        # V40.32: NO silent switch to the 8B; plain error.
+        self.assertIsNone(routed["model"])
         self.assertIn(BRAIN_1B, routed["status"])
-        self.assertIn("not on disk", routed["status"])
+        self.assertIn("NOT switched", routed["status"])
 
     def test_three_brain_slots_pick_independently(self):
         model_picker.set_pick("brain", BRAIN_8B, self.models)
@@ -292,27 +294,23 @@ class PickerTest(unittest.TestCase):
             self.assertIn("only one brain", st["reason"])
 
     def test_brain2_auto_is_the_critic_pick(self):
-        # Auto Brain 2 is the critic pick: the first
-        # different-slot model — here the coder file, since
-        # the reasoner chain has nothing else on disk.
+        # V40.32: Brain 2 is pick-only; no auto critic pick.
         st = model_picker.brains_status(self.models, ram_gb=64.0)
         brain2 = st["brains"][1]
-        self.assertEqual(brain2["file"], CODER_FILE)
+        self.assertIsNone(brain2["file"])
         self.assertEqual(brain2["pick"], "")
 
     def test_brain3_auto_is_the_next_chain_model(self):
-        # Brain 1 takes the 8B, Brain 2 auto takes the coder
-        # file, so Brain 3 auto is the next brain-chain model
-        # not already used: the 3B.
+        # V40.32: Brain 3 is pick-only; no auto chain model.
         st = model_picker.brains_status(self.models, ram_gb=64.0)
         brain3 = st["brains"][2]
-        self.assertEqual(brain3["file"], BRAIN_3B)
+        self.assertIsNone(brain3["file"])
         self.assertEqual(brain3["pick"], "")
 
     def test_pick_status_plain_words(self):
         auto = model_picker.pick_status("coder", self.models)
         self.assertEqual(auto["pick"], "")
-        self.assertIn("auto", auto["detail"])
+        self.assertIn("never auto-picks", auto["detail"])
         model_picker.set_pick("coder", CODER_FILE, self.models)
         picked = model_picker.pick_status("coder", self.models)
         self.assertEqual(picked["file"], CODER_FILE)
@@ -320,7 +318,7 @@ class PickerTest(unittest.TestCase):
         (self.models / CODER_FILE).unlink()
         stale = model_picker.pick_status("coder", self.models)
         self.assertIn("not on disk", stale["detail"])
-        self.assertIn("usual chain", stale["detail"])
+        self.assertIn("NOT switched", stale["detail"])
 
     def test_picker_rows_cover_brains_and_slots(self):
         keys = [r["key"] for r in model_picker.PICKER_ROWS]
@@ -593,7 +591,7 @@ class BrowseAndStartupTest(unittest.TestCase):
         status = model_picker.pick_status("brain", self.models)
         self.assertIn("is not there any more", status["detail"])
         self.assertIn(str(self.ext_file), status["detail"])
-        self.assertIn("usual chain", status["detail"])
+        self.assertIn("NOT switched", status["detail"])
         # Re-picking the gone file refuses, naming the path.
         result = model_picker.set_pick(
             "brain", str(self.ext_file), self.models)
@@ -641,11 +639,10 @@ class BrowseAndStartupTest(unittest.TestCase):
         report = model_picker.startup_load(
             self.models, ram_gb=64.0, loader=load,
             switches={"master": True})
-        # The chain model still loads first — the note is the
-        # honest part, and startup is never blocked. (Brains 2
-        # and 3 are on auto here, so they load after it.)
-        self.assertEqual(report["loaded"][0]["slot"], "brain")
-        self.assertEqual(seen[0], BRAIN_8B)
+        # V40.32: picked brain missing -> NOTHING auto-loads;
+        # the note says so plainly, startup never crashes.
+        self.assertEqual(report["loaded"], [])
+        self.assertEqual(seen, [])
         notes = " ".join(report["notes"])
         self.assertIn(str(self.ext_file), notes)
         self.assertIn("is not there any more", notes)

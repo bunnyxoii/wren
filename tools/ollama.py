@@ -268,7 +268,8 @@ def _generate_locked(model, user_text, url=None, max_tokens=None,
         # (bounded) instead of an empty-reply failure.
         thinking = (msg.get("thinking") or "").strip()
         if not chunk and thinking and not text \
-                and continuations < max_continuations + 2:
+                and (max_continuations is None
+                     or continuations < max_continuations + 2):
             messages.append({"role": "assistant",
                              "content": "<think>" + thinking
                              + "\n</think>"})
@@ -281,7 +282,8 @@ def _generate_locked(model, user_text, url=None, max_tokens=None,
             leg_sizes.append(0)
             continue
         if chunk and runner.is_think_only(chunk) and not text \
-                and continuations < max_continuations + 2:
+                and (max_continuations is None
+                     or continuations < max_continuations + 2):
             messages.append({"role": "assistant",
                              "content": runner.close_think_block(
                                  chunk)})
@@ -321,7 +323,8 @@ def _generate_locked(model, user_text, url=None, max_tokens=None,
                 predicted_n=data.get("eval_count"),
                 output_reserve=max_tokens):
             break
-        if continuations >= max_continuations:
+        if (max_continuations is not None
+                and continuations >= max_continuations):
             ran_out = True
             break
         messages.append({"role": "assistant",

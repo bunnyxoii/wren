@@ -47,17 +47,25 @@ def _models(tmp_path, names):
 # --- 4B starter routing (weak-machine fallback) ---------------------
 
 def test_4b_only_routes_as_main_brain(tmp_path):
-    route = brain.route("chat", _models(tmp_path, [FOUR_B]))
+    # V40.32 user-pick law: no pick -> asks; user picks 4B.
+    from tools import model_picker
+    models = _models(tmp_path, [FOUR_B])
+    assert brain.route("chat", models)["model"] is None
+    model_picker.set_pick("brain", FOUR_B, models)
+    route = brain.route("chat", models)
     assert route["model"] == "qwen35-4b-abliterated"
     assert route["tier"] == "small"
     assert route["thinking"] is True
-    # Thinking reserve: reasoning + reply, not the plain 512.
-    assert route["output_reserve"] == 1024
-    assert route["prompt_budget"] == route["context"] - 1024
+    # V40.32 no caps: full capability context + scaled reserve.
+    assert route["context"] == 131072
+    assert route["output_reserve"] == 131072 // 4
+    assert route["prompt_budget"] == route["context"] - route["output_reserve"]
 
 
 def test_4b_only_decide_and_draft_route(tmp_path):
+    from tools import model_picker
     models = _models(tmp_path, [FOUR_B])
+    model_picker.set_pick("brain", FOUR_B, models)
     assert brain.route("decide", models)["model"] == \
         "qwen35-4b-abliterated"
     assert brain.route("draft", models)["model"] == \
@@ -65,26 +73,38 @@ def test_4b_only_decide_and_draft_route(tmp_path):
 
 
 def test_4b_never_outranks_larger_brain(tmp_path):
-    route = brain.route("chat", _models(tmp_path, [FOUR_B, EIGHT_B]))
-    assert route["model"] == "dolphin-8b"
+    # V40.32: no auto ranking either way — user's pick runs.
+    from tools import model_picker
+    models = _models(tmp_path, [FOUR_B, EIGHT_B])
+    model_picker.set_pick("brain", FOUR_B, models)
+    route = brain.route("chat", models)
+    assert route["model"] == "qwen35-4b-abliterated"
 
 
 def test_largest_brain_wins(tmp_path):
+    from tools import model_picker
     models = _models(tmp_path, [FOUR_B, EIGHT_B, FOURTEEN_B,
                                 TWENTYFOUR_B])
+    model_picker.set_pick("brain", TWENTYFOUR_B, models)
     route = brain.route("chat", models)
     assert route["model"] == "dolphin-24b-venice-iq3"
     assert route["tier"] == "xlarge"
-    assert route["context"] == 20480
+    # V40.32: no caps — the 24B runs at its own capability
+    # context (known-model table; fake header declares none).
+    assert route["context"] == 131072
 
 
 def test_14b_thinking_brain_large_tier_reserve(tmp_path):
-    route = brain.route("chat", _models(tmp_path, [FOURTEEN_B,
-                                                   EIGHT_B]))
+    from tools import model_picker
+    models = _models(tmp_path, [FOURTEEN_B, EIGHT_B])
+    model_picker.set_pick("brain", FOURTEEN_B, models)
+    route = brain.route("chat", models)
     assert route["model"] == "qwen3-14b-abliterated"
     assert route["tier"] == "large"
     assert route["thinking"] is True
-    assert route["output_reserve"] == 2048
+    # V40.32 no caps: reserve scales with capability.
+    assert route["context"] == 131072
+    assert route["output_reserve"] == 131072 // 4
 
 
 def test_xlarge_tier_for_20b_plus():
@@ -175,10 +195,12 @@ class ThinkOnlyContinuationTestCase(unittest.TestCase):
         self.assertTrue(runner.visible_text(out["text"]))
 
     def test_still_think_only_is_honest_not_faked(self):
+        # V40.32: no answer-leg cap — it keeps trying until
+        # the brain repeats itself (no progress), then honest.
         out, fake = self._run([
             _chunk("<think>one</think>"),
-            _chunk("<think>two</think>"),
-            _chunk("<think>three</think>"),
+            _chunk("<think>one</think>"),
+            _chunk("<think>one</think>"),
         ])
         self.assertTrue(out["think_only"])
         self.assertEqual(runner.visible_text(out["text"]), "")

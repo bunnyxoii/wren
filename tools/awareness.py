@@ -266,7 +266,7 @@ class AwarenessLoop:
         if self._thread: self._thread.join(timeout=2)
         return True
 
-def prompt_block(base=None, switches=None, max_age_s=300):
+def prompt_block(base=None, switches=None, max_age_s=300, include_opinions=True):
     if not awareness_on(switches if isinstance(switches,dict) else {}): return ""
     parts=[]
     try:
@@ -276,7 +276,7 @@ def prompt_block(base=None, switches=None, max_age_s=300):
             lw=st.get("last_wandering") or {}
             if lw.get("thought"): parts.append("A thought you had on your own ("+str(lw.get("topic_kind",""))+"): "+str(lw["thought"])[:400])
     except Exception: pass
-    ops=current_opinions(base)[-5:]
+    ops=current_opinions(base)[-5:] if include_opinions else []  # V40.32: talk paths carry opinions once, via stored_self
     if ops:
         parts.append("Your own opinions so far (formed by your own thinking; they can change as you learn):\n"+
             "\n".join("- %s: %s (%s)"%(o.get("topic",""),o.get("opinion",""),o.get("reasons","")) for o in ops)[:1200])

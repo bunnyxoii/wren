@@ -143,12 +143,27 @@ able to use tools (function calling / structured output).
 | WORKSTATION only | Dolphin 24B | `bartowski/Dolphin3.0-Llama3.1-24B-GGUF` (family pattern; verify file list) | 14.33 GB | ~20 GB | no / no / no / batch–overnight |
 | NOT recommended | Dolphin 70B | Family exists, ~42.5 GB Q4 | 42.52 GB | 48 GB+ | no on any machine Bunny owns — listed so nobody downloads it by mistake |
 
-Fallback chain (BRAIN): 24B Venice → Qwen3-14B abliterated →
-Dolphin 8B → 4B starter → rule tools (no brain). Larger brains
-are the recommended main path; the 4B starter is a weak-machine
-fallback only, and it never outranks a larger brain on disk.
-(V40.31. A Models-tab pick overrides the chain — pick a smaller
-brain by hand if a big file is too much for your machine.)
+You pick the brains (V40.32): Wren never auto-picks a brain
+and never auto-switches to another one. Pick each slot's brain
+in the Models tab — main, Programming, Security, Vision,
+Reasoner, Brain 2/3, background thinker — and the pick stays
+picked across restarts. If you have not picked yet, Wren asks
+you to pick. If your picked brain is missing or does not work
+right, Wren tells you plainly and lets you choose what to do;
+it does not switch brains on its own, because a different
+brain is a different mind in the seat. The lists in this guide
+are recommendations for what to download, never an automatic
+choice. Larger brains are the recommended main path.
+Whatever model you pick runs to its full potential, with no
+caps (V40.32): its own declared context, thinking/reply room
+scaled to that, long answers continuing until the brain is
+done, memory/thread retrieval scaled to what it can hold —
+large or small, with no shrinking to be safe for weak
+machines. If something physically fails, that failure is said
+plainly and you decide; nothing is silently capped or
+switched. A small brain also checks its stored stuff (self,
+opinions, important/need, lived episodes, lessons) and thinks
+and feels from that.
 If no GGUF is in `models/`, `brain status` says
 "brain loaded: NO — rule tools only" and `talk` says so too.
 It never pretends a reply came from a model that is not loaded.

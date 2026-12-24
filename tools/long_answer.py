@@ -32,10 +32,12 @@ import re
 # A reply under this fraction of an explicit target is
 # "stopped early", not "close enough".
 _SHORT_FRACTION = 0.65
-# Expansion legs: each is a full brain generation. Three
-# legs at a few hundred words each cover a 1200-word ask
-# from a 283-word start; more would be padding-chasing.
-_MAX_LEGS = 3
+# Expansion legs: each is a full brain generation. V40.32
+# (Bunny: no caps): there is NO leg ceiling — expansion
+# continues until the owner's asked-for length is met or
+# a leg adds nothing real (the no-progress break below).
+# A brain that keeps making real progress toward what
+# was asked is never cut off by a count.
 # A leg adding fewer words than this is no progress.
 _MIN_PROGRESS_WORDS = 40
 
@@ -89,8 +91,7 @@ def expand_if_short(user_text, reply, generate_fn):
         if _words(text) >= target * _SHORT_FRACTION:
             return reply, 0
         legs = 0
-        while legs < _MAX_LEGS and \
-                _words(text) < target * _SHORT_FRACTION:
+        while _words(text) < target * _SHORT_FRACTION:
             remaining = target - _words(text)
             prompt = (
                 "You are Wren, continuing your own answer. "

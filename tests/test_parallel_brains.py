@@ -600,6 +600,9 @@ def _decider_setup(tmp_root, names):
     when done."""
     from test_model_picker import make_models_dir as _mk
     models = _mk(tmp_root, names)
+    # V40.32: user picks the decider brain (first named).
+    if names:
+        model_picker.set_pick("brain", names[0], models)
     real_check = runner.check_model_file
 
     def _fake_check(path):

@@ -452,6 +452,9 @@ class GgufMeasurementTestCase(unittest.TestCase):
                     pass
                 return real_check(path)
 
+            from tools import model_picker
+            model_picker.set_pick(
+                "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", d)
             with mock.patch.object(runner, "check_model_file",
                                    side_effect=_fake):
                 r = brain.route("chat", d)
@@ -471,13 +474,17 @@ class GgufMeasurementTestCase(unittest.TestCase):
             d.mkdir()
             os.symlink(str(src),
                        d / "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf")
+            from tools import model_picker
+            model_picker.set_pick(
+                "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", d)
             r = brain.route("chat", d)
             self.assertEqual(r["model"], "dolphin-1b")
             self.assertEqual(r["tier"], "phone")
             self.assertEqual(r["tier_source"], "measured")
             self.assertEqual(r["parameters_billions"], 1.24)
-            self.assertEqual(r["context"], 1536)
-            self.assertEqual(r["output_reserve"], 512)
+            # V40.32 no caps: 1B at its full declared context.
+            self.assertEqual(r["context"], 131072)
+            self.assertEqual(r["output_reserve"], 131072 // 8)
 
     def test_gguf_header_returns_context_and_quantisation(self):
         # Fixer #2: the header reader reports the file's own
@@ -555,6 +562,9 @@ class GgufMeasurementTestCase(unittest.TestCase):
             d.mkdir()
             os.symlink(str(src),
                        d / "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf")
+            from tools import model_picker
+            model_picker.set_pick(
+                "brain", "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf", d)
             r = brain.route("chat", d)
             self.assertEqual(r["model"], "dolphin-8b")
             self.assertEqual(r["tier"], "medium")
@@ -774,15 +784,18 @@ class BrainGenerateTestCase(unittest.TestCase):
                 return {"ok": True, "text": "a finished answer.",
                         "truncated": False}
 
+            from tools import model_picker
+            model_picker.set_pick(
+                "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", d)
             with mock.patch("tools.runner.generate_with_server",
                             fake_runner):
                 out = brain.generate("chat", "List the parts.",
                                      models_dir=d)
             self.assertTrue(out["ok"])
-            # The phone tier's full 512-token reserve — not the
-            # old 200-token talk cap.
-            self.assertEqual(seen["reserve"], 512)
-            self.assertEqual(seen["context"], 1536)
+            # V40.32 no caps: full declared context + scaled
+            # reserve, even for the 1B.
+            self.assertEqual(seen["reserve"], 131072 // 8)
+            self.assertEqual(seen["context"], 131072)
 
 
 class NoTimeoutTestCase(unittest.TestCase):

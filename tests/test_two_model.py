@@ -42,6 +42,12 @@ def _fake_models_dir(root):
     for name in ("Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
                  "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf"):
         make_fake_gguf(models / name, FAKE_SIZES[name])
+    # V40.32 user-pick law: the user picks brain + thinker.
+    from tools import model_picker
+    model_picker.set_pick(
+        "brain", "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf", models)
+    model_picker.set_pick(
+        "brain2", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", models)
     return models
 
 
@@ -147,9 +153,11 @@ class TestRamGate(unittest.TestCase):
                                    return_value=4.0), \
                     mock.patch.object(brain, "pick_critic",
                                       return_value=fake_pick):
-                st = twomod.status(models_dir=models,
-                                   switches={"two_model": True,
-                                             "master": True})
+                st = twomod.status(
+                    models_dir=models,
+                    switches={"two_model": True, "master": True,
+                              "thinker_model":
+                              "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"})
         self.assertEqual(st["mode"], "sequential")
         self.assertIn("does not fit", st["reason"])
         self.assertTrue(st["on"])
@@ -161,8 +169,11 @@ class TestRamGate(unittest.TestCase):
         # brain files on disk.
         with tempfile.TemporaryDirectory() as tmp:
             models = _fake_models_dir(tmp)
-            st = twomod.status(models_dir=models,
-                               switches={"two_model": False})
+            st = twomod.status(
+                models_dir=models,
+                switches={"two_model": False,
+                          "thinker_model":
+                          "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"})
         self.assertIn("parallel", st)
         self.assertIn("capabilities", st["parallel"])
         self.assertFalse(st["parallel"]["any_enabled"])
@@ -511,8 +522,8 @@ class TestExplicitThinkerPickRoute(unittest.TestCase):
                 "Dolphin3.0-Llama3.2-1B-thinker-Q4_K_M.gguf")
             # Everything _run_single_pass reads.
             self.assertEqual(route["tier"], "phone")
-            self.assertEqual(route["context"], 1536)
-            self.assertEqual(route["output_reserve"], 512)
+            self.assertEqual(route["context"], 131072)  # V40.32 no caps
+            self.assertEqual(route["output_reserve"], 131072//8)
             self.assertEqual(route["prompt_budget"], 1024)
             self.assertIn("path", route["on_disk"])
         finally:

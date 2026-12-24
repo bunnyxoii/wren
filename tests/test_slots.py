@@ -58,6 +58,27 @@ def make_models_dir(root, names):
     d = Path(root) / "models"
     for name in names:
         make_fake_gguf(d / name, FAKE_MODELS[name])
+    # V40.32 user-pick law: the user picks each slot's brain.
+    from tools import model_picker
+    for name in names:
+        low = name.lower()
+        slot = ("vision" if "vl" in low else
+                "coder" if "coder" in low else
+                "reasoner" if "r1" in low or "reason" in low else
+                "security" if "security" in low else "brain")
+        result = model_picker.set_pick(slot, name, d)
+        if not result.get("ok"):
+            # e.g. vision pick whose mmproj is not there yet:
+            # store the user's pick directly (picked first,
+            # projector missing is the load-time refusal).
+            import json as _json
+            picks_path = d.parent / "self" / "model_picks.json"
+            picks_path.parent.mkdir(parents=True, exist_ok=True)
+            picks = {}
+            if picks_path.exists():
+                picks = _json.loads(picks_path.read_text())
+            picks[slot] = name
+            picks_path.write_text(_json.dumps(picks))
     return d
 
 
@@ -314,7 +335,7 @@ class RegistryTestCase(unittest.TestCase):
         rows = {r["key"]: r for r in slots.list_slots(
             models_dir=self.empty_models, switches_path=self.sw)}
         self.assertEqual(rows["brain"]["status"], "missing_model")
-        self.assertIn("NO BRAIN LOADED", rows["brain"]["detail"])
+        self.assertIn("picked yet", rows["brain"]["detail"])
         self.assertEqual(rows["vision"]["status"], "missing_model")
 
     def test_gguf_waiting_when_model_on_disk_no_server(self):
@@ -563,7 +584,7 @@ class LoadReleaseTestCase(unittest.TestCase):
             ok, detail = slots.load_slot("coder", models_dir=empty,
                                          switches_path=self.sw)
         self.assertFalse(ok)
-        self.assertIn("NO BRAIN LOADED", detail)
+        self.assertIn("picked yet", detail)
         self.assertEqual(self.fake.started, [])
 
     def test_vision_load_refuses_without_mmproj(self):

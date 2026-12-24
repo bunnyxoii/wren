@@ -308,6 +308,98 @@ BUDGETS = {
     "xlarge": (20480, 1536),
 }
 
+# V40.32 (Bunny, Dec 23 2026 23:51 CST): "the large models
+# [need] to be able to think and hold as much as they are
+# capable of with no caps for sure!" BUDGETS above are now
+# only the weak-machine / unknown-model floor. A large or
+# xlarge brain runs at ITS OWN capability: the context its
+# GGUF header declares (<arch>.context_length, read by
+# gguf_parameter_count), or — when the header cannot be
+# read — this labelled known-model table. The output
+# reserve scales with that capability (thinking brains get
+# a quarter of the context to think + speak in, others an
+# eighth), never a fixed tier ceiling. The only honest
+# limits left are physical: if the machine cannot hold the
+# KV cache for the full context, the server start fails
+# plainly / auto-fit splits across card+CPU and the route
+# status says the capability it asked for — nothing is
+# silently capped down here.
+KNOWN_CONTEXT_LENGTHS = {
+    # Mistral-Small-24B class (Venice editions): 128k trained.
+    "dolphin-24b-venice": 131072,
+    "dolphin-24b-venice-iq3": 131072,
+    # Qwen3-14B: 128k trained.
+    "qwen3-14b-abliterated": 131072,
+    # DeepSeek-R1 distills (Qwen2.5 base): 128k trained.
+    "r1-14b-abliterated": 131072,
+    "r1-14b-abliterated-mradermacher": 131072,
+    "r1-14b-uncensored-bartowski": 131072,
+    "r1-14b": 131072,
+    # Qwen2.5-Coder-14B: 128k trained.
+    "qwen-coder-14b": 131072,
+}
+# Name signs for an owner-picked / Ollama large brain whose
+# header was not read. Labelled estimates, generous on
+# purpose (Bunny: no caps) — a header value always wins.
+_KNOWN_CONTEXT_SIGNS = (
+    ("24b", 131072), ("32b", 131072), ("30b", 131072),
+    ("70b", 131072), ("14b", 131072), ("8b", 131072),
+    ("7b", 131072), ("4b", 131072), ("3b", 131072),
+    ("1b", 131072),
+)
+
+
+def capability_budget(tier, context_length=None, model_key=None,
+                      filename=None, thinking=False):
+    """(context, output_reserve, source) for one brain.
+
+    Large/xlarge: the model's own capability, no tier cap.
+    context = declared GGUF context_length, else the
+    known-model table, else the tier budget (source says
+    which, plainly). Reserve scales with capability.
+    Phone/small/medium keep their tier budgets — weak
+    machines keep weak-machine fallbacks, and a small brain
+    instead checks its stored self (tools/stored_self.py).
+    Never raises."""
+    base_ctx, base_reserve = BUDGETS.get(tier, (4096, 512))
+    # V40.32 clarified (Bunny Dec 23 23:54): do not design
+    # around machine memory limits — WHATEVER model the
+    # user picked runs to its full potential, large or
+    # small, no caps on any of them. Tier budgets are only
+    # the unknown-capability floor below.
+    capability = None
+    source = None
+    try:
+        if context_length and int(context_length) > base_ctx:
+            capability = int(context_length)
+            source = "model's own declared context (GGUF header)"
+    except Exception:
+        capability = None
+    if capability is None and model_key in KNOWN_CONTEXT_LENGTHS:
+        capability = KNOWN_CONTEXT_LENGTHS[model_key]
+        source = "known-model table (header unread; labelled)"
+    if capability is None:
+        name = str(filename or model_key or "").lower()
+        for sign, ctx in _KNOWN_CONTEXT_SIGNS:
+            if sign in name:
+                capability = ctx
+                source = ("known-model name sign %s "
+                          "(labelled estimate)" % sign)
+                break
+    if capability is None or capability <= base_ctx:
+        reserve = (thinking_output_reserve(tier, base_ctx)
+                   if thinking else base_reserve)
+        return base_ctx, reserve, "tier budget (capability unknown)"
+    if thinking:
+        reserve = max(THINKING_RESERVES.get(tier, 2048),
+                      capability // 4)
+    else:
+        reserve = max(base_reserve, capability // 8)
+    # The prompt keeps at least half the context; the brain
+    # stops when it is done, the reserve is room, not a quota.
+    reserve = min(reserve, capability // 2)
+    return capability, reserve, source
+
 # Thinking brains (V40.31): models whose private reasoning
 # arrives in <think> blocks / reasoning_content and can eat
 # the whole output reserve before a word is spoken (local
@@ -426,10 +518,26 @@ TALK_MEMORY_TOP_K = {"phone": 1, "small": 8, "medium": 8,
 
 
 def talk_memory_top_k(route):
-    """Retrieved-memory count for a talk turn from the route's
-    tier. An unknown or missing tier fails safe to 3, the
-    count talk used before this change."""
-    return TALK_MEMORY_TOP_K.get((route or {}).get("tier"), 3)
+    """Retrieved-memory count for a talk turn. V40.32 (no
+    caps for large brains): the count scales with the
+    route's actual prompt budget — roughly one memory row
+    per 512 prompt tokens, relevance-ordered by the
+    retriever, with the prompt trimmer as the physical
+    safety net — instead of a fixed count ceiling that
+    dropped what matters on a brain that could hold far
+    more. Weak tiers keep their small counts. An unknown
+    tier fails safe to 3."""
+    route = route or {}
+    tier = route.get("tier")
+    base = TALK_MEMORY_TOP_K.get(tier, 3)
+    if True:  # every size: retrieval scales, no count cap
+        try:
+            budget = int(route.get("prompt_budget") or 0)
+        except Exception:
+            budget = 0
+        if budget:
+            return max(base, budget // 512)
+    return base
 
 
 # --- V40.28 THREAD prompt-budget reserve -------------------------------
@@ -1182,273 +1290,93 @@ def _route_file_ok(path):
         return False
 
 
-def route(task, models_dir=None):
-    """Route a task to a model slot. Returns a dict with:
-    task, slot, model (or None), fallback chain, and an honest status.
-    If no model in the chain is on disk, model is None and the
-    caller MUST use rule tools and say no brain is loaded."""
-    slot = TASK_SLOTS.get(task, "brain")
-    chain = CHAINS[slot]
-    found = scan_models(models_dir)
-    # The owner's slot pick (tools/model_picker.py, Models tab)
-    # wins over the chain: a pick names the file, and the pick
-    # is what runs. A stored pick whose file is gone or unread
-    # falls through to the chain, and the status says so
-    # plainly instead of hiding the stale pick. With no pick
-    # stored this changes nothing — the chain runs as before.
-    stale_note = ""
-    try:
-        from tools import model_picker as _picker
-        if _picker.get_pick(slot, models_dir=models_dir):
-            picked = _picker.picked_route(slot, models_dir)
-            if picked is not None:
-                return picked
-            stale_note = (
-                " — your pick %s is not on disk (or could not be "
-                "read), so the usual chain is used instead."
-                % _picker.get_pick(slot, models_dir=models_dir))
-    except Exception:
-        stale_note = ""
-    if slot == "decide":
-        # Trained decide brain (Nov 23): the live adapter's
-        # exported GGUF runs the decide slot ONLY when the
-        # owner picked it — Bunny, Nov 23: the user picks a
-        # brain, there is no set brain. The Main-brain pick
-        # names the trained file when the pick resolves to
-        # the live exported GGUF; anything else — no pick, a
-        # pick of another brain, a stale pick of an older
-        # export — falls through to the chain below,
-        # smallest-first as always. (There is no decide pick:
-        # model_picker has no decide slot, so the Main-brain
-        # pick is the pick that gates decide.) Anything
-        # missing, unreadable, or failing the launch verdict
-        # falls through to the chain too — the stock path is
-        # never broken by the export, and a machine with no
-        # trained brain behaves exactly as before.
-        try:
-            from tools import ml_export as _export
-            trained = _export.active_exported_brain(
-                base=_record_base(models_dir))
-        except Exception:
-            trained = None
-        if trained:
-            tpath = trained.get("path", "")
-            # The pick gates it: only a Main-brain pick that
-            # resolves to this exact file runs the trained
-            # brain here. picked_route() is the authority on
-            # what the pick runs (whole file, measurable);
-            # comparing its path to the live export keeps a
-            # stale pick of an older export out of decide.
-            try:
-                from tools import model_picker as _picker
-                _picked = _picker.picked_route(
-                    "brain", models_dir)
-            except Exception:
-                _picked = None
-            if (_picked is not None
-                    and (_picked.get("on_disk") or {}).get("path")
-                    == tpath
-                    and _route_file_ok(tpath)):
-                tname = Path(tpath).name
-                try:
-                    tsize = Path(tpath).stat().st_size
-                except OSError:
-                    tsize = 0
-                measured = gguf_parameter_count(tpath)
-                if measured.get("ok"):
-                    ttier = tier_for_parameters(
-                        measured["parameters"])
-                    ttier_source = "trained+measured"
-                    tparams = round(
-                        measured["parameters"] / 1e9, 2)
-                    tarch = measured.get("architecture")
-                    tctx = measured.get("context_length")
-                else:
-                    # A 1B decide brain that cannot be measured
-                    # is still a 1B decide brain: the chain tier
-                    # stands, and the status says the count
-                    # could not be read.
-                    ttier = "phone"
-                    ttier_source = "trained"
-                    tparams = None
-                    tarch = None
-                    tctx = None
-                tctx_len, treserve = BUDGETS[ttier]
-                return {
-                    "task": task, "slot": slot,
-                    "model": "dolphin-1b-trained",
-                    "file": tname, "tier": ttier,
-                    "tier_source": ttier_source,
-                    "parameters_billions": tparams,
-                    "architecture": tarch,
-                    "context_length": tctx,
-                    "context": tctx_len,
-                    "output_reserve": treserve,
-                    "prompt_budget": tctx_len - treserve,
-                    "on_disk": {
-                        "path": tpath, "bytes": tsize,
-                        "gb": round(tsize / 1024 ** 3, 2),
-                        "header": read_gguf_header(tpath)},
-                    "fallback_chain": [c[0] for c in chain],
-                    "status": (
-                        "routed to dolphin-1b-trained (%s), tier "
-                        "%s — trained decide brain (adapter %s, "
-                        "exported %s)"
-                        % (tname, ttier,
-                           trained.get("adapter_id", ""),
-                           trained.get("date", "")))
-                        + stale_note,
-                }
-    if slot == "draft":
-        # V36, day test Nov 18: drafting a plan is real work, not
-        # just a format — the 1B drafts steps that name nothing
-        # ("Open the garden", "Download the file shopping_list.txt"
-        # with no address) and the job fails. The owner's chosen
-        # brain drafts instead when one is picked: the pick is
-        # what runs, the same rule as every other slot. The
-        # smallest-first chain below is only the fallback for a
-        # machine with no brain pick stored (the original thrash
-        # case — no pick, 8B-first chain, 5.4 GB server).
-        try:
-            from tools import model_picker as _picker
-            if _picker.get_pick("brain", models_dir=models_dir):
-                picked = _picker.picked_route("brain", models_dir)
-                if picked is not None:
-                    return picked
-        except Exception:
-            pass
-    for key, filename, size_gb, tier in chain:
-        # The file's own verdict decides (V32, RAM sweep): the
-        # old rule — header magic plus at least half the
-        # expected size — let a 55% file with a sound header
-        # route and then die in the server, while a 45% file
-        # with a sound header never got tried at all. The
-        # launch verdict (magic, whole header, tail,
-        # fingerprint) is the routing verdict now, so routing
-        # and launching can never disagree about a file.
-        if (filename in found and found[filename]["header"].get("ok")
-                and _route_file_ok(found[filename]["path"])):
-            # Tier from MEASUREMENT, not the filename: the
-            # parameter count is summed from the file's own GGUF
-            # tensor table (see gguf_parameter_count). A
-            # differently-sized file under the same name re-tiers
-            # instead of inheriting the chain's tier. When the
-            # table cannot be parsed (a fake or corrupt file),
-            # the chain tier stands and tier_source says so.
-            # The chains themselves are unchanged — the free
-            # models only, no route ever moves to a restricted
-            # model.
-            measured = gguf_parameter_count(found[filename]["path"])
-            if measured["ok"]:
-                tier = tier_for_parameters(measured["parameters"])
-                tier_source = "measured"
-                params_b = round(measured["parameters"] / 1e9, 2)
-                arch = measured.get("architecture")
-                # Header ceiling (research note #34, fixer #2):
-                # the tier is the minimum of the measured tier
-                # and the tier the file's own declared context
-                # allows. A file declaring less context than its
-                # tier needs drops a tier, and the status says so
-                # plainly. Deliberately NO hardware-RAM min here:
-                # the machine's RAM tier would demote the 8B to
-                # small on the 7.7 GB sandbox, where it provably
-                # runs at medium (day-2 log) — RAM decides
-                # whether a model can be held at all (the
-                # multi-model hold/swap decision), never the
-                # tier a loaded model runs at.
-                ctx_len = measured.get("context_length")
-                ceiling_note = ""
-                if ctx_len:
-                    tier, dropped, ceiling_note = apply_header_ceiling(
-                        tier, ctx_len)
-                    if dropped:
-                        tier_source = "measured+header"
-            else:
-                tier_source = "chain"
-                params_b = None
-                arch = None
-                ctx_len = None
-                ceiling_note = ""
-            ctx, reserve = BUDGETS[tier]
-            # V40.31: a thinking brain's reserve carries its
-            # private reasoning PLUS the spoken reply, so the
-            # thinking cannot eat the whole budget and leave
-            # an empty reply. The prompt budget shrinks by the
-            # same amount — the trimmer sheds static context
-            # first, the thread stays reserved.
-            thinking = is_thinking_model(key, filename)
-            if thinking:
-                reserve = thinking_output_reserve(tier, ctx)
-            result = {
-                "task": task, "slot": slot, "model": key,
-                "file": filename, "tier": tier,
-                "thinking": thinking,
-                "tier_source": tier_source,
-                "parameters_billions": params_b,
-                "architecture": arch,
-                "context_length": ctx_len,
-                "context": ctx, "output_reserve": reserve,
-                "prompt_budget": ctx - reserve,
-                "on_disk": found[filename],
-                "fallback_chain": [c[0] for c in chain],
-                "status": f"routed to {key} ({filename}), tier {tier}",
-            }
-            if ceiling_note:
-                result["status"] += " — " + ceiling_note
-            if slot == "vision":
-                # Phase 6: a routed vision model without its mmproj
-                # cannot see. Say so in the route itself, instead of
-                # letting "routed to qwen2vl-7b" imply vision works.
-                mmproj = vision_mmproj(models_dir, key)
-                result["mmproj"] = mmproj
-                if mmproj:
-                    result["status"] += f", mmproj present: {mmproj}"
-                else:
-                    result["status"] += (" — WARNING: mmproj not found in "
-                        "models/ — this model cannot see without its "
-                        "vision projector file (see MODEL_GUIDE §8).")
-            if stale_note:
-                result["status"] += stale_note
-            return result
+# V40.32 (Bunny, Dec 23 2026 23:53 CST): "instead of Wren
+# auto picking brains let the user pick them with no auto
+# select... If something doesn't work right and it switches
+# the brains user selects that could cause an issue."
+# NO auto-selecting brains, NO silent switching. The user
+# picks each slot's brain (Models tab); the pick persists.
+# No pick yet -> Wren asks plainly, it does not pick for
+# them. Picked brain missing/failing -> plain error, the
+# user chooses what to do; Wren never falls through to a
+# fallback chain. CHAINS above are now only the guide's
+# recommendation catalogue (what to download), never an
+# automatic behaviour. Decide/draft run on the user's
+# main-brain pick (there is no separate decide pick).
+_PICK_SLOT_FOR = {
+    "brain": "brain", "decide": "brain", "draft": "brain",
+    "coder": "coder", "security": "security",
+    "vision": "vision", "reasoner": "reasoner",
+}
+_SLOT_LABELS = {
+    "brain": "main brain", "coder": "Programming brain",
+    "security": "Security brain", "vision": "Vision brain",
+    "reasoner": "Reasoner brain",
+}
+
+
+def _no_brain_route(task, slot, status, needs_pick=False,
+                    pick=None):
     return {
         "task": task, "slot": slot, "model": None, "file": None,
         "tier": None, "tier_source": None,
         "parameters_billions": None, "architecture": None,
-        "context_length": None,
-        "context": None, "output_reserve": None,
-        "prompt_budget": None, "on_disk": {},
-        "fallback_chain": [c[0] for c in chain],
-        "status": "NO BRAIN LOADED for this slot — rule tools only, stated plainly. "
-                  "Download a model from MODEL_GUIDE.md into models/ to enable generation."
-                  + stale_note,
+        "context_length": None, "context": None,
+        "output_reserve": None, "prompt_budget": None,
+        "on_disk": {}, "fallback_chain": [],
+        "needs_pick": needs_pick, "pick": pick,
+        "status": status,
     }
 
 
-# --- Multi-model policy (V4) ---------------------------------------
-# How a heavy task runs through more than one model, and how the
-# machine decides whether both models sit in memory together or
-# swap in and out. Nothing here claims two models ran together
-# when they were swapped one after the other: the mode is decided
-# from measured RAM, recorded, and reported on every run.
-#
-# The generation path is the REAL one (tools/runner.py, or
-# tools/gpt4all_backend.py when GPT4All is the installed
-# runner — whichever the record says):
-# - "sequential": one fresh runner per pass, released after
-#   each pass. Works on any machine that can run one model.
-# - "together": two runners at the same time (two llama-server
-#   processes on two ports, or two GPT4All instances), both
-#   held while the passes run. Only when the RAM maths says
-#   both fit. The passes themselves still run one after the
-#   other — the critic reads the primary's answer, so the
-#   critic cannot start first. "Together" saves the
-#   unload/reload cycle between passes; it is not parallel
-#   generation, and the report says so.
+def route(task, models_dir=None):
+    """Route a task to the USER-PICKED brain for its slot.
 
-# Last multi-model run, for the status view. Plain record only:
-# task, mode, which models ran, what the critic found. Updated
-# by generate_multimodel() on every run, successful or not.
-_LAST_MULTIMODEL = {}
+    V40.32: no auto-select, no silent switching (Bunny).
+    Returns the picked route, or model=None with a plain
+    status: needs_pick=True when the user has not picked
+    yet (Wren asks, never picks for them), or a plain
+    failure when their pick is missing/unreadable (Wren
+    tells them and lets them choose — it never switches
+    to another brain on its own)."""
+    slot = TASK_SLOTS.get(task, "brain")
+    pick_slot = _PICK_SLOT_FOR.get(slot, "brain")
+    label = _SLOT_LABELS.get(pick_slot, "brain")
+    try:
+        from tools import model_picker as _picker
+        pick = _picker.get_pick(pick_slot, models_dir=models_dir)
+    except Exception:
+        pick = None
+    if not pick:
+        return _no_brain_route(
+            task, slot,
+            "No %s picked yet — please pick one in the "
+            "Models tab (Wren never auto-picks a brain; the "
+            "choice is yours and it stays picked). Until "
+            "then no brain is loaded for this, stated "
+            "plainly." % label,
+            needs_pick=True)
+    try:
+        picked = _picker.picked_route(pick_slot, models_dir)
+    except Exception:
+        picked = None
+    if picked is None:
+        return _no_brain_route(
+            task, slot,
+            "Your picked %s (%s) is not on disk or could "
+            "not be read. Wren has NOT switched to another "
+            "brain — a different brain is a different mind "
+            "in the seat, so the choice is yours: fix that "
+            "file, or pick another brain in the Models tab."
+            % (label, pick),
+            needs_pick=False, pick=pick)
+    picked = dict(picked)
+    picked["task"] = task
+    picked["slot"] = slot
+    picked["pick"] = pick
+    picked["needs_pick"] = False
+    picked["fallback_chain"] = []
+    return picked
 
 
 def resident_cost_gb(file_gb, context):
@@ -2485,10 +2413,12 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
             if _sz in _oname:
                 _otier = _tr
                 break
-        ctx, reserve = BUDGETS[_otier]
         _othinking = is_thinking_model(None, _oname)
-        if _othinking:
-            reserve = thinking_output_reserve(_otier, ctx)
+        # V40.32: no caps — a large Ollama brain gets its
+        # capability context (name-sign table, labelled).
+        ctx, reserve, _ctx_source = capability_budget(
+            _otier, model_key=None, filename=_oname,
+            thinking=_othinking)
         reserve = effective_reserve(
             {"output_reserve": reserve, "thinking": _othinking},
             max_tokens)
