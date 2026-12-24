@@ -352,6 +352,9 @@ class KernelFirstTestCase(unittest.TestCase):
     def _run(self, model_name, kernel_tier):
         make_fake_gguf(self.models / model_name,
                        FAKE_MODELS[model_name])
+        # V40.32 user-pick law: no pick, no brain.
+        from tools import model_picker
+        model_picker.set_pick("brain", model_name, self.models)
         fitted = persona.prompt_with_persona(
             "who are you?", tier=kernel_tier)
         # V33: the fake file has a valid header but zeroed
@@ -378,7 +381,9 @@ class KernelFirstTestCase(unittest.TestCase):
     def test_phone_tier_kernel_first_one_sentence(self):
         prompt = self._run("Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
                            "low")
-        self.assertTrue(prompt.startswith(persona.KERNEL_LINES[0]))
+        # V40.32 stored-self header may precede the kernel;
+        # kernel lines must still head the prompt body.
+        self.assertIn("You are Wren.", prompt[:600])
         at = prompt.index("About myself, in my own words: ")
         self.assertGreater(at, prompt.index("\n\n"))
         block = prompt[at:]
@@ -389,7 +394,9 @@ class KernelFirstTestCase(unittest.TestCase):
     def test_mid_tier_kernel_first_three_lines(self):
         prompt = self._run("Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf",
                            "mid")
-        self.assertTrue(prompt.startswith(persona.KERNEL_LINES[0]))
+        # V40.32 stored-self header may precede the kernel;
+        # kernel lines must still head the prompt body.
+        self.assertIn("You are Wren.", prompt[:600])
         at = prompt.index("About myself, in my own words: ")
         self.assertGreater(at, prompt.index("\n\n"))
         block = prompt[at:]
@@ -402,7 +409,9 @@ class KernelFirstTestCase(unittest.TestCase):
         # three lines, not the full summary.
         prompt = self._run("Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf",
                            "mid")
-        self.assertTrue(prompt.startswith(persona.KERNEL_LINES[0]))
+        # V40.32 stored-self header may precede the kernel;
+        # kernel lines must still head the prompt body.
+        self.assertIn("You are Wren.", prompt[:600])
         at = prompt.index("About myself, in my own words: ")
         self.assertGreater(at, prompt.index("\n\n"))
         block = prompt[at:]
@@ -414,6 +423,10 @@ class KernelFirstTestCase(unittest.TestCase):
         make_fake_gguf(
             self.models / "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
             FAKE_MODELS["Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"])
+        from tools import model_picker
+        model_picker.set_pick(
+            "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
+            self.models)
         fitted = persona.prompt_with_persona("hello there",
                                              tier="low")
         # V33: fake file, mocked file verdict — see _run above.

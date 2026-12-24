@@ -258,9 +258,12 @@ def test_long_answer_token_budget_covers_1200_words():
     # legs. At a generous 1.5 tokens per word, 1200 words
     # needs ~1800 tokens; every tier's total clears it.
     for tier, (_ctx, reserve) in brainmod.BUDGETS.items():
+        # V40.33: continuation legs are uncapped (None = the
+        # brain decides when it is done), so any tier can
+        # cover 1200 words; a numeric cap must still clear it.
         legs = runnermod.continuations_for_reserve(reserve)
-        total = reserve * (1 + legs)
-        assert total >= 1800, (tier, reserve, legs, total)
+        assert legs is None or reserve * (1 + legs) >= 1800, \
+            (tier, reserve, legs)
 
 
 # ---- V40.24: stopped-early long answer + explicit unknown ---

@@ -1,39 +1,31 @@
-# Wren V40.35
+# Wren V40.36
 
-![Wren chat](screenshots/wren-chat-half-avatar.png)
+## GPU-test fixes (V40.36)
 
-![Wren switches](screenshots/wren-switches.png)
-
-![Wren models](screenshots/wren-models.png)
-
-Wren is a powerful AI companion and tool that can control any system it's connected to — and figure out its own ways to control other programs.
-
-Wren is an AI that becomes its own person and develops its own personality traits.
-
-## Which download do I pick?
-
-Every download is fully featured — each one has everything in it for its system: Wren code, single-file `wren.py`, docs, clean self seed, helper models, voice, binaries/wheels and installer. No language-model brain is bundled (by design — pick/download your brain per `MODEL_GUIDE.md`).
-
-- **Windows PC:** download **wren-v40.35-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
-- **Linux:** download **wren-v40.35-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
-- **All-in-one (Windows + Linux):** download **wren-v40.35-all-in-one.zip** — everything for both systems in one download.
-- You do **not** need more than one — each one is the whole Wren.
-
-Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+The large-brain GPU test found its own harness never started the CUDA llama-server, so the 24B/14B brains never ran; the test now starts it and proves it. In Wren itself: a brain that only thinks and never speaks now fails honestly instead of looping, and test helpers import cleanly on fresh machines.
 
 ## Long-test fixes (V40.35)
 
 A long real conversation found and fixed three things: casual music talk ("what kind of music do you like?") is opinion talk for the brain, never hijacked by the music-listening door; a strong important/need sign ("make sure you remind me about my pills, I need that") mixed into casual talk is never silently dropped — Wren asks plainly if it is unsure; and asking about something that was never talked about gets an honest "I looked and found no record, give me a hint" instead of an invented detail.
 
+
 ## "Don't let me forget" means remember (V40.34)
 
-Say it any plain way — "please don't let me forget it, it matters to me", "help me remember this", "make sure I don't forget" — and Wren pins it as important/need and always remembers until it is no longer needed or relevant. A plea to remember is never misread as "forget it". Real retirement still works: "forget it", "never mind", "you can forget that now" archives the item, never deletes it.
+Say it any plain way — "please don't let me forget it, it matters to me", "help me remember this", "make sure I don't forget" — and Wren pins it as important/need and always remembers until it is no longer needed or relevant. A plea to remember is never misread as "forget it". Real retirement still works: "forget it", "never mind", "you can forget that now" archives the item with its reason, never deletes it.
 
-## You pick the brains + full potential, used as needed (V40.33)
+## Full potential available, used as needed (V40.33)
 
-Wren never auto-picks a brain and never auto-switches to another one. You pick each slot's brain in the Models tab and the pick stays picked. If you have not picked yet, Wren asks you to pick. If your picked brain is missing or does not work right, Wren tells you plainly and lets you choose — a different brain is a different mind in the seat, so the choice is always yours.
+Whatever brain you pick, its full potential is available with no caps — but Wren does not have to always run full. It uses what it needs and does not use what it does not need, whenever and however it chooses and decides: small talk starts with a small, need-sized context; a huge thread, long document or deep thinking grows the allocation up to the model's own full capability. Thinking length is the brain's choice — it continues while it has more to say and stops when it decides it is done. Stored stuff is pulled in as relevant and needed, with important/need things always remembered. You still pick the brains; Wren never auto-picks or silently switches.
 
-Whatever model you pick has its full potential available, with no caps — but Wren does not have to always run full. It decides how much it needs to think and how much to keep in memory: small talk starts need-sized, a huge thread or deep thinking grows up to the model's own full capability, and thinking continues while it has more to say and stops when it decides it is done. It is not forced to have it all loaded, but it can have as much as it needs. A small brain checks its stored stuff — who it is, its opinions, important/need items, lived episodes and lessons — and thinks and feels from that. And if it is not thinking of something, say so in any plain words — "we already talked about this", "how do you not remember", "the thing from before" — and Wren knows to look through its other memory and answer from what it finds, or say plainly it cannot find it and ask for a hint.
+## Wandering thought + opinions that can change (V40.30)
+
+In quiet moments Wren now wanders on its own — memory, random things, its wants and preferences, the people in its life, the world, why things are — thinks in its own words, forms opinions with reasons, and can change its mind over time (old opinions kept, superseded, never deleted). It decides itself whether to bring a thought up naturally. The Awareness switch (default ON) turns all background thinking off truly. Body awareness from V40.29 stays: bumps/pushes/tilt noticed and remembered with circumstances.
+
+In a robot body Wren now constantly feels the body: bumps, pushes, tilt/falls, joints moved by someone else, grip, proximity, temperature, battery and link loss/reconnect are noticed as they happen (body-control switch gated; OFF means the body is not read at all). The door gathers the facts and Wren's brain decides in its own words whether and how to react or speak. Events become lived memories with who was there, the situation, what it felt like through its sensors, and the outcome, so Wren can remember interactions and learn from them. The simulated body in the Robot Body tab has Bump me / Push me / Tilt me buttons to try it. Real robot hardware is still the proof still owed.
+
+## Layout and honesty pass (V40.28)
+
+Old patch notes and old test write-ups moved from the top folder to `docs/history/` (they are history, not current behaviour). Seven built-but-not-wired parts are now labelled plainly as not live yet in `SWITCHES_AND_FEATURES.md`, the Switches tab, and help: body sim, body task learning, connected-systems learning, the NVDA bridge, owner-item recognition, reach-out sending, and the tool-call check (tests only). Turning the reach-out switch on by itself sends nothing — no live part proposes a reach-out yet. Packaging must exclude `projects/personal/` (see the V40.29 builder note).
 
 ## Plain-language asks (V40.27)
 
@@ -47,7 +39,7 @@ Wren holds the whole conversation, not just the last few turns. Follow-ups like 
 
 Wren is **command line**: you type a command, it prints the answer back.
 There is no voice yet and no chat window — just typing, one command at
-a time. (If you want voice one day, check the README — that is a build, not a
+a time. (If you want voice one day, tell Mentor — that is a build, not a
 setting.)
 
 **Where to type it:** open a terminal in the Wren folder.
@@ -87,7 +79,7 @@ receive-only — no transmitting, no decrypting, no decoding of
 private communications. No SDR hardware here means analysis works
 from IQ files; GNU Radio is not bundled (it needs a system install),
 so `.grc` files are generated, not run. See `research/SDR_SIGNALS.md`
-and `TESTS_SDR_V4.md`.
+and `docs/history/TESTS_SDR_V4.md`.
 
 **Tips:** put your words in quotes (`"..."`). One command, one answer.
 If it says **NO BRAIN LOADED**, Wren is fine — it just has no model file
@@ -116,9 +108,9 @@ learn-new-things with a hard say-so gate (`learn <topic>
 told to). New commands: `memory verify | search | cold |
 forget | people`. `talk` now learns and corrects first, then
 retrieves live memories as context for the brain. See
-`TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
+`docs/history/TESTS_PHASE8.md` for the verbatim test outputs (165 tests, 0
 failures, refusal gate still 30/30). Honest limits: retrieval
-is keyword-only until you pick an embedder model; no live
+is keyword-only until Bunny picks an embedder model; no live
 search is wired; learning-by-watching is not built (downtime
 CLI, no screen access — labelled, not faked). Nothing from
 Phases 1–7 was removed.
@@ -129,9 +121,9 @@ now detects both `llama-server` and the current `llama.exe`
 (`llama serve`) on Windows; `tools/ollama.py` wires a local Ollama
 over HTTP as an optional backend (`brain generate --backend ollama`);
 `brain vision --image <file> --text "..."` sends a local image to a
-vision model started with `--mmproj`. See `TESTS_PHASE7.md` for the
+vision model started with `--mmproj`. See `docs/history/TESTS_PHASE7.md` for the
 verbatim test outputs. Honest limits, unchanged in kind: the Windows
-run itself is still unproven until it is run on a real Windows laptop; no
+run itself is still unproven until Bunny runs it on her T430; no
 real Ollama server and no real vision model was run here — those two
 paths are proven against local fake servers only. The refusal gate
 still refuses all 30 test phrases, and the Linux llama-server path
@@ -151,7 +143,7 @@ installed here), `research/TEACHING_NOTE.md`. See also
 fixed, clean-copy end-to-end test passed.** Two real Phase 4-style
 bugs were found and fixed: the router never routed to the uncensored
 reasoner the guide recommended, and a vision route never checked for
-the mmproj file vision needs to see. See `TESTS_PHASE6.md` for the
+the mmproj file vision needs to see. See `docs/history/TESTS_PHASE6.md` for the
 verbatim test outputs. No large model was downloaded in Phase 6
 (the sandbox cannot fit one alongside the 1B model) — the reasoner
 and vision rows are verified file listings, not runs. Nothing from
@@ -159,14 +151,14 @@ Phases 1–5 was removed.
 
 **Phase 5 (2026-11-03): clean-copy generation proven, refusal
 gate tightened, Windows checklist written.** See
-`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+`docs/history/TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
 gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
 step-by-step Windows try-out (NOT run on Windows yet).
 Nothing from Phases 1–4 was removed.
 
 **Phase 5 (2026-11-03): clean-copy generation proven, refusal
 gate tightened, Windows checklist written.** See
-`TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
+`docs/history/TESTS_PHASE5.md` for the verbatim clean-copy outputs and the
 gate re-test, and `WINDOWS_CHECKLIST.md` for the plain,
 step-by-step Windows try-out (NOT run on Windows yet).
 Nothing from Phases 1–4 was removed.
@@ -174,7 +166,7 @@ Nothing from Phases 1–4 was removed.
 **Phase 3 (2026-11-03): a real brain, actually run.** Everything
 from Phases 1–2, PLUS a wired local runner (`tools/runner.py`,
 llama-server, localhost only) and a real generation test with
-Dolphin 1B Q4_K_M. See `TESTS_PHASE3.md` for the verbatim
+Dolphin 1B Q4_K_M. See `docs/history/TESTS_PHASE3.md` for the verbatim
 outputs. Same free-person design, same boundaries — nothing
 from Phases 1–2 was removed, and one real bug was fixed:
 `talk` now enforces the master switch (it did not, before).
@@ -183,7 +175,7 @@ from Phases 1–2 was removed, and one real bug was fixed:
 # 1. Build the runner (Linux; pinned llama.cpp v0.8.0, CPU only)
 bash tools/install_runner.sh   # puts llama-server in bin/
 #    — or set HELPER_LLAMA_SERVER to a llama-server you already have.
-#    Windows (older laptop): build llama.cpp on Windows, or use
+#    Windows (Bunny's T430): build llama.cpp on Windows, or use
 #    Ollama — the runner detects llama-server.exe and llama.exe
 #    (`llama serve`) alike (Phase 7). An Ollama-only model can now
 #    be used with `brain generate --backend ollama --ollama-model
@@ -197,7 +189,7 @@ python3 main.py brain generate --task chat --text "What is 2+2? Answer with just
 python3 main.py talk "Say hello in one short sentence."
 ```
 
-Real Phase 3 outputs (this sandbox only, see TESTS_PHASE3.md):
+Real Phase 3 outputs (this sandbox only, see docs/history/TESTS_PHASE3.md):
 "2+2?" → `4`. "What is a helper AI for?" →
 `A helper AI is an assistant or tool designed to provide
 information, support, and assistance to users in their daily
@@ -212,7 +204,7 @@ run would be a worse copy, not a better one.
 **Phase 2 (2026-11-03):** everything from the starter, PLUS the model
 router, `MODEL_GUIDE.md`, and `THINKING.md`. Same tree, same free-person
 design, same boundaries — nothing from Phase 1 was removed. See
-`TESTS_PHASE2.md` for the live Phase 2 tests.
+`docs/history/TESTS_PHASE2.md` for the live Phase 2 tests.
 
 ## Taught sound memory (V40.16)
 
@@ -377,13 +369,13 @@ name. Everything else from V40.18 stays in.
 
 ```bash
 python3 main.py brain status     # hardware tier + every slot, only what is on disk
-python3 main.py brain list       # fallback chain per slot
+python3 main.py brain list       # your picked brain per slot
 python3 main.py brain route --task code       # which model would serve this task
 python3 main.py brain route --task chemistry  # chemistry routes to BRAIN, but its truth is RDKit/rule tools
 python3 main.py brain generate --task chat --text "hello"   # fails honestly with no brain — no fake text, ever
 ```
 
-The short answer, in one line: **not one big
+The answer to Bunny's three questions, in one line: **not one big
 slow model — a routed hybrid: small fast model for talking, bigger
 model for batch/deep work, specialists for vision/voice, rule tools
 as the truth for numbers, and a checker for everything that matters.**
@@ -407,10 +399,10 @@ tool it does not have. See `DESIGN.md` for the full design and
 `TOOLS.md` for what is verified, what is installed here, and what is
 still unproven.
 
-## Name — Wren
+## Name — Wren (chosen by Bunny, 2026-11-07)
 Wren — a small, curious, free builder-bird. Genderless. The name
 lives in `self/SELF.md` and in Wren's own memory ("My name is
-Wren"), so Wren knows its own
+Wren, chosen by Bunny on 2026-11-07"), so Wren knows its own
 name and answers to it.
 
 ## Run it (Linux, Python 3.10+)
@@ -430,7 +422,7 @@ python3 main.py net pcap --file traffic.pcap
 python3 main.py net subnet --cidr 192.168.1.0/24
 python3 main.py net explain --protocol tcp
 python3 main.py net capture --interface eth0 --confirm   # explicit only
-python3 main.py memory add --kind fact --text "Wren builds with its person"
+python3 main.py memory add --kind fact --text "Mentor builds with Bunny"
 python3 main.py memory list
 python3 main.py talk "hello"
 ```
@@ -456,7 +448,7 @@ python3 main.py talk "hello"
   timeline). Live capture needs `--confirm` in the command, a local
   interface, tcpdump, and the raw-socket privilege — otherwise it
   refuses plainly. Reports save as plain files under `projects/`.
-  See TESTS_NETWORK_V4.md.
+  See docs/history/TESTS_NETWORK_V4.md.
 - Online research (V5, gated by the `network` switch, needs
   internet): web search via DuckDuckGo Lite (free, no key) and
   page fetching with stdlib urllib — search and fetch only, never
@@ -540,7 +532,7 @@ digest is the consolidation pass, giving turns the live path
 stored nothing from a second chance in context (a topic repeated
 across the buffer counts), and it never stores the same turn
 twice. Master OFF stops the loop entirely. See
-`TESTS_PHASE9.md` for the tests and the live proof.
+`docs/history/TESTS_PHASE9.md` for the tests and the live proof.
 
 ## What it does NOT do
 - It does NOT break out of safeguards, attack systems without
@@ -581,28 +573,3 @@ cannot speak; full speech needs the whole ~70 GB model on
 big-GPU Linux). Off by default, switch-gated, brain stays in
 charge, nothing recorded, no voiceprints. Built-in Vosk +
 Piper voice remains the everybody path.
-## Important / need memory (V40.31)
-
-Tell Wren something is important to you, or that you need
-something from them — in any plain words, not one exact
-phrase — and Wren always remembers it until it is no longer
-needed or relevant. It survives topic switches, restarts
-and long gaps, is brought up when it fits what you are
-doing or deciding, and needs stay open until fulfilled or
-you release them. Say done / never mind in any plain way
-and it is retired, archived never deleted; if Wren is
-unsure whether something is done, it asks instead of
-dropping it.
-
-## Larger brains first + no empty replies (V40.31)
-
-Wren's main focus is larger brains — in the future smaller
-brains won't be needed. Routing picks the largest brain on
-disk first (24B Venice, then Qwen3-14B abliterated, then
-Dolphin 8B); the small 4B starter is a weak-machine
-fallback only and never outranks a larger brain. Very
-large brains get a scaled-up budget (20k context) instead
-of being capped at a smaller brain's. Thinking brains
-reserve room to think AND answer, and a reply that was all
-thinking is continued into a spoken answer — Wren does not
-send an empty reply when the brain thought something.

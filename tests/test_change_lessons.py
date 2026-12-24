@@ -121,7 +121,7 @@ def test_prompt_asks_possibilities_and_uses_past(tmp_path):
                    "actual why: Bunny moved the shelf file",
                    "How long it took before: about 2 minutes",
                    "do not repeat what failed",
-                   "What you and Bunny talked about",
+                   "What you and the owner talked about",
                    "talked blue shelf"):
         assert phrase in prompt, phrase
     # Suggestion is initiative-gated in the prompt itself.

@@ -27,8 +27,14 @@ Two rules live here.
 """
 
 import sys
+from pathlib import Path
 
 import pytest
+
+# Sibling test helpers (fake_gguf) must import whether or not
+# tests/__init__.py exists (the Kaggle kernel creates one;
+# without this, `from fake_gguf import ...` fails there).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 @pytest.fixture(autouse=True)

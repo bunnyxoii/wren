@@ -302,6 +302,14 @@ class GuideOnEveryResultTestCase(unittest.TestCase):
     def _models_with(self, *names):
         for name in names:
             make_fake_gguf(self.models / name, FAKE_MODELS[name])
+        # V40.32 user-pick law: pick the brains these tests use.
+        from tools import model_picker
+        for slot, name in (("brain", names[0]),
+                           ("brain2", names[-1]),
+                           ("vision", names[-1]),
+                           ("reasoner", names[0]),
+                           ("coder", names[0])):
+            model_picker.set_pick(slot, name, self.models)
         return self.models
 
     def _fake_runner(self, *args, **kwargs):
@@ -387,6 +395,11 @@ class GuideOnEveryResultTestCase(unittest.TestCase):
         self._models_with(
             "Qwen2.5-VL-7B-Instruct-abliterated.Q4_K_M.gguf")
         (self.models / MMPROJ).write_bytes(b"fake-mmproj")
+        from tools import model_picker
+        model_picker.set_pick(
+            "vision",
+            "Qwen2.5-VL-7B-Instruct-abliterated.Q4_K_M.gguf",
+            self.models)
         image = self.root / "pic.png"
         image.write_bytes(b"\x89PNG\r\n\x1a\n")
         with mock.patch(

@@ -4014,6 +4014,7 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
             # the turn think-only. Nothing has been spoken,
             # so the answer leg cannot repeat a sentence.
             answer_legs = 0
+            think_only_legs = 0
             while (grammar is None
                    and not (merged or "").strip()
                    and (think.saw_think or has_thinking(raw_tail))):
@@ -4037,6 +4038,18 @@ def generate_on_server_stream(handle, user_text, context, output_reserve,
                     break
                 answer_legs += 1
                 continuations += 1
+                if not (merged or "").strip() or is_think_only(merged):
+                    # The answer leg thought again instead of
+                    # speaking (V40.36): that is no progress,
+                    # never a reply. Clear it and stop after a
+                    # repeat so the turn fails honestly as
+                    # think-only instead of looping uncapped.
+                    merged = ""
+                    think_only_legs += 1
+                    leg_sizes.append(0)
+                    if think_only_legs >= 2:
+                        break
+                    continue
                 leg_sizes.append(len(merged) - before)
                 if not nxt.get("ok") or nxt.get("leg_done"):
                     break
