@@ -82,7 +82,7 @@ A test fact was added to memory before Generation 2.
 After generation, memory differed from before by exactly
 that one fact — the fact added by the tester, not by the
 model. Generation never writes memory. The test fact was
-then removed, so your copy starts with its original
+then removed, so the shipped copy starts with its original
 4 facts, not test data.
 
 ### Private Mode kill — fixed, then proven
