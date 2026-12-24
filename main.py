@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.34"
+VERSION = "Wren V40.35"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3304,7 +3304,16 @@ def cmd_talk(a):
         _imp_result = _impmod.observe_turn(
             a.text, is_owner=talker.is_owner(), base=BASE,
             generate_fn=_imp_judge)
-        if _imp_result.get("action") == "ask":
+        if _imp_result.get("action") == "ask_pin":
+            _important_ask = (
+                "Your person may be telling you something "
+                "important, or a need they have from you: %r. "
+                "It was not clear enough to pin silently, and "
+                "it must never be dropped silently either. Ask "
+                "them plainly whether they want you to always "
+                "remember / follow through on it until they say "
+                "it is done." % (_imp_result.get("text") or ""))
+        elif _imp_result.get("action") == "ask":
             _important_ask = (
                 "Your person may be saying this is done, but "
                 "it is not clear: %r. Ask them plainly whether "

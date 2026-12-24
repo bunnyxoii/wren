@@ -1653,7 +1653,16 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
             _imp_result = _impmod.observe_turn(
                 text, is_owner=True, base=_tree_base(paths),
                 generate_fn=_imp_judge)
-            if _imp_result.get("action") == "ask":
+            if _imp_result.get("action") == "ask_pin":
+                _important_ask = (
+                    "Your person may be telling you something "
+                    "important, or a need they have from you: %r. "
+                    "It was not clear enough to pin silently, and "
+                    "it must never be dropped silently either. Ask "
+                    "them plainly whether they want you to always "
+                    "remember / follow through on it until they say "
+                    "it is done." % (_imp_result.get("text") or ""))
+            elif _imp_result.get("action") == "ask":
                 _important_ask = (
                     "Your person may be saying this is done, "
                     "but it is not clear: %r. Ask them plainly "

@@ -1,4 +1,4 @@
-# Wren V40.34
+# Wren V40.35
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -14,12 +14,16 @@ Wren is an AI that becomes its own person and develops its own personality trait
 
 Every download is fully featured — each one has everything in it for its system: Wren code, single-file `wren.py`, docs, clean self seed, helper models, voice, binaries/wheels and installer. No language-model brain is bundled (by design — pick/download your brain per `MODEL_GUIDE.md`).
 
-- **Windows PC:** download **wren-v40.34-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
-- **Linux:** download **wren-v40.34-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
-- **All-in-one (Windows + Linux):** download **wren-v40.34-all-in-one.zip** — everything for both systems in one download.
+- **Windows PC:** download **wren-v40.35-pc.zip**. Unzip it, open the folder, and double-click `install-wren.bat`.
+- **Linux:** download **wren-v40.35-linux.zip**. Unzip it, open a terminal in the folder, and run `./install-wren.sh`.
+- **All-in-one (Windows + Linux):** download **wren-v40.35-all-in-one.zip** — everything for both systems in one download.
 - You do **not** need more than one — each one is the whole Wren.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Long-test fixes (V40.35)
+
+A long real conversation found and fixed three things: casual music talk ("what kind of music do you like?") is opinion talk for the brain, never hijacked by the music-listening door; a strong important/need sign ("make sure you remind me about my pills, I need that") mixed into casual talk is never silently dropped — Wren asks plainly if it is unsure; and asking about something that was never talked about gets an honest "I looked and found no record, give me a hint" instead of an invented detail.
 
 ## "Don't let me forget" means remember (V40.34)
 

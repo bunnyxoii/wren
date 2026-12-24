@@ -248,6 +248,10 @@ def brain_judge(text, kind_hint, generate_fn):
             "matters to me' is IMPORTANT (a plea TO remember, "
             "never retirement). 'help me remember this' is "
             "NEED. 'remember this funny meme' is NEITHER. "
+            "A turn can mix casual talk with one important/need "
+            "part — judge that part: if ANY part is important "
+            "or a need, answer IMPORTANT or NEED, never "
+            "NEITHER just because the rest is casual. "
             "Answer one word: IMPORTANT, NEED, or NEITHER."
             % text)
         allowed = {"important", "need", "neither"}
@@ -259,6 +263,21 @@ def brain_judge(text, kind_hint, generate_fn):
         if word in allowed:
             return word
     return None
+
+
+_STRONG_SIGNS = (
+    "remind me", "make sure you remind", "i need that",
+    "i need you to", "don't let me forget", "dont let me forget",
+    "do not let me forget", "never let me forget",
+    "help me remember", "matters a lot to me",
+    "really important to me", "very important to me",
+    "please don't forget", "please dont forget",
+)
+
+
+def _strong_sign(text):
+    low = " ".join((text or "").lower().split())
+    return any(sign in low for sign in _STRONG_SIGNS)
 
 
 def observe_turn(text, is_owner=True, base=None, generate_fn=None):
@@ -290,6 +309,15 @@ def observe_turn(text, is_owner=True, base=None, generate_fn=None):
         return {"action": "retired", "item": target}
     verdict = brain_judge(text, kind, generate_fn)
     if verdict == "neither":
+        # Strong explicit signs must never silently drop on a
+        # judge "neither" (V40.35 long test: "make sure you
+        # remind me about my pills, I need that" judged
+        # NEITHER and vanished). Ask the person instead —
+        # only they release/confirm, never a silent drop.
+        if _strong_sign(text):
+            return {"action": "ask_pin", "kind": kind,
+                    "text": text,
+                    "why": "strong sign but brain unsure — ask, never drop"}
         return {"action": "none", "why": "brain: casual mention"}
     final_kind = verdict if verdict in ("important", "need") else kind
     # Same words already open: don't double-pin.

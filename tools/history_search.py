@@ -465,6 +465,25 @@ def history_block_for_turn(text, people_names=None, project_names=None,
             # most recent older turns as candidates — the brain
             # decides which, if any, is the thing meant.
             found = search_turns(turns, text, limit=max(limit, 5))
+            # Topic named but absent from every older turn:
+            # explicit not-found, no recent-turn candidates to
+            # invent from (V40.35: invented a boat name).
+            _topic = content_words(text) - {
+                "name", "again", "right", "thing", "before", "how",
+                "why", "when", "where", "who",
+                "already", "talked", "remember"}
+            _older_text = " ".join(
+                (t.get("text") or "").lower() for t in turns
+                if t.get("text", "").strip() != (text or "").strip())
+            if _topic and not any(w in _older_text for w in _topic):
+                return ("You looked through your other memory "
+                        "for this and found NO record of it — it "
+                        "is not in the earlier conversation. Say "
+                        "so plainly in your own words and ask for "
+                        "a hint. Never invent a name or detail, "
+                        "never pretend you talked about it, and never "
+                        "say anything like 'as an AI I don't "
+                        "remember'.")
             if not found:
                 older = [t for t in turns
                          if t.get("text", "").strip()

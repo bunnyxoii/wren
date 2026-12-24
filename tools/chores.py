@@ -104,6 +104,14 @@ def parse_chore(text):
     if m:
         if _pm.negated_before(text, m.start()):
             return None, None
+        # "find yourself drawn to..." is opinion talk, not a
+        # lost file (V40.35 long-test hijack). Reflexive
+        # targets are never file chores.
+        if m.group(1).strip().lower().split()[:1] and \
+                m.group(1).strip().lower().split()[0] in (
+                    "yourself", "myself", "himself", "herself",
+                    "themselves", "itself"):
+            return None, None
         if not _article_before(text, m.start()):
             return "find", m.group(1).strip()
     m = DRAFT_RE.search(text)

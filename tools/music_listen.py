@@ -899,8 +899,11 @@ _LISTEN_RES = [
     # "what's this song like?" — a description question.
     (re.compile(r"\bwhat(?:'s| is) (?:this|that|the) (?:song|music|tune) like\b"),
      "describe"),
-    # "what kind of music is this?"
-    (re.compile(r"\bwhat kind of (?:music|song|tune)\b"), "describe"),
+    # "what kind of music is this?" — only about music that is
+    # playing/present. "What kind of music do you like?" is
+    # opinion talk for the brain, never a listening ask
+    # (V40.35 long-test bug: casual music talk was hijacked).
+    (re.compile(r"\bwhat kind of (?:music|song|tune) is (?:this|that|playing)\b"), "describe"),
     # "what's playing?" / "what am I listening to?"
     (re.compile(r"\bwhat(?:'s| is) playing\b"), "describe"),
     (re.compile(r"\bwhat am i listening to\b"), "describe"),
