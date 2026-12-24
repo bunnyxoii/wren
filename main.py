@@ -3288,6 +3288,30 @@ def cmd_talk(a):
     # named person who is not on the list as unknown.
     _trust_speaker = ("owner" if talker.is_owner()
                       else (talker.name or "guest"))
+    # Important/need memory (V40.31, Bunny Dec 23): plain
+    # words, any phrasing — door finds a candidate, the
+    # brain decides intent, owner only. Open items ride in
+    # every prompt below until no longer needed/relevant.
+    _important_ask = ""
+    try:
+        from tools import important_memory as _impmod
+        def _imp_judge(_p):
+            _r = brain.generate("decide", _p, max_tokens=200,
+                                temperature=0)
+            return _r.get("text") or ""
+        _imp_result = _impmod.observe_turn(
+            a.text, is_owner=talker.is_owner(), base=BASE,
+            generate_fn=_imp_judge)
+        if _imp_result.get("action") == "ask":
+            _important_ask = (
+                "Your person may be saying this is done, but "
+                "it is not clear: %r. Ask them plainly whether "
+                "it is finished / no longer needed, or still "
+                "matters — do not drop it silently."
+                % (_imp_result["item"].get("text") or ""))
+    except Exception:
+        _important_ask = ""
+
     if _changed:
         _log_chat("owner", a.text, project=projectmod.current_slug())
         # Trust (Nov 15): a named person Wren doesn't know yet
@@ -3680,6 +3704,15 @@ def cmd_talk(a):
         except Exception:
             _standing_block = ""
         try:
+            from tools import important_memory as _impmod2
+            _important_block = _impmod2.prompt_block(
+                base=BASE, current_text=a.text)
+            if _important_ask:
+                _important_block = (_important_block + "\n\n"
+                                    + _important_ask).strip()
+        except Exception:
+            _important_block = _important_ask
+        try:
             from tools import body_awareness as _bamod
             _body_block = _bamod.prompt_block(base=BASE, switches=s)
             _body_recall = _bamod.recall_block(text, base=BASE)
@@ -3693,7 +3726,7 @@ def cmd_talk(a):
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
+        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _standing_block if _standing_block else "") + ("\n\n" + _important_block if _important_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
     except Exception:
         pass
     # Do-channel observation (V36): something the do-channel

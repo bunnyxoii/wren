@@ -157,6 +157,22 @@ file changes with it — that is the rule.
   unless a feature inherently needs the internet (web research,
   downloading a model). Since then: forgiving matching Stage 2 (all doors, do-don't-just-reply, switch-flip/file-ops/make-a-way doors, preferences in the prompt), the Machine learning switch (LoRA/QLoRA + DPO training behind the gate; the secret scrubber was removed by the owner's order Nov 15), and short reminders (the existing 60-second tick, reminders only), and the missed-reminder check-in (asks once when a reminder's day passed while Wren was closed), and the trust model (owner fully trusted, owner-chosen trusted list, everyone else cautious by default, online content unchecked).
 
+## Important / need memory (V40.31)
+
+If you tell Wren something is important to you, or that you
+need something from them — in any plain words, not one exact
+phrase — Wren always remembers it until it is no longer
+needed or relevant. Open important things and needs ride in
+every conversation, survive topic switches, restarts and
+long gaps, and are brought up when they fit what you are
+doing or deciding. Needs stay open until fulfilled or you
+release them; Wren follows through or says honestly if it
+can't yet. Say done / never mind / not needed anymore in
+any plain way and it is retired — archived with the reason,
+never deleted, and no longer brought up. If Wren is unsure
+whether something is done, it asks instead of dropping it.
+Only your own statements pin this way, never a stranger's.
+
 ## Larger brains first + no empty replies (V40.31)
 
 Larger brains are the main path: the brain chain prefers the biggest

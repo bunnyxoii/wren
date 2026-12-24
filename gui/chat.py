@@ -1638,6 +1638,33 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 base=_tree_base(paths))
         except Exception:
             _trust_block = ""
+        # Important/need memory (V40.31): observe this turn
+        # (door candidate, brain decides, owner only in GUI)
+        # and carry every open item in the prompt.
+        _important_ask = ""
+        try:
+            from tools import important_memory as _impmod
+            def _imp_judge(_p):
+                _r = brain.generate("decide", _p, max_tokens=200,
+                                    temperature=0)
+                return _r.get("text") or ""
+            _imp_result = _impmod.observe_turn(
+                text, is_owner=True, base=_tree_base(paths),
+                generate_fn=_imp_judge)
+            if _imp_result.get("action") == "ask":
+                _important_ask = (
+                    "Your person may be saying this is done, "
+                    "but it is not clear: %r. Ask them plainly "
+                    "whether it is finished / no longer needed, "
+                    "or still matters — do not drop it silently."
+                    % (_imp_result["item"].get("text") or ""))
+            _important_block = _impmod.prompt_block(
+                base=_tree_base(paths), current_text=text)
+            if _important_ask:
+                _important_block = (_important_block + "\n\n"
+                                    + _important_ask).strip()
+        except Exception:
+            _important_block = _important_ask
         try:
             from tools import body_awareness as _bamod
             _body_block = _bamod.prompt_block(base=_tree_base(paths), switches=switches_info.read_switches(paths.get("switches")))
@@ -1652,7 +1679,7 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                                           style=_style,
                                           app_name=fm.app_name(store),
                                           nickname=fm.app_nickname(store))
-        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
+        prompt = _kernel + ("\n\n" + _guide_block if _guide_block else "") + ("\n\n" + _profile_block if _profile_block else "") + ("\n\n" + _situation_block if _situation_block else "") + ("\n\n" + _day_ahead if _day_ahead else "") + ("\n\n" + _care_line if _care_line else "") + ("\n\n" + _story_line if _story_line else "") + ("\n\n" + _user_model_block if _user_model_block else "") + ("\n\n" + _prefs_block if _prefs_block else "") + ("\n\n" + _trust_block if _trust_block else "") + ("\n\n" + _important_block if _important_block else "") + ("\n\n" + _body_block if _body_block else "") + "\n\n" + prompt
     except Exception:
         pass
     _save_last_cited(used_ids, paths.get("last_cited"))
