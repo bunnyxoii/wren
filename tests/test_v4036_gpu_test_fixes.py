@@ -1,4 +1,4 @@
-"""V40.36: GPU-test harness fixes proven in-tree.
+"""V40.37: GPU-test harness fixes proven in-tree.
 
 - Sibling test helpers (fake_gguf) import even when
   tests/__init__.py exists (Kaggle kernel creates one).
@@ -20,4 +20,4 @@ def test_fake_gguf_helper_imports():
 def test_version_is_v4036():
     main = (Path(__file__).resolve().parent.parent
             / "main.py").read_text(errors="replace")
-    assert 'VERSION = "Wren V40.36"' in main
+    assert 'VERSION = "Wren V40.37"' in main

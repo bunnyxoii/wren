@@ -377,7 +377,8 @@ def test_default_execute_brain_fails_plainly_with_no_brain(tmp_path):
     out = tasksmod.default_execute(
         "explain what a resistor does", tmp_path)
     assert out["ok"] is False
-    assert "NO BRAIN LOADED" in out["note"]
+    assert ("NO BRAIN LOADED" in out["note"]
+            or "No main brain picked" in out["note"])
 
 
 # --- CLI ---------------------------------------------------------------

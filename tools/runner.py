@@ -425,7 +425,11 @@ def visible_text(text):
         out = _THINK_BLOCK_RE.sub("", str(text or ""))
         out = re.sub(r"<think(?:ing)?>.*$", "", out,
                      flags=re.I | re.S)
-        out = _THINK_CLOSE_RE.sub("", out)
+        out = _THINK_CLOSE_RE.sub("", out).strip()
+        # V40.37: drop a lone stray-token first line a thinking
+        # brain left before its real reply (live 14B: "?", "-",
+        # single CJK char on their own line).
+        out = re.sub(r"^\S\s*\n\s*\n", "", out)
         return out.strip()
     except Exception:
         return (text or "").strip()
@@ -3474,7 +3478,9 @@ def _post_completion(port, prompt, output_reserve, temperature,
         "prompt": prompt,
         "n_predict": output_reserve,
         "temperature": temperature,
-        "stop": ["<|im_end|>", "<|im_start|>"],
+        "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>",
+                 "[INST]", "\n- They said:", "\n- You said:",
+                 "\nThey said:", "\nYou said:"],
     }
     if grammar is not None:
         payload_dict["grammar"] = grammar
@@ -3582,7 +3588,9 @@ def _post_completion_stream(port, prompt, output_reserve, temperature,
         "prompt": prompt,
         "n_predict": output_reserve,
         "temperature": temperature,
-        "stop": ["<|im_end|>", "<|im_start|>"],
+        "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>",
+                 "[INST]", "\n- They said:", "\n- You said:",
+                 "\nThey said:", "\nYou said:"],
         "stream": True,
     }
     if grammar is not None:
@@ -4757,7 +4765,8 @@ def generate_vision(model_path, mmproj_path, image_path, user_text,
             ],
             "max_tokens": output_reserve,
             "temperature": temperature,
-            "stop": ["<|im_end|>"],
+            "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>",
+                 "[INST]", "\n- They said:", "\n- You said:"],
         }).encode()
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/chat/completions", data=payload,

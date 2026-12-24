@@ -86,6 +86,10 @@ class SchedulerTest(unittest.TestCase):
         model_picker.set_pick("brain", BRAIN_8B, self.models)
         model_picker.set_pick("brain2", BRAIN_3B, self.models)
         model_picker.set_pick("brain3", BRAIN_1B, self.models)
+        # V40.37: user-pick law — specialists route only when
+        # picked; auto-routing them from disk is gone.
+        model_picker.set_pick("coder", CODER_FILE, self.models)
+        model_picker.set_pick("reasoner", REASONER_FILE, self.models)
         # (V35) The fake brains are zeros under the official
         # file names, so the V32 fingerprint check refuses
         # them — and routing then finds no model at all, so
@@ -256,12 +260,16 @@ class SchedulerTest(unittest.TestCase):
         bare_root = self.root / "bare"
         bare = make_models_dir(
             bare_root, [BRAIN_8B, BRAIN_3B, BRAIN_1B])
+        # V40.37 user-pick law: brains picked, vision not.
+        model_picker.set_pick("brain", BRAIN_8B, bare)
+        model_picker.set_pick("brain2", BRAIN_3B, bare)
+        model_picker.set_pick("brain3", BRAIN_1B, bare)
         jobs = (self._jobs(2)
                 + [{"kind": "specialist", "slot": "vision",
                     "prompt": "describe this"}])
         made = scheduler.plan(
             jobs, SWITCHES_ON, bare,
-            base=self.root, ram_gb=64.0, cores=8)
+            base=bare_root, ram_gb=64.0, cores=8)
         self.assertEqual(len(made["waves"]), 1)
         self.assertEqual(len(made["failed"]), 1)
         self.assertIn("Vision", made["failed"][0]["error"])
@@ -411,11 +419,14 @@ class SchedulerTest(unittest.TestCase):
         bare_root = self.root / "bare"
         bare = make_models_dir(
             bare_root, [BRAIN_8B, BRAIN_3B, BRAIN_1B])
+        model_picker.set_pick("brain", BRAIN_8B, bare)
+        model_picker.set_pick("brain2", BRAIN_3B, bare)
+        model_picker.set_pick("brain3", BRAIN_1B, bare)
         jobs = (self._jobs(2)
                 + [{"kind": "specialist", "slot": "vision",
                     "prompt": "describe this"}])
         out = scheduler.run(
-            jobs, SWITCHES_ON, bare, base=self.root,
+            jobs, SWITCHES_ON, bare, base=bare_root,
             ram_gb=64.0, cores=8,
             generate_fn=_timed_generate(0.05), loader=_ok_loader)
         self.assertTrue(out["ok"], out)

@@ -137,6 +137,13 @@ def strip_reasoning_tags(text):
                       "", text, flags=re.I | re.S)
         text = re.sub(r"<think(?:ing)?>.*$", "", text, flags=re.I | re.S)
         text = re.sub(r"</think(?:ing)?>", "", text, flags=re.I)
+        text = text.strip()
+        # V40.37: thinking brains sometimes leave a lone stray
+        # token on its own first line before the real reply
+        # ("?", "-", a single CJK character — measured live on
+        # the 14B). A one-character first line followed by more
+        # text is an artifact, never the reply.
+        text = re.sub(r"^\S\s*\n\s*\n", "", text)
         return text.strip()
     except Exception:
         return text.strip()

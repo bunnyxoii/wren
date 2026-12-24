@@ -59,7 +59,14 @@ VERBS = {"like", "likes", "liked", "love", "loves", "favourite",
 PRONOUNS = {"my", "me", "mine", "your", "yours", "we", "us", "our",
             "ours", "he", "she", "they", "him", "her", "them", "his",
             "hers", "their"}
-SCAFFOLD = {"did", "does", "talk", "talked", "talking", "about"}
+SCAFFOLD = {"did", "does", "talk", "talked", "talking", "about",
+            # V40.37: demonstratives/auxiliaries are not topic
+            # evidence — "we already talked about this, what was
+            # the name of my boat?" matched unrelated turns on
+            # "this" alone and crowded out the NO-record answer.
+            "this", "that", "these", "those", "there", "here",
+            "was", "were", "been", "have", "has", "had", "will",
+            "would", "can", "could", "just", "really", "again"}
 
 # Android's one question definition (first word, or a trailing ?).
 QUESTION_FIRST_WORDS = {
@@ -468,14 +475,20 @@ def history_block_for_turn(text, people_names=None, project_names=None,
             # Topic named but absent from every older turn:
             # explicit not-found, no recent-turn candidates to
             # invent from (V40.35: invented a boat name).
+            # V40.37: whole-word topic check only — a substring
+            # check let generic "this" (in "this might be...")
+            # count as the topic being present, so unrelated
+            # turns were handed over instead of NO record.
             _topic = content_words(text) - {
                 "name", "again", "right", "thing", "before", "how",
                 "why", "when", "where", "who",
-                "already", "talked", "remember"}
-            _older_text = " ".join(
-                (t.get("text") or "").lower() for t in turns
-                if t.get("text", "").strip() != (text or "").strip())
-            if _topic and not any(w in _older_text for w in _topic):
+                "already", "talked", "remember", "this", "that",
+                "these", "those", "was", "were", "what"}
+            _older_words = set()
+            for _t in turns:
+                if _t.get("text", "").strip() != (text or "").strip():
+                    _older_words |= content_words(_t.get("text") or "")
+            if _topic and not (_topic & _older_words):
                 return ("You looked through your other memory "
                         "for this and found NO record of it — it "
                         "is not in the earlier conversation. Say "
@@ -484,6 +497,11 @@ def history_block_for_turn(text, people_names=None, project_names=None,
                         "never pretend you talked about it, and never "
                         "say anything like 'as an AI I don't "
                         "remember'.")
+            if _topic:
+                # Only turns actually about the named topic may
+                # ride — never generic-word neighbours.
+                found = [f for f in found
+                         if _topic & content_words(f.get("text") or "")]
             if not found:
                 older = [t for t in turns
                          if t.get("text", "").strip()

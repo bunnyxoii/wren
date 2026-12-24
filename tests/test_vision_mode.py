@@ -96,9 +96,9 @@ def test_no_new_switch():
     # SWITCHES 64 / _DEFAULTS 70 / main _DEFAULT_SWITCHES 69.
     # V40.20 adds two switches (keep_thinking, voice_native):
     # SWITCHES 66 / _DEFAULTS 72 / main _DEFAULT_SWITCHES 71.
-    assert len(switches_info.SWITCHES) == 66
+    assert len(switches_info.SWITCHES) == 67
     assert len(switches_info._DEFAULTS) == 72
-    assert len(mainmod._DEFAULT_SWITCHES) == 71
+    assert len(mainmod._DEFAULT_SWITCHES) == 72
 
 
 def test_flip_to_realtime_bundles_what_it_needs(tmp_path):

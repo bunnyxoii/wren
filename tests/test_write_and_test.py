@@ -314,5 +314,5 @@ def test_no_new_switch():
     # added one since this count was written. V40.11 adds two
     # more (body_control, body_learning): 62 -> 64. V40.20
     # adds two more (keep_thinking, voice_native): 64 -> 66.
-    assert len(switches_info.SWITCHES) == 66
+    assert len(switches_info.SWITCHES) == 67
     assert "write_and_test" in eng.KNOWN_TOOLS

@@ -1138,6 +1138,13 @@ def test_decide_routes_smallest_first(tmp_path):
                  "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf",
                  "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf"):
         make_fake_gguf(models / name, FAKE_SIZES[name])
+    # V40.37: user-pick law — no pick, no auto-select (asks);
+    # the picked brain is the decide brain, never smallest-first.
+    routed = brainmod.route("decide", models_dir=models)
+    assert routed["model"] is None and routed["needs_pick"]
+    from tools import model_picker
+    model_picker.set_pick(
+        "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", models)
     routed = brainmod.route("decide", models_dir=models)
     assert routed["model"] == "dolphin-1b"
     assert routed["file"] == "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"
@@ -1191,6 +1198,9 @@ def test_decide_proceeds_when_brain_fits(monkeypatch, tmp_path):
     models.mkdir()
     make_fake_gguf(models / "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
                    FAKE_SIZES["Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"])
+    from tools import model_picker
+    model_picker.set_pick(
+        "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", models)
     decision = dc.decide("how much is a train ticket", ON,
                          models_dir=models)
     assert decision["action"] == "research"
@@ -1209,6 +1219,9 @@ def test_decide_proceeds_when_free_ram_unknown(monkeypatch, tmp_path):
     models.mkdir()
     make_fake_gguf(models / "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
                    FAKE_SIZES["Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"])
+    from tools import model_picker
+    model_picker.set_pick(
+        "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", models)
     decision = dc.decide("how much is a train ticket", ON,
                          models_dir=models)
     assert decision["action"] == "research"
@@ -1304,6 +1317,12 @@ def test_draft_routes_smallest_first(tmp_path):
                  "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf",
                  "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf"):
         make_fake_gguf(models / name, FAKE_SIZES[name])
+    # V40.37: user-pick law, same as decide.
+    routed = brainmod.route("draft", models_dir=models)
+    assert routed["model"] is None and routed["needs_pick"]
+    from tools import model_picker
+    model_picker.set_pick(
+        "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", models)
     routed = brainmod.route("draft", models_dir=models)
     assert routed["model"] == "dolphin-1b"
     assert routed["file"] == "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"
@@ -1637,13 +1656,16 @@ def test_reasoner_chain_prefers_uncensored_7b():
         files.index("DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf")
 
 
-def test_reasoner_routes_to_verified_7b_when_on_disk():
-    # The routing picks the uncensored 7B when the file is
-    # there (the live models dir, not a fake).
-    import os
-    models_dir = os.path.expanduser(
-        "~/workspace/v22-live-test/models")
-    routed = dc._brain.route("reason", models_dir=models_dir)
-    assert routed.get("model") == "r1-7b-uncensored"
-    assert routed.get("file") == \
-        "DeepSeek-R1-Distill-Qwen-7B-Uncensored.i1-Q4_K_M.gguf"
+def test_reasoner_routes_to_verified_7b_when_on_disk(tmp_path):
+    # V40.37: user-pick law — the picked reasoner routes, and
+    # with no pick Wren asks instead of auto-picking the 7B.
+    models = tmp_path / "models"
+    models.mkdir()
+    name = "DeepSeek-R1-Distill-Qwen-7B-Uncensored.i1-Q4_K_M.gguf"
+    make_fake_gguf(models / name, FAKE_SIZES.get(name, 4 * 1024 ** 3))
+    routed = dc._brain.route("reason", models_dir=models)
+    assert routed.get("model") is None and routed.get("needs_pick")
+    from tools import model_picker
+    model_picker.set_pick("reasoner", name, models)
+    routed = dc._brain.route("reason", models_dir=models)
+    assert routed.get("file") == name

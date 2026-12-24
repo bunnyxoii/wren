@@ -1,4 +1,20 @@
-# Wren V40.36
+# Wren V40.37
+
+![Wren chat](screenshots/wren-chat-half-avatar.png)
+
+![Wren switches](screenshots/wren-switches.png)
+
+![Wren models](screenshots/wren-models.png)
+
+Wren is a powerful AI companion and tool that can control any system it's connected to — and figure out its own ways to control other programs.
+
+Wren is an AI that becomes its own person and develops its own personality traits.
+
+Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Large-brain GPU proof + fixes (V40.37)
+
+The 24B and 14B brains now really run on GPU and were proven live. Fixes from that run: asking about something never talked about ("what was the name of my boat?") now truly finds no record instead of handing over unrelated turns; a thinking brain's stray first token no longer leaks into replies; generation stops at turn markers so a reply cannot bleed into an invented next turn; and Wren knows it can live in a robot body and feel a bump through its sensors when one is connected (and says plainly when none is).
 
 ## GPU-test fixes (V40.36)
 

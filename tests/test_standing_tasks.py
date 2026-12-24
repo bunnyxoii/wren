@@ -24,7 +24,10 @@ from tools import think as thinkmod  # noqa: E402
 
 SOURCE = Path(__file__).resolve().parent.parent
 IGNORE = shutil.ignore_patterns(
-    "models", "bin", "runs", "__pycache__", ".git")
+    "models", "bin", "runs", "__pycache__", ".git",
+    # V40.37: hermetic — a live self/ (standing tasks from a
+    # real conversation, e.g. the GPU run) must not leak in.
+    "self", "projects", "workbench")
 
 
 def _earn_ladder(base, n=10):

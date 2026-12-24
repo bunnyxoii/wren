@@ -47,11 +47,14 @@ class TestContentWords(unittest.TestCase):
         # "remember" (verb) and "my" (pronoun) are stripped; "name"
         # survives — asking about a name SHOULD match name turns.
         self.assertEqual(hs.content_words("do you remember my name"), {"name"})
-        # "who" / "was" ride along as content words — the ported
-        # sets match Android's exactly, and the count-ranking (not
-        # the word list) is what keeps the topic turn first.
+        # "who" rides along as a content word; "was" is scaffold
+        # since V40.37 (auxiliaries are not topic evidence — the
+        # absent-topic boat bug matched on generic words).
         self.assertEqual(hs.content_words("who was the gardener"),
-                         {"who", "was", "gardener"})
+                         {"who", "gardener"})
+        self.assertEqual(
+            hs.content_words("we already talked about this"),
+            {"already"})
 
 
 class TestTrigger(unittest.TestCase):
@@ -172,7 +175,11 @@ class TestRealLog(unittest.TestCase):
         one, so these end-to-end checks cannot run there. The
         dev-tree suite still exercises them."""
         turns = hs.load_turns(LOG)
-        if len(turns) < 100:
+        # V40.37: a long log that is not THE dev log (e.g. the
+        # GPU run's conversation) also skips — length alone
+        # used to let it through and fail on Marisol/Tomas.
+        if len(turns) < 100 or turns[0]["text"] != "hello" \
+                or not any("Marisol" in t["text"] for t in turns):
             self.skipTest("real dev log not present "
                           "(packaged tree ships a clean log)")
         return turns
