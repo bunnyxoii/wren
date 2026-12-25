@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.40"
+VERSION = "Wren V40.41"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -4239,7 +4239,7 @@ def cmd_talk(a):
         _lines = trackermod.reminder_lines()
     except Exception:
         _lines = []
-    _lines = list(dict.fromkeys(_lines))  # V40.40: no dupes
+    _lines = list(dict.fromkeys(_lines))  # V40.41: no dupes
     if _lines:
         print("Reminders:")
         for _line in _lines:
@@ -8509,7 +8509,7 @@ def main():
             # terminal, or it vanishes when the terminal scrolls.
             _log_chat("helper", "Backed up the owner's work: %s"
                       % _bk.get("message", ""))
-            # V40.40: stderr, not stdout — on stdout this
+            # V40.41: stderr, not stdout — on stdout this
             # chatter rode inside every talk reply.
             print("Backed up the owner's work: %s"
                   % _bk.get("message", ""), file=sys.stderr)

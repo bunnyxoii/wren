@@ -118,13 +118,13 @@ def test_switch_defaults_do_not_drift():
 
 
 def test_version_bumped_current():
-    assert 'VERSION = "Wren V40.40"' in _text("main.py")
-    assert 'DEFAULT_VERSION = "Wren V40.40"' in \
+    assert 'VERSION = "Wren V40.41"' in _text("main.py")
+    assert 'DEFAULT_VERSION = "Wren V40.41"' in \
         _text("gui/licenses.py")
-    assert "Wren installer -- Wren V40.40 --" in _text("install.py")
-    assert _text("README.md").startswith("# Wren V40.40")
-    assert "# Wren V40.40" in _text("INSTALL-README.md")
-    assert "V40.40" in _text("SWITCHES_AND_FEATURES.md")[:600]
+    assert "Wren installer -- Wren V40.41 --" in _text("install.py")
+    assert _text("README.md").startswith("# Wren V40.41")
+    assert "# Wren V40.41" in _text("INSTALL-README.md")
+    assert "V40.41" in _text("SWITCHES_AND_FEATURES.md")[:600]
     # Historical V40.27 changelog mentions are kept on purpose.
     assert "Plain-language asks (V40.27)" in _text("README.md")
 

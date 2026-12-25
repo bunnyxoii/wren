@@ -319,6 +319,19 @@ def observe_turn(text, is_owner=True, base=None, generate_fn=None):
             return {"action": "none", "why": "nothing open"}
         verdict = brain_judge(text, kind, generate_fn)
         if verdict == "neither":
+            # V40.40 retest: explicit release words ("don't
+            # need to hold onto that anymore", "is over now")
+            # judged NEITHER by the 8B (question tail) and
+            # silently kept. Ask, never silent-keep.
+            if _has((r"don'?t need .{0,40}anymore",
+                     r"no longer need", r"\bis over( now)?\b",
+                     r"you can forget", r"forget (it|that)"),
+                    _norm(text)):
+                match, _ = _best_match(text, items)
+                return {"action": "ask",
+                        "item": match or items[-1],
+                        "why": "explicit release but brain unsure "
+                               "— ask, never silent-keep"}
             return {"action": "none", "why": "brain: neither"}
         if kind == "unsure_retire" or verdict == "unsure":
             match, _ = _best_match(text, items)

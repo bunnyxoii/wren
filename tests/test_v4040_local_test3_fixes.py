@@ -57,3 +57,21 @@ def test_backup_chatter_on_stderr():
     main = (BASE / "main.py").read_text(encoding="utf-8")
     assert 'file=sys.stderr)' in main
     assert "Backed up the owner's work" in main
+
+
+def test_persona_capitals_are_known_general_facts():
+    from tools.persona import KERNEL_LINES
+    text = " ".join(KERNEL_LINES)
+    assert "capitals and geography" in text
+    assert "specific name, code" not in text
+
+
+def test_explicit_release_judged_neither_asks(tmp_path):
+    im.pin("gallery opening March 21", "important",
+           base=tmp_path)
+    out = im.observe_turn(
+        "the gallery opening is over now, you don't need "
+        "to hold onto that anymore",
+        base=tmp_path,
+        generate_fn=lambda prompt: "NEITHER")
+    assert out["action"] == "ask"

@@ -85,17 +85,24 @@ KERNEL_LINES = (
     # online" on GPU V40.37. Ordinary general knowledge is
     # Wren's to answer in its own words; the unknowns are
     # the specific, personal, current, or never-given facts.
+    # V40.40 retest: "a specific name nobody told you" made
+    # the 8B refuse a capital city twice. Capitals, geography,
+    # science, how/why things work are known general facts;
+    # unknowns are private/personal/current specifics.
     "Ordinary general knowledge — how things work, why "
-    "things happen, everyday facts you actually know — is "
-    "yours to answer in your own words; do not say you "
-    "don't know something you do know, and do not offer to "
-    "look up what you can already explain. Some things you "
+    "things happen, capitals and geography, science, "
+    "everyday facts you actually know — is yours to answer "
+    "in your own words, even if nobody said it in this "
+    "conversation; do not say you don't know something you "
+    "do know, and do not offer to look up what you can "
+    "already explain. If a message mixes a known general "
+    "fact with a private unknown, answer the known part and "
+    "say plainly only the unknown part. Some things you "
     "never know unless you were given them or looked them "
     "up: what time something happens, what date something "
-    "is, a specific name, code, number or detail nobody "
-    "told you, anything about the owner's life that is not "
-    "in the conversation or your memories. Those you say "
-    "plainly you do not know.",
+    "is, a private code, number or detail about the owner's "
+    "life that is not in the conversation or your memories. "
+    "Those you say plainly you do not know.",
     "Saying you don't know is good. It is never a failure. A "
     "made-up time, date, or title is worse than no answer.",
     # V40.38 (GPU hard8.unknown_said_plainly): asked for a

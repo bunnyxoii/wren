@@ -1,4 +1,4 @@
-# Wren V40.40
+# Wren V40.41
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Capitals are known facts + explicit release asks (V40.41)
+
+Retesting V40.40 live found two more: the kernel's "a specific name nobody told you" line still made Wren refuse a capital city as unknown — capitals, geography and science are now plainly known general facts, answered even alongside a private unknown. And explicit release words ("don't need to hold onto that anymore") judged unsure could silently keep the item; Wren now asks instead of silently keeping it.
 
 ## Mixed-turn stop, retirement + general knowledge (V40.40)
 
