@@ -98,6 +98,14 @@ _RETIRE_SIGNS = (
     r"drop (it|that)", r"let (it|that) go", r"not a big deal anymore",
     r"doesn'?t matter anymore", r"no need (now|anymore)",
     r"we'?re good now", r"that'?s over", r"finished with",
+    # V40.40 (local test Dec 24): "the gallery opening is
+    # over now, you don't need to hold onto that anymore"
+    # matched NO retire sign and "hold onto that" pinned it
+    # as a fresh need instead of retiring the old one.
+    r"(don'?t|do not|no longer|no) need (to )?(hold onto|keep|remember)",
+    r"don'?t need .{0,40}anymore", r"no longer need",
+    r"\bis over( now)?\b", r"you can (let (it|that) go|drop (it|that))",
+    r"don'?t have to (hold onto|keep|remember)",
 )
 _UNSURE_SIGNS = (
     r"maybe (done|finished|over|not needed)", r"i think (it'?s|that'?s) done",
@@ -230,7 +238,9 @@ def brain_judge(text, kind_hint, generate_fn):
         prompt = (
             "The person said: %r\nAre they clearly saying a "
             "thing they once called important, or a need they "
-            "had, is DONE / no longer needed? Answer one word: "
+            "had, is DONE / no longer needed? Example: 'the "
+            "gallery opening is over now, you don't need to "
+            "hold onto that anymore' is DONE. Answer one word: "
             "DONE if clearly finished or released, UNSURE if "
             "it might still matter, NEITHER if they are not "
             "talking about finishing anything." % text)

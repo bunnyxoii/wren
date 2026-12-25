@@ -1733,11 +1733,33 @@ def handle_chat_turn(text, base=None, speaker="owner", switches=None):
         # door claims the turn: stop the match, ask on a tie,
         # or say plainly there is no match — never let the
         # brain claim a stop that did not happen.
+        # V40.40 (local test Dec 24): a stop inside a mixed
+        # turn — "You can stop reminding me to water the fern
+        # now, that's done. I still need the gallery held
+        # onto" — matched nothing (anchored whole-turn), so a
+        # task-plan door hijacked it. Try each sentence, with
+        # a leading "you can" stripped, and drop a trailing
+        # ", that's done / now" tail from the wanted topic.
+        _cands = [stripped]
+        for _sent in re.split(r"[.!?]+\s+", stripped):
+            _sent = _sent.strip().rstrip(".!?")
+            if _sent and _sent not in _cands:
+                _cands.append(_sent)
+        _cands += [re.sub(r"^you can\s+", "", c, flags=re.I)
+                   for c in list(_cands)]
         for _plain_re, _kind_hint in _PLAIN_STOP_RES:
-            m = _plain_re.match(stripped)
+            m = None
+            for _cand in _cands:
+                m = _plain_re.match(_cand)
+                if m:
+                    break
             if not m:
                 continue
             wanted = m.group(1).strip().rstrip(".")
+            wanted = re.sub(
+                r"(?:\s+now)?(?:,\s*(?:that'?s|it'?s|all)\s+"
+                r"(?:done|over|finished))?$", "", wanted,
+                flags=re.I).strip()
             found = find_plain_stop_match(base, wanted,
                                           _kind_hint)
             if found is None:

@@ -1,4 +1,4 @@
-# Wren V40.39
+# Wren V40.40
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Mixed-turn stop, retirement + general knowledge (V40.40)
+
+Another long local conversation test found real bugs, now fixed: a stop inside a mixed turn ("you can stop reminding me to water the fern now, that's done — I still need the gallery held onto") matched no door and was hijacked by a task-plan reply, so the reminder never stopped; plain stops are now found sentence by sentence inside mixed turns. Saying a thing is finished ("the gallery opening is over now, you don't need to hold onto that anymore") could pin it as a fresh need instead of retiring it; those plain words now retire it. Ordinary general knowledge asked alongside an unknown ("what is the capital of Norway, and what colour is inside my locked shed?") was refused as not-in-the-conversation; Wren now answers what it knows in its own words and says plainly only the part it does not know. Backup chatter no longer rides inside talk replies, and duplicate reminder lines are shown once.
 
 ## Keep-it-in-mind, body truth + topic switches (V40.39)
 

@@ -447,8 +447,18 @@ def format_history_block(turns):
                  "no topic of its own ('what about the second one?', "
                  "'that one') points at the MOST RECENT choice or "
                  "correction in these turns, not an older one.")
-    lines.append("If the answer to the owner's message is not in "
-                 "these turns, say so plainly instead of guessing.")
+    # V40.40 (local test Dec 24): this line made the brain
+    # refuse ordinary general knowledge ("capital of Norway"
+    # paired with an unknown shed colour) because Oslo was
+    # not in the turns. The not-in-turns rule is only for
+    # facts about the owner/conversation.
+    lines.append("If a fact about the owner or this conversation "
+                 "is not in these turns, say so plainly instead of "
+                 "guessing. Ordinary general knowledge you actually "
+                 "know is still yours to answer in your own words "
+                 "even when it is not in these turns — answer what "
+                 "you know, and say plainly only the part you "
+                 "do not know.")
     lines.append("These are exact words from earlier — what was said "
                  "then, not a rule you must keep. You may change your "
                  "mind when you have a better reason.")
