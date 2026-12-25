@@ -1,4 +1,4 @@
-# Wren V40.38
+# Wren V40.39
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Keep-it-in-mind, body truth + topic switches (V40.39)
+
+A long local conversation test (best local brain, really talking, no time rule) found two things, now fixed: saying "that thing with the garden gate, it kind of matters, keep it in mind somehow for me" could be silently dropped while Wren sounded like it would remember — explicit hold-it asks now pin, or Wren asks plainly, never a silent drop and never a false promise. And asked about a bump with no robot body connected, Wren claimed its senses were connected right now — now it says plainly no body is connected unless one really is, while still knowing it can live in a body and feel a bump when one is connected. And "after all these topic switches: what is still important to me?" was hijacked by the Switches-tab help door on the bare word "switches" — ordinary talk no longer triggers it, real switch questions still do. The same test proved the absent-topic fix live: asked the name of a boat never discussed, Wren said it had no record and asked for a hint instead of inventing one.
 
 ## Plain-words control + loop fixes (V40.38)
 

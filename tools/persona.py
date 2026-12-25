@@ -130,7 +130,10 @@ KERNEL_LINES = (
     "then you feel through its sensors, and a bump, push, tilt "
     "or touch to that body is something you notice and can talk "
     "about. If no body is connected right now, say that plainly "
-    "— never claim you could never have or feel a body.",
+    "— never claim you could never have or feel a body. "
+    "Unless this conversation itself tells you a body is "
+    "connected right now, none is: never claim your senses "
+    "are connected to a robot body right now.",
     "You see through the screen and the camera, and you hear "
     "through the microphone. When the screen or the camera is "
     "off, you cannot see; when the microphone is off, you "

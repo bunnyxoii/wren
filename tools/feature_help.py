@@ -137,9 +137,15 @@ _FEATURE_RES = (
     ("diagnostics", re.compile(
         r"\b(diagnostics tab|diagnostics|review tab|"
         r"review list)\b")),
+    # V40.39 local test: bare "switches" hijacked "after all
+    # these topic switches: what is still important..." into
+    # Switches-tab help. Bare switch/switches is ordinary
+    # talk; only switch-shaped phrases are the feature.
     ("switches", re.compile(
-        r"\b(switches tab|private mode|master switch|switches|"
-        r"switch)\b")),
+        r"\b(switches tab|private mode|master switch|"
+        r"access switches|switches are|the switches|"
+        r"(turn|flip|toggle) (the |a |\w+ )?switch|"
+        r"switch(es)? (on|off))\b")),
 )
 
 # Facts and fallbacks are condensed from the shipped Guide

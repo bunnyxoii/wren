@@ -248,6 +248,9 @@ def brain_judge(text, kind_hint, generate_fn):
             "matters to me' is IMPORTANT (a plea TO remember, "
             "never retirement). 'help me remember this' is "
             "NEED. 'remember this funny meme' is NEITHER. "
+            "'that thing with the garden gate, it kind of "
+            "matters, keep it in mind somehow for me' is "
+            "IMPORTANT (vague words, clear ask to hold it). "
             "A turn can mix casual talk with one important/need "
             "part — judge that part: if ANY part is important "
             "or a need, answer IMPORTANT or NEED, never "
@@ -265,6 +268,11 @@ def brain_judge(text, kind_hint, generate_fn):
     return None
 
 
+# V40.38 local test: "that thing with the garden gate, it
+# kind of matters, keep it in mind somehow" was judged
+# NEITHER and silently dropped while the reply promised to
+# remember it. Explicit hold-it asks are strong signs too:
+# judged neither -> ask, never drop, never false-promise.
 _STRONG_SIGNS = (
     "remind me", "make sure you remind", "i need that",
     "i need you to", "don't let me forget", "dont let me forget",
@@ -272,6 +280,12 @@ _STRONG_SIGNS = (
     "help me remember", "matters a lot to me",
     "really important to me", "very important to me",
     "please don't forget", "please dont forget",
+    "keep it in mind", "keep this in mind",
+    "keep that in mind", "keep in mind somehow",
+    "it matters", "this matters", "kind of matters",
+    "matters to me", "hold onto this", "hold onto that",
+    "always remember", "important to me",
+    "don't forget", "dont forget", "never forget",
 )
 
 
