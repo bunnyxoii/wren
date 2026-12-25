@@ -1,3 +1,4 @@
+import re
 import sys, time
 from pathlib import Path
 BASE=Path(__file__).resolve().parent.parent; sys.path.insert(0,str(BASE))
@@ -81,7 +82,7 @@ def test_thread_loop_detects(tmp_path):
     finally: aw.stop()
 
 def test_version_and_parity_wiring():
-    assert 'VERSION = "Wren V40.38"' in (BASE/"main.py").read_text()
+    assert re.search(r'VERSION = "Wren V40\.\d+"', (BASE/"main.py").read_text())
     for f in ("main.py","gui/chat.py","tools/voice.py","gui/app.py"):
         assert "body_awareness" in (BASE/f).read_text(), f
 

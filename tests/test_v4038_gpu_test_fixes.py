@@ -1,3 +1,4 @@
+import re
 """V40.38 fixes from the completed V40.37 large-brain GPU run
 (168 PASS / 7 FAIL / 1 PARTIAL / 29 SKIP of 205).
 
@@ -27,7 +28,7 @@ BASE = pathlib.Path(__file__).resolve().parent.parent
 
 def test_version_v4038():
     main = (BASE / "main.py").read_text()
-    assert 'VERSION = "Wren V40.38"' in main
+    assert re.search(r'VERSION = "Wren V40\.\d+"', main)
 
 
 # --- 1. plain-words stop -------------------------------------------

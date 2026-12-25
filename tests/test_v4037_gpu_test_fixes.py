@@ -1,3 +1,4 @@
+import re
 """V40.37 fixes from the V40.36 large-brain GPU run.
 
 - Absent-topic recall: "we already talked about this, what was
@@ -89,4 +90,4 @@ def test_persona_body_capability():
 
 def test_version():
     main = (BASE / "main.py").read_text(encoding="utf-8")
-    assert 'VERSION = "Wren V40.38"' in main
+    assert re.search(r'VERSION = "Wren V40\.\d+"', main)

@@ -66,7 +66,7 @@ def test_persona_capitals_are_known_general_facts():
     assert "specific name, code" not in text
 
 
-def test_explicit_release_judged_neither_asks(tmp_path):
+def test_explicit_release_judged_neither_retires(tmp_path):
     im.pin("gallery opening March 21", "important",
            base=tmp_path)
     out = im.observe_turn(
@@ -74,4 +74,4 @@ def test_explicit_release_judged_neither_asks(tmp_path):
         "to hold onto that anymore",
         base=tmp_path,
         generate_fn=lambda prompt: "NEITHER")
-    assert out["action"] == "ask"
+    assert out["action"] == "retired"  # V40.42: explicit release + match executes

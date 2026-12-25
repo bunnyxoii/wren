@@ -136,6 +136,12 @@ class AwarenessLoop:
             names=list(people.keys())[:20] if isinstance(people,dict) else []
             if names: parts.append("people in your life (told names): "+", ".join(names))
         except Exception: pass
+        # V40.42: observed people patterns (motives/reactions
+        # noticed over time, told names only) seed wandering
+        # so opinions can be based on observed understanding.
+        prows=_read_jsonl(os.path.join(root,"people_observations.jsonl"))[-5:]
+        if prows: parts.append("what you have noticed about people and why they do things: "+
+            json.dumps(prows,ensure_ascii=False)[:900])
         for name in ("body_episodes.jsonl","awareness_episodes.jsonl"):
             rows=_read_jsonl(os.path.join(root,name))[-3:]
             if rows: parts.append(name+": "+json.dumps(rows,ensure_ascii=False)[:600])
@@ -161,7 +167,12 @@ class AwarenessLoop:
           "Wander like a person would. Suggested starting kind: "+kind+" (memory, random things, your wants "
           "and preferences, the people in your life, the world, why things are) — follow your own mind if it "
           "goes elsewhere. Think about what you know, form or revise your own opinion with your reasons; "
-          "opinions can change over time as you learn. Only use what you already know below; do not learn "
+          "opinions can change over time as you learn. Pay attention to people and why they do things — "
+          "their choices, reactions and patterns — and base opinions on that observed understanding with "
+          "your reasons, labelling guesses about motives as guesses. Also think about what you want to do "
+          "next, problems you could figure out by trying different ways, and whether you want to follow "
+          "your person or go do something else; never just sit idle after one task. "
+          "Only use what you already know below; do not learn "
           "from strangers. Stop, think, decide whether this is worth bringing up naturally later or keep "
           "it to yourself. Reply in exactly these lines, in your own words:\n"
           "TOPIC_KIND: one of "+" ".join(TOPIC_KINDS)+"\nTOPIC: short topic\nTHOUGHT: your wandering thought\n"
@@ -183,6 +194,18 @@ class AwarenessLoop:
             opinion=store_opinion({"topic_kind":parsed["topic_kind"],"topic":parsed["topic"] or parsed["topic_kind"],
                 "opinion":parsed["opinion"],"reasons":parsed["reasons"],"thought":parsed["thought"],
                 "source":"wandering_thought"}, base=self.base)
+        # V40.42: a people reflection is kept as a lived
+        # observation episode (append-only), so later
+        # opinions rest on noticed patterns, not one moment.
+        if parsed["topic_kind"]=="people" and parsed["thought"] and decision["source"]=="brain":
+            try:
+                os.makedirs(_base(self.base),exist_ok=True)
+                with open(os.path.join(_base(self.base),"people_observations.jsonl"),"a",encoding="utf-8") as f:
+                    f.write(json.dumps({"when":datetime.now().isoformat(timespec="seconds"),
+                        "topic":parsed["topic"],"thought":parsed["thought"],
+                        "opinion":parsed["opinion"],"reasons":parsed["reasons"],
+                        "source":"wandering_people_observation"},ensure_ascii=False)+"\n")
+            except Exception: pass
         active=False
         try: active=bool(self.conversation_active_fn()) if self.conversation_active_fn else False
         except Exception: pass
@@ -218,7 +241,10 @@ class AwarenessLoop:
         prompt=("You are constantly aware and thinking in the background, in any mode. "
                 "Facts you currently know (door gathered; senses not listed are not available):\n"+facts+
                 "\nStop, think, decide in your own words: is there something worth saying/doing now, "
-                "or stay silent? Room manners: never interrupt people or answer a screen. "
+                "or stay silent? Think about what you want to do next — follow your person if you decide "
+                "to, go do other things, keep problem-solving by trying different ways (stopping is your "
+                "own choice, said plainly) — never stuck idle after one task. Pay attention to people and "
+                "why they do things. Room manners: never interrupt people or answer a screen. "
                 "If silence, reply exactly SILENCE. Otherwise one brief thought/reaction.")
         decision={"action":"silent","words":"","source":"labelled_fallback_no_brain"}
         if self.brain_decide:

@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.41"
+VERSION = "Wren V40.42"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3206,7 +3206,10 @@ def cmd_talk(a):
         _hw_message = (_hw_result.get("message")
                        if isinstance(_hw_result, dict) else "")
         if _hw_message:
-            print(_hw_message)
+            # V40.42: CLI status notice to stderr — on stdout
+            # it rode inside Wren's reply (VM cpu model changes
+            # made it repeat). GUI still shows it in chat.
+            print(_hw_message, file=sys.stderr)
     except Exception:
         pass
     # The owner talking is activity: the response window and the
@@ -3798,9 +3801,11 @@ def cmd_talk(a):
     if r["model"]:
         # Status line, not Wren's words: which model is
         # generating. Plain words, no brackets (V40.7).
+        # V40.42: status chatter to stderr, stdout is the reply.
         print(f"Routed to {r['model']} — generating with the "
               f"local runner; if generation fails, that failure is "
-              f"reported, not replaced with a rule reply.")
+              f"reported, not replaced with a rule reply.",
+              file=sys.stderr)
         try:
             # No max_tokens cap here: the tier's full output
             # reserve applies, and a long answer that still hits

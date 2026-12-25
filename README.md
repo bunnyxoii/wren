@@ -1,4 +1,4 @@
-# Wren V40.41
+# Wren V40.42
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## People, problem-solving + keep thinking (V40.42)
+
+Wren now learns by paying attention to people and why they do things — choices, reactions and patterns over time — and bases opinions on that observed understanding with reasons, guesses labelled. It problem-solves any situation by trying different ways until it figures it out, in a body and generally, adapting when things change; stopping is its own choice, said plainly. After a task it thinks about what to do next — follow its person if it decides, go do other things — never stuck idle. Also fixed from live testing: explicit release now actually retires the held item, plain "remind me every morning" / "I still need that" asks are never silently dropped, passwords are never pinned, and status chatter stays out of replies.
 
 ## Capitals are known facts + explicit release asks (V40.41)
 

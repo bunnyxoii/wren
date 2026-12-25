@@ -72,6 +72,9 @@ _NEED_SIGNS = (
     r"will you (please )?(remember|make sure|keep)",
     r"you have to (remember|make sure)", r"gotta remember",
     r"have to remember", r"need(s)? to remember",
+    # V40.42 broadened hunt: plain remind/need asks matched
+    # no candidate, so strong-sign ask never ran.
+    r"remind me (to|about|every|when)", r"i (still )?need (that|this)\b",
 )
 # Remember-requests (V40.34): "don't let me forget it" is a
 # plea TO remember, not retirement -- the "forget it" inside
@@ -106,6 +109,8 @@ _RETIRE_SIGNS = (
     r"don'?t need .{0,40}anymore", r"no longer need",
     r"\bis over( now)?\b", r"you can (let (it|that) go|drop (it|that))",
     r"don'?t have to (hold onto|keep|remember)",
+    r"\bis (done|finished|over)\b", r"forget about (it|that|holding)",
+    r"done (now|with it|with that)",
 )
 _UNSURE_SIGNS = (
     r"maybe (done|finished|over|not needed)", r"i think (it'?s|that'?s) done",
@@ -138,6 +143,13 @@ def candidate(text):
     Returns 'important', 'need', 'retire', 'unsure_retire'."""
     t = _norm(text)
     if not t:
+        return None
+    # V40.42: never pin a password/secret value, and a
+    # plain "that's not important" is not an important ask.
+    if re.search(r"\b(password|passcode|pin code|secret key)\b", t):
+        return None
+    if re.search(r"\b(not|isn'?t|is not|no) (really |very )?important\b", t) \
+            and not _has(_REMEMBER_REQUEST_SIGNS, t):
         return None
     if _has(_REMEMBER_REQUEST_SIGNS, t):
         # A plea to remember beats any retire-looking words
@@ -318,6 +330,23 @@ def observe_turn(text, is_owner=True, base=None, generate_fn=None):
         if not items:
             return {"action": "none", "why": "nothing open"}
         verdict = brain_judge(text, kind, generate_fn)
+        # V40.42 live: explicit release ("is over now, don't
+        # need to hold onto that anymore") + a matching open
+        # item, but judge said neither and the reply claimed
+        # done while the item stayed open — false promise.
+        # Explicit release words with a real topic match
+        # retire it (archived, never deleted); brain still
+        # explains in its own words.
+        if kind == "retire" and verdict in ("neither", "unsure", None):
+            _m, _score = _best_match(text, items)
+            if _m is not None and _score >= 2 and _has(
+                    (r"don'?t need .{0,40}anymore", r"no longer need",
+                     r"\bis (over|done|finished)\b", r"you can forget",
+                     r"forget (it|that|about)"), _norm(text)):
+                retire(_m["id"],
+                       "person explicitly released it: " +
+                       " ".join((text or "").split())[:200], base=base)
+                return {"action": "retired", "item": _m}
         if verdict == "neither":
             # V40.40 retest: explicit release words ("don't
             # need to hold onto that anymore", "is over now")
