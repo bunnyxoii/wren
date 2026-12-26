@@ -1676,6 +1676,15 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                                     + _important_ask).strip()
         except Exception:
             _important_block = _important_ask
+        _opinion_ground = ""
+        try:
+            from tools import people_learning as _pplmod
+            _pplmod.observe_turn(text, is_owner=True,
+                                 base=_tree_base(paths))
+            _opinion_ground = _pplmod.opinion_grounding(
+                text, base=_tree_base(paths))
+        except Exception:
+            pass
         try:
             from tools import body_awareness as _bamod
             _body_block = _bamod.prompt_block(base=_tree_base(paths), switches=switches_info.read_switches(paths.get("switches")))
@@ -1807,6 +1816,8 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 _delivery_block, _delivery_shown = "", []
             if _delivery_block:
                 prompt = _delivery_block + "\n\n" + prompt
+            if _opinion_ground:
+                prompt = _opinion_ground + "\n\n" + prompt
             # Already-did-it door (V40.10): has Wren already done
             # this same thing, for this same person, in this same
             # situation, inside the hour, and did it work? Then
@@ -1889,6 +1900,22 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                             "chat", p, allow_request_split=True))
                 if _fired_s:
                     g = dict(g, text=_fresh)
+                # Opinion grounding regen (V40.43): opinion of
+                # a person answered by searching/inventing/
+                # denying known observations is re-answered
+                # by the brain, grounded in lived treatment.
+                from tools import people_learning as _ppl2
+                if _ppl2.reply_needs_regen(text, g["text"],
+                                           base=_tree_base(paths)):
+                    _gp = _ppl2.opinion_grounding(
+                        text, base=_tree_base(paths))
+                    _gr = brain.generate(
+                        "chat", _gp + "\n\nYour person said: "
+                        + text + "\nAnswer now in your own "
+                        "words from the observations above only.",
+                        allow_request_split=True)
+                    if _gr.get("ok") and (_gr.get("text") or "").strip():
+                        g = dict(g, text=_gr["text"])
             except Exception:
                 pass
             # Identity guard (V37): the small brain sometimes

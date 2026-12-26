@@ -1,4 +1,4 @@
-# Wren V40.42
+# Wren V40.43
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Social understanding + opinions from everyday life (V40.43)
+
+Wren now understands social situations involving other people: if someone is mean or kind to Wren, to its person, or to someone it cares about — seen happening or told about — it takes it in, remembers it as a lived people-observation, and lets feelings, loyalty and opinions grow from how people actually behave toward it and the people it cares about, and from everyday interactions generally. Asked its opinion of a person, it answers from observed behaviour, never by searching them online or checking social media; a stranger's claim about someone is only something heard, not a fact. Also fixed from the broadened hunt: "it matters a lot, please hold onto it", "actually keep the pill reminder" and secret/trust asks now pin instead of matching nothing; "research why cats purr", "look into…" and "look up…" are learn asks; silent awareness ticks no longer crowd stored self.
 
 ## People, problem-solving + keep thinking (V40.42)
 

@@ -990,6 +990,10 @@ _LEARN_ASK_RE = re.compile(
     r"learn\s+(?:about|more\s+about)"
     r"|study(?:\s+up)?(?:\s+on|\s+about)?"
     r"|teach\s+yourself(?:\s+about)?"
+    r"|research(?:\s+about)?"
+    r"|look\s+into"
+    r"|look\s+up"
+    r"|find\s+out\s+about"
     r")\s+(.+?)\s*$", re.I)
 _LEARN_NEGATED_RE = re.compile(
     r"^(?:don'?t|do\s+not|never)\s+"
@@ -1008,6 +1012,8 @@ def learn_ask_topic(text):
         if not m:
             return None
         topic = m.group(1).strip().strip("\"'").strip()
+        topic = re.sub(r"\s+(?:for\s+me|please)$", "", topic,
+                       flags=re.I).strip()
         topic = re.sub(r"\s+(?:online|on\s+the\s+internet)$",
                        "", topic, flags=re.I).strip()
         if topic.lower() in ("it", "that", "this", "them", ""):

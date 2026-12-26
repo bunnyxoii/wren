@@ -55,5 +55,6 @@ def test_awareness_off_no_people_observation(tmp_path):
 
 def test_chatter_stderr_and_version():
     main = (BASE / "main.py").read_text()
-    assert 'VERSION = "Wren V40.42"' in main
+    import re
+    assert re.search(r'VERSION = "Wren V40\.\d+"', main)
     assert "file=sys.stderr" in main.split("Routed to")[1][:400]

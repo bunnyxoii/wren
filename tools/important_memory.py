@@ -52,12 +52,19 @@ _IMPORTANT_SIGNS = (
     r"this matters", r"big deal", r"means (a lot|so much|everything)",
     r"don'?t forget", r"do not forget", r"never forget",
     r"remember (this|that|it|me)", r"keep (this|that|it) in mind",
-    r"keep in mind", r"hold onto (this|that)", r"please remember",
+    r"keep in mind", r"hold onto (this|that|it)", r"please remember",
     r"make sure you remember", r"promise (me )?(you'?ll|to) remember",
     r"this is (really |very |so )?important", r"serious(ly)? about this",
     r"i'?m serious", r"listen to me", r"hear me on this",
     r"close to my heart", r"dear to me", r"i care (a lot )?about this",
     r"never let (this|that) go", r"always remember",
+    # V40.43 hunt: "it matters a lot, please hold onto it",
+    # "actually keep the pill reminder", secret/trust asks
+    # matched no candidate.
+    r"matters (a lot|so much|to me)", r"it matters\b",
+    r"keep (the|that|this) .{0,30}(reminder|going)",
+    r"keep reminding", r"don'?t tell (anyone|anybody)",
+    r"between (you and me|us)", r"my secret is",
 )
 _NEED_SIGNS = (
     r"i (really |truly |just )?need (you|this|that|it|help)",
@@ -111,6 +118,7 @@ _RETIRE_SIGNS = (
     r"don'?t have to (hold onto|keep|remember)",
     r"\bis (done|finished|over)\b", r"forget about (it|that|holding)",
     r"done (now|with it|with that)",
+    r"forget (i|we) said that", r"scratch that",
 )
 _UNSURE_SIGNS = (
     r"maybe (done|finished|over|not needed)", r"i think (it'?s|that'?s) done",

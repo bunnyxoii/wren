@@ -137,6 +137,31 @@ def collect(base=None, current_text=None):
     except Exception:
         pass
 
+    # People: observed treatment / patterns from everyday
+    # interactions (V40.43) — opinions rest on this.
+    try:
+        prows = [r for r in _read_jsonl(
+            self_dir / "people_observations.jsonl")
+            if isinstance(r, dict)]
+        if prows:
+            def _ptext(r):
+                return " ".join(str(r.get(k, "")) for k in (
+                    "topic", "thought", "opinion", "reasons",
+                    "valence"))
+            prows = _rank(prows, qw, _ptext)
+            lines = []
+            for r in prows:
+                bits = [str(r.get(k, "")).strip() for k in (
+                    "when", "valence", "source", "thought",
+                    "opinion")]
+                line = " — ".join(b for b in bits if b)
+                if line:
+                    lines.append("- " + line)
+            if lines:
+                sections["people"] = lines
+    except Exception:
+        pass
+
     # What I want / wonder about.
     wants = []
     for name in ("interests.json", "curiosities.json"):
@@ -164,6 +189,12 @@ def collect(base=None, current_text=None):
         eps = _rank(eps, qw, _ep_text)
         lines = []
         for e in eps:
+            # Silent/empty awareness ticks are not lived
+            # experience; they crowd out real stored self.
+            if str(e.get("outcome", "")).strip().lower() in (
+                    "silent", "parked") and not str(
+                    e.get("thought", "")).strip():
+                continue
             bits = [str(e.get(k, "")).strip() for k in (
                 "when", "what", "thought", "situation",
                 "experience", "outcome", "lesson")]
@@ -212,6 +243,12 @@ _HEADERS = (
      "Open important/need things your person trusted you with "
      "(always remember until no longer needed or relevant):"),
     ("self", "Who you are, from your own stored self:"),
+    ("people",
+     "What you have noticed about people — how they treat "
+     "you and the people you care about, seen or told to "
+     "you in everyday interactions (your opinions and "
+     "feelings about people and the world grow from this; "
+     "heard claims are not facts):"),
     ("opinions",
      "Your own opinions so far (formed by your own thinking; "
      "they can change as you learn):"),
