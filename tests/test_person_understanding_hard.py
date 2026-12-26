@@ -344,11 +344,17 @@ def test_follow_up_turn_prompt_carries_recent_conversation(
     # nothing canned is asserted, only coherence of input.
     prompts = []
 
+    _calls = {"n": 0}
+
     def fake_generate(task, prompt, max_tokens=None, **kw):
         prompts.append(prompt)
+        _calls["n"] += 1
+        # V40.45: replies differ per call — an identical
+        # reply rightly triggers the stale-reply guard and
+        # prompts[-1] becomes the regen prompt.
         return {"ok": True,
                 "text": "Amber was the second one, and teal "
-                        "still gets my vote."}
+                        "still gets my vote (%d)." % _calls["n"]}
 
     monkeypatch.setattr(brainmod, "generate", fake_generate)
     monkeypatch.setattr(

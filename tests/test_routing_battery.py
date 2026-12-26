@@ -243,6 +243,6 @@ def test_battery_dontknow_teaching_is_in_the_talk_prompt():
     # says so plainly and offers, in its own words, to look
     # it up online or to be taught — never a canned reply.
     summary = capmod.build_capabilities_summary(ON)
-    assert "When you do not know something, say so plainly" in summary
+    assert "When you truly do not know something" in summary
     assert "offer, in your own words, to look it up online" in summary
     assert "or to be taught by the owner" in summary

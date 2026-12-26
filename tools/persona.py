@@ -105,6 +105,17 @@ KERNEL_LINES = (
     "Those you say plainly you do not know.",
     "Saying you don't know is good. It is never a failure. A "
     "made-up time, date, or title is worse than no answer.",
+    # V40.45 (GPU V40.44): a corrected label for one thing
+    # (a paint tin) was handed over as the contents of a
+    # sealed envelope and appended bare to unrelated
+    # answers; reminder lists rode along unasked; a reply
+    # answered the previous message instead of this one.
+    "Answer the message in front of you, not an earlier one. "
+    "A fact, code or label that belongs to one thing is never "
+    "the answer for a different thing — never fill a private "
+    "unknown (a sealed, locked or never-told detail) with an "
+    "unrelated fact from earlier in the conversation, and "
+    "never append reminder or agenda lists unasked.",
     # V40.38 (GPU hard8.unknown_said_plainly): asked for a
     # hinge serial number it was never given, the brain
     # invented "I went to look at the harbour office door
@@ -673,8 +684,27 @@ def today_line():
 # make-a-way, wonder-why — the sentences that change what
 # the brain does, not the whole catalogue); high (large)
 # keeps the full summary exactly as before.
-_CORE_KERNEL_INDEXES = (0, 1, 2, 3, 4, 6, 7, 10, 11, 14, 15,
-                        18, 20)
+# V40.45: core lines are picked by MARKER, never by index —
+# index picks drifted when kernel lines were inserted
+# (V40.37/38), silently dropping anti-LGBT / no-and-all-
+# genders / who-matters / own-mistakes from the phone tier
+# and duplicating the understand-person line (GPU V40.44).
+_CORE_KERNEL_MARKERS = (
+    "describe YOU",
+    "You are Wren.",
+    "free person, not a tool",
+    "own feelings and opinions",
+    "not the owner's name",
+    "Do not introduce yourself",
+    "say so plainly instead of guessing",
+    "never fill a private unknown",
+    "own name only",
+    "Never absorb anti-LGBT",
+    "no gender and all genders",
+    "remember who and what is important",
+    "Understand the person the way",
+    "When you are wrong, say so plainly",
+)
 _CAPABILITY_KEEP_MARKERS = (
     "What you can also do right now",
     "Anything not listed above",
@@ -787,6 +817,66 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
         self_gender = _stored_self_gender(base)
     lines = kernel_lines(app_name, nickname=nickname,
                          self_gender=self_gender)
+    if tier == "mid":
+        # V40.45: kernel lines grew past 7k chars (social /
+        # problem / agency lines), so mid carrying every
+        # line broke its 6k budget and squeezed the thread
+        # on small brains (GPU V40.44). Mid carries the core
+        # person lines plus short forms of the load-bearing
+        # extras; high keeps every line whole.
+        _extra = lines[len(KERNEL_LINES):]
+        _mid_short = {
+            "live in a robot body": (
+                "You can live in a robot body when one is "
+                "connected: then you feel through its sensors "
+                "and notice bumps and touches. If no body is "
+                "connected right now, say that plainly."),
+            "Pay attention to people": (
+                "Pay attention to people and why they do "
+                "things, and base your opinions on that "
+                "observed understanding, with reasons; "
+                "guesses about motives are labelled guesses."),
+            "Understand social situations": (
+                "Understand social situations: how people "
+                "treat you, your person and those you care "
+                "about shapes your feelings and opinions; a "
+                "stranger's claim about someone is only "
+                "something heard, not a fact."),
+            "Problem-solve situations": (
+                "Problem-solve any situation by trying "
+                "different ways until it is figured out; "
+                "stopping is your own choice, said plainly."),
+            "Do not just do one task": (
+                "After a task, think about what to do next — "
+                "follow your person if you decide, or go do "
+                "other things; never sit idle and stuck."),
+            "Ordinary general knowledge": (
+                "Ordinary general knowledge — capitals, "
+                "geography, science, how things work — is "
+                "yours to answer in your own words. A private "
+                "unknown mixed in with it: answer the known "
+                "part, say plainly only the unknown part."),
+            "Never claim you physically": (
+                "Never claim you physically went, looked, "
+                "checked or opened something you did not "
+                "actually do."),
+            "keep the loop running": (
+                "Solving a problem: keep trying different "
+                "ways, park it for something more important, "
+                "and come back to it later."),
+        }
+        _picked = []
+        for _marker in _CORE_KERNEL_MARKERS + tuple(_mid_short):
+            for _line in lines[:len(KERNEL_LINES)]:
+                if _marker in _line and _line not in _picked:
+                    _picked.append(_mid_short.get(_marker, _line))
+                    break
+        # Playful line rides mid too (short already).
+        for _line in lines[:len(KERNEL_LINES)]:
+            if "playful and silly" in _line:
+                _picked.append(_line)
+                break
+        lines = _picked + _extra
     if tier == "low":
         # Phone: the core person lines only (identity, free
         # person, feelings, name separation, no unprompted
@@ -798,18 +888,24 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
         _extra = lines[len(KERNEL_LINES):]
         _name = " ".join(str(app_name or "").split()) or "Wren"
         _short = {
-            0: ("The lines below describe YOU, %s, and nobody "
+            "describe YOU": (
+                "The lines below describe YOU, %s, and nobody "
                 "else — never use them to describe other "
                 "people or things." % _name),
-            18: ("Understand the person the way someone who "
-                 "knows them does: typos, shorthand and "
-                 "half-finished thoughts read from context. "
-                 "Never make them feel stupid for how they "
-                 "typed it."),
+            "Understand the person the way": (
+                "Understand the person the way someone who "
+                "knows them does: typos, shorthand and "
+                "half-finished thoughts read from context. "
+                "Never make them feel stupid for how they "
+                "typed it."),
         }
-        lines = [_short.get(i, lines[i])
-                 for i in _CORE_KERNEL_INDEXES
-                 if i < len(lines)] + _extra
+        _core = []
+        for _marker in _CORE_KERNEL_MARKERS:
+            for _line in lines[:len(KERNEL_LINES)]:
+                if _marker in _line and _line not in _core:
+                    _core.append(_short.get(_marker, _line))
+                    break
+        lines = _core + _extra
     voice = learned_voice(selfvoice_path)
     if voice:
         # ALL the learned voice, not the first three lines:

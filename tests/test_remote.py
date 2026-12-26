@@ -752,7 +752,7 @@ def test_switch_trace_and_features_file():
     # Voice — real-time (voice_native) section (Dec 19 fix
     # round) takes headings 97 -> 98.
     assert len(mainmod._DEFAULT_SWITCHES) == 72
-    assert len(switches_info._DEFAULTS) == 72
+    assert len(switches_info._DEFAULTS) == 73  # +multimodel (gui-only); V40.29 awareness in both
     assert len(switches_info.SWITCHES) == 67
     text = (BASE / "SWITCHES_AND_FEATURES.md").read_text(
         encoding="utf-8")

@@ -1030,9 +1030,13 @@ def thread_record_block(record, max_chars=1400):
                   "the most recent choice or correction):")
         lines = []  # (keep_priority, order, text)
         order = 0
+        # V40.45: distinct priorities — at equal priority
+        # newest-first fit let an open loop crowd the
+        # correction/decision out of the small decide
+        # block (amber decision dropped, GPU V40.44).
         for kind, label, pri in (
-                ("correction", "Correction", 3),
-                ("decision", "Decision", 3),
+                ("correction", "Correction", 5),
+                ("decision", "Decision", 4),
                 ("open_loop", "Open loop", 3)):
             picked = [e for e in entries
                       if e.get("kind") == kind and
@@ -1183,14 +1187,36 @@ def stale_reply_regenerate(current_text, reply, chat_log_path,
         if not is_stale_reply(current_text, reply,
                               chat_log_path):
             return reply, False
+        # V40.45: the re-answer carries the recent turns —
+        # a follow-up ("what was the second one?") cannot
+        # be answered from the new message alone.
+        _recent = ""
+        try:
+            _turns = load_turns(chat_log_path)
+            _cur = (current_text or "").strip()
+            if _turns and _cur and \
+                    (_turns[-1].get("text") or "").strip() == _cur:
+                _turns = _turns[:-1]
+            _lines = []
+            for _t in _turns[-8:]:
+                _who = ("owner" if _t.get("speaker") == "owner"
+                        else _t.get("speaker") or "helper")
+                _lines.append("- %s: %s" % (
+                    _who, " ".join(
+                        (_t.get("text") or "").split())[:300]))
+            if _lines:
+                _recent = ("Recent conversation:\n"
+                           + "\n".join(_lines) + "\n\n")
+        except Exception:
+            _recent = ""
         prompt = (
-            "You are Wren. Your person just said: %s\n\n"
+            "You are Wren. %sYour person just said: %s\n\n"
             "Your draft reply repeated your previous answer "
             "word for word instead of answering this new "
             "message. Answer the new message itself, in your "
             "own words, from what you know of the "
             "conversation. Do not repeat your previous reply."
-            % (current_text or "").strip())
+            % (_recent, (current_text or "").strip()))
         try:
             out = generate_fn(prompt)
         except Exception:
@@ -1306,10 +1332,22 @@ def find_correction(text, turns):
                 continue
             shared = qwords & content_words(t)
             # Topic words only: the values themselves and
-            # correction scaffolding do not count.
+            # correction scaffolding do not count. V40.45
+            # (GPU V40.44): ONE generic shared word ("note"
+            # in "note inside my sealed envelope") matched
+            # the paint-tin correction, so its new value
+            # leaked into unrelated answers as the sealed
+            # note / a bare appendage. A correction only
+            # stands for its own topic: two shared topic
+            # words, or one long distinctive one that is
+            # not generic scaffolding.
             shared -= {m.group(1).lower(), m.group(2).lower(),
-                       "correction", "remember", "label"}
-            if shared or not qwords:
+                       "correction", "remember", "label",
+                       "note", "thing", "things", "stuff",
+                       "project", "current", "now", "new",
+                       "old", "one", "way", "home"}
+            distinctive = {w for w in shared if len(w) >= 7}
+            if len(shared) >= 2 or distinctive or not qwords:
                 best = (m.group(1), m.group(2), t.strip()[:300])
         return best if best else (None, None, None)
     except Exception:

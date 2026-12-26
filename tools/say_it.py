@@ -144,6 +144,22 @@ def strip_reasoning_tags(text):
         # the 14B). A one-character first line followed by more
         # text is an artifact, never the reply.
         text = re.sub(r"^\S\s*\n\s*\n", "", text)
+        # V40.45 (GPU V40.44 thread14): "}\nOkay, let me think
+        # through this. ..." — a lone brace/punctuation token
+        # then reasoning narration, single newline, no blank
+        # line. Strip the stray token and a leading reasoning
+        # preamble sentence; the reply after it is the words.
+        text = re.sub(r"^[{}()\[\]<>|~`^_=+*#/\\-]{1,3}\s*\n",
+                      "", text)
+        text = re.sub(
+            r"^(?:okay|ok|alright|so|well)[,.]?\s+"
+            r"(?:let me|let's|i need to|i should)\s+"
+            r"(?:think|consider|work|figure)[^.\n]*\.\s*",
+            "", text, flags=re.I)
+        text = re.sub(
+            r"^(?:let me think|thinking|reasoning)"
+            r"(?: through this| about this|\.\.\.)?[:.]?\s+",
+            "", text, flags=re.I)
         return text.strip()
     except Exception:
         return text.strip()

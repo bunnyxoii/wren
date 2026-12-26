@@ -1018,6 +1018,18 @@ def learn_ask_topic(text):
                        "", topic, flags=re.I).strip()
         if topic.lower() in ("it", "that", "this", "them", ""):
             return None
+        # V40.45: "look up the weather" is a current-fact
+        # lookup to answer, not a topic to learn-and-store
+        # behind the trusted-source gate (GPU V40.44
+        # compound door). Only the look-up verb is carved
+        # out; learn/study/research still learn.
+        if stripped.lower().startswith(("look up", "go look up")) \
+                and re.search(
+                    r"\b(weather|forecast|temperature|news|"
+                    r"headlines|score|scores|price|prices|"
+                    r"opening hours|what time)\b",
+                    topic, re.I):
+            return None
         return topic or None
     except Exception:
         return None

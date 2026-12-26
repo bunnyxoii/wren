@@ -71,7 +71,7 @@ class OfferToLearnTestCase(unittest.TestCase):
         summary = capmod.build_capabilities_summary(
             {"master": True})
         self.assertIn(
-            "When you do not know something, say so plainly",
+            "When you truly do not know something",
             summary)
         self.assertIn("offer, in your own words", summary)
         self.assertIn("look it up online", summary)

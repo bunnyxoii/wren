@@ -36,17 +36,19 @@ HAS_REAL_MODEL = REAL_MODEL.is_file()
 # The headline paraphrase pair. Stored one way, asked another
 # way, with NO shared content word on either side (checked by
 # test_paraphrase_pair_shares_no_keyword):
-#   stored: "I hate mornings"
-#   query:  "getting up at dawn is miserable"
-# Keyword search cannot find it. Meaning search must.
-STORED_TEXT = "I hate mornings"
-QUERY_TEXT = "getting up at dawn is miserable"
+#   stored: "The violin practice annoys the neighbours"
+#   query:  "fiddle rehearsal irritates people next door"
+# Keyword search cannot find it (V40.45: the old mornings/
+# dawn pair is now found by synonym expansion, so it no
+# longer proves meaning search). Meaning search must.
+STORED_TEXT = "The violin practice annoys the neighbours"
+QUERY_TEXT = "fiddle rehearsal irritates people next door"
 
 
 def fresh_store():
     store = fm.empty_store()
     fm.store_row(store, STORED_TEXT, importance=75, confidence=90,
-                 source="seed", topic="mornings", date=D)
+                 source="seed", topic="violin", date=D)
     fm.store_row(store, "User likes plain toast", importance=60,
                  confidence=80, source="seed", topic="plain toast",
                  date=D, polarity="like")
@@ -71,7 +73,8 @@ class FakeEmbedder:
     point one way, everything else points another. It is a test
     double for the wiring, never a claim about MiniLM."""
 
-    MORNING_WORDS = ("morning", "mornings", "dawn", "sunrise", "early")
+    MORNING_WORDS = ("violin", "fiddle", "practice",
+                     "rehearsal", "annoys", "irritates")
 
     def __init__(self):
         self.calls = 0
@@ -551,16 +554,16 @@ class TestRealEmbedder(unittest.TestCase):
     def test_real_embedder_dims_384_and_deterministic(self):
         with vs.VectorEmbedder(model_path=REAL_MODEL) as emb:
             self.assertTrue(emb.running)
-            first = emb.embed("I hate mornings")
-            second = emb.embed("I hate mornings")
+            first = emb.embed(STORED_TEXT)
+            second = emb.embed(STORED_TEXT)
             self.assertEqual(len(first), 384)
             self.assertEqual(first, second)
             self.assertTrue(all(isinstance(x, float) for x in first))
 
     def test_real_paraphrase_proof(self):
         """The key proof, against the real model: a fact stored
-        as 'I hate mornings' is found by 'getting up at dawn is
-        miserable' — no shared keyword — which keyword search
+        as the violin row is found by the fiddle query
+        — no shared keyword — which keyword search
         misses entirely."""
         store = fresh_store()
         self.assertEqual(fm.retrieve(store, QUERY_TEXT), [])

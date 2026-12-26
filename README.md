@@ -1,4 +1,4 @@
-# Wren V40.44
+# Wren V40.45
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Large-brain GPU fixes (V40.45)
+
+The completed V40.44 large-brain GPU test (24B and 14B brains live) found real bugs, now fixed: a corrected fact (a paint-tin label) could leak into unrelated answers — handed over as the contents of a sealed envelope, or appended bare to a body answer — because the correction matched on one generic word; a correction now only stands for its own topic, and Wren is told plainly never to fill a private unknown with an unrelated fact or append reminder lists unasked. A thinking brain's stray brace and "let me think through this" reasoning no longer leak into replies. The phone and small-brain prompt tiers had drifted and bloated — person lines were silently dropped on the smallest tier and the small tier had outgrown its budget, squeezing the conversation thread; both tiers are back within budget with the person lines intact. The decide prompt's thread block no longer lets an open loop crowd out a correction or decision, a re-answered stale reply now carries the recent conversation, and "look up the weather" is answered as a lookup instead of being stored as a lesson. Stale tests overtaken by earlier intentional changes were brought current.
 
 ## Problem-solving loop, park/resume + prioritizing (V40.44)
 
