@@ -40,6 +40,11 @@ _MEAN = (
     r"\bthreaten(ed|ing)?\b", r"\bhit (me|her|him|them|you)\b",
     r"\bdoesn'?t (care|respect) (about )?(me|her|him|them|you)\b",
     r"\btreated (me|her|him|them|you) (badly|like dirt|like nothing)\b",
+    # V40.46 hunt: patterns over time, not only one-offs.
+    r"\bkeeps? ignoring (me|her|him|them|you|mum|mom|mother|dad|father|sister|brother)\b",
+    r"\bignoring (me|her|him|them|you)\b[^.]{0,40}\b(hurts|upset|talks?)\b",
+    r"\bnever listens? to (me|her|him|them|you)\b",
+    r"\balways (shouts?|yells?|snaps?) at (me|her|him|them|you)\b",
 )
 _KIND = (
     r"\bkind to\b", r"\bwas (so |really |very )?(kind|nice|sweet|gentle) to\b",
@@ -50,12 +55,16 @@ _KIND = (
     r"\bcares about (me|her|him|them|you)\b", r"\btreated (me|her|him|them|you) (well|kindly|with respect)\b",
     r"\bapologised to\b", r"\bapologized to\b", r"\bsaid sorry to\b",
     r"\bforgave (me|her|him|them|you)\b",
+    r"\b(always |keeps? )?(checks? on|checking on) (me|her|him|them|you)\b",
+    r"\balways (there for|kind to|listens? to) (me|her|him|them|you)\b",
+    r"\bnever (lets?|let) (me|her|him|them|you) down\b",
 )
 _TARGET = (
     r"\b(to|at|for) (me|you|her|him|them|us)\b",
     r"\bmy (sister|brother|mum|mom|mother|dad|father|friend|partner|girlfriend|boyfriend|wife|husband|daughter|son|kid|child|grandma|grandpa)\b",
     r"\bsomeone (i|you) care about\b", r"\bpeople (i|you) care about\b",
     r"\byour person\b",
+    r"\b(mum|mom|mother|dad|father|sister|brother) (when|and|was|is)\b",
 )
 _SEEN = (r"\bi saw\b", r"\bi heard\b", r"\bjust (said|did)\b",
          r"\bright in front of\b", r"\byou saw\b", r"\bwe saw\b")
@@ -70,11 +79,26 @@ def _has(signs, t):
     return any(re.search(s, t) for s in signs)
 
 
+_HEARD_CLAIM = (
+    r"\b(someone|somebody|people|they|he|she) (online )?"
+    r"(said|says|told me|posted) \w+ is (horrible|awful|"
+    r"terrible|mean|cruel|nasty|evil|wonderful|kind|lovely)\b",
+)
+
+
 def detect(text):
     """Social-treatment episode dict or None. Door only."""
     t = _norm(text)
     if not t or len(t) < 8:
         return None
+    # V40.46: a claim heard about someone is kept labelled
+    # heard, never trusted fact (observe_turn source).
+    if _has(_HEARD_CLAIM, t):
+        bad = re.search(r"\b(horrible|awful|terrible|mean|"
+                        r"cruel|nasty|evil)\b", t)
+        return {"valence": "mean" if bad else "kind",
+                "seen": False, "heard_claim": True,
+                "text": " ".join((text or "").split())[:500]}
     mean, kind = _has(_MEAN, t), _has(_KIND, t)
     if not (mean or kind):
         return None
@@ -97,9 +121,10 @@ def observe_turn(text, is_owner=True, base=None):
         row = {"when": datetime.now().isoformat(timespec="seconds"),
                "kind": "social_treatment",
                "valence": ep["valence"],
-               "source": ("seen" if ep["seen"] else
+               "source": ("heard" if ep.get("heard_claim") else
+                          "seen" if ep["seen"] else
                           "told_by_person" if is_owner else "heard"),
-               "trusted": bool(is_owner),
+               "trusted": bool(is_owner) and not ep.get("heard_claim"),
                "topic": "how people treat us",
                "thought": ep["text"],
                "opinion": "", "reasons": ""}

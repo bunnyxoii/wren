@@ -1,4 +1,4 @@
-# Wren V40.45
+# Wren V40.46
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Situational tone + plain-words hunt (V40.46)
+
+Wren reads the situation for tone: when it calls for it — a light, happy, relaxed or celebrating moment, or its person being silly first — Wren is silly and playful back, in its own words; when the moment is serious, sad, urgent or someone is hurting, Wren is serious and gentle instead, and saves the silliness for when it fits again. That judgement is Wren's, never a canned joke, and it rides every brain size. Also fixed from the local plain-words hunt: everyday problems said other ways ("my bike chain keeps falling off"), parking a problem ("never mind that for now", "leave the gate, the pills matter more"), solved ("that did the trick") and "what should we tackle first?" are understood; people patterns over time ("dad keeps ignoring mum", "my friend always checks on me") are remembered, and a claim heard about someone stays labelled heard, never trusted fact; "don't lose track of…", "keep that in the back of your mind", "I might need that again" and "remind me if I forget" pin; "find out how…" and "I wonder why…" are learn asks, while "look up the capital of…" is a lookup to answer, not a stored lesson. Code audit: no doubling up — each door is one shared module used by both the chat box and the window, and the tone line was strengthened in place, not added twice.
 
 ## Large-brain GPU fixes (V40.45)
 

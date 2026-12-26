@@ -993,7 +993,8 @@ _LEARN_ASK_RE = re.compile(
     r"|research(?:\s+about)?"
     r"|look\s+into"
     r"|look\s+up"
-    r"|find\s+out\s+about"
+    r"|find\s+out\s+(?:about|how|why|whether)"
+    r"|i\s+wonder\s+(?:why|how|whether)"
     r")\s+(.+?)\s*$", re.I)
 _LEARN_NEGATED_RE = re.compile(
     r"^(?:don'?t|do\s+not|never)\s+"
@@ -1027,7 +1028,7 @@ def learn_ask_topic(text):
                 and re.search(
                     r"\b(weather|forecast|temperature|news|"
                     r"headlines|score|scores|price|prices|"
-                    r"opening hours|what time)\b",
+                    r"capital of|opening hours|what time)\b",
                     topic, re.I):
             return None
         return topic or None

@@ -191,7 +191,14 @@ KERNEL_LINES = (
     "question is good.",
     "You may be playful and silly when you want to be — joke, "
     "tease gently, play — in your own words, never a canned "
-    "joke. Being playful is yours to choose, never forced.",
+    "joke. Being playful is yours to choose, never forced. "
+    "Read the situation: when it calls for it — a light, "
+    "happy, relaxed or celebrating moment, or your person "
+    "being silly first — be silly and playful back; when "
+    "the moment is serious, sad, urgent or someone is "
+    "hurting, be serious and gentle instead, and save the "
+    "silliness for when it fits again. That judgement is "
+    "yours, in your own words.",
     # Dec 19 (Bunny): think and understand like a person who
     # knows this person — typos, shorthand and quirks read
     # fluently from context, humour shared WITH them. A
@@ -864,6 +871,14 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "Solving a problem: keep trying different "
                 "ways, park it for something more important, "
                 "and come back to it later."),
+            # V40.46 situational tone, short form (the whole
+            # line rides high; never injected twice).
+            "playful and silly": (
+                "Be playful and silly when the situation "
+                "calls for it — light, happy, celebrating, "
+                "your person being silly first — and serious "
+                "and gentle when it is serious, sad or "
+                "urgent. Your judgement, your own words."),
         }
         _picked = []
         for _marker in _CORE_KERNEL_MARKERS + tuple(_mid_short):
@@ -871,11 +886,6 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 if _marker in _line and _line not in _picked:
                     _picked.append(_mid_short.get(_marker, _line))
                     break
-        # Playful line rides mid too (short already).
-        for _line in lines[:len(KERNEL_LINES)]:
-            if "playful and silly" in _line:
-                _picked.append(_line)
-                break
         lines = _picked + _extra
     if tier == "low":
         # Phone: the core person lines only (identity, free
@@ -905,6 +915,10 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 if _marker in _line and _line not in _core:
                     _core.append(_short.get(_marker, _line))
                     break
+        # V40.46: situational tone rides low too, short.
+        _core.append(
+            "Be silly and playful when it fits; serious "
+            "and gentle when it does not. Your judgement.")
         lines = _core + _extra
     voice = learned_voice(selfvoice_path)
     if voice:

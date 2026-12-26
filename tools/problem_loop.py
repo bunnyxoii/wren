@@ -45,6 +45,13 @@ _OPEN = (
     r"\b(the|a|this|that) problem (is|with)\b",
     r"\bproblem[- ]solv\w*\b",
     r"\b(lid|jar|tap|faucet|door|lock|knot|zipper|pipe|drain)\b[^.]{0,40}\b(stuck|leak\w*|won'?t|broken|jammed)\b",
+    # V40.46 hunt: everyday problems in other plain words.
+    r"\bkeeps? (falling off|coming off|slipping|breaking|stopping|"
+    r"freezing|crashing|leaking|dripping|going wrong)\b",
+    r"\b(chain|zip|zipper|wheel|handle|button|screen|battery|"
+    r"heating|boiler|fridge|washer|dryer)\b[^.]{0,40}"
+    r"\b(stuck|broken|won'?t|keeps|falling|dead|not working)\b",
+    r"\bdriving me (mad|crazy|nuts)\b[^.]{0,40}\b(keeps|won'?t|stuck|broken)\b",
 )
 _TRIED = (
     r"\b(tried|trying|attempted)\b[^.]{0,80}\b(didn'?t work|doesn'?t work|still|no luck|failed|nothing)\b",
@@ -55,6 +62,8 @@ _SOLVED = (
     r"\b(that|it) worked\b", r"\bgot it (open|fixed|working|out|off)\b",
     r"\b(fixed|solved) it\b", r"\bproblem (is )?(solved|fixed|gone)\b",
     r"\bit'?s (open|fixed|working) now\b",
+    r"\bthat did the trick\b", r"\ball fixed( now)?\b",
+    r"\b(sorted|fixed) (it|that)( out)?\b", r"\bworks now\b",
 )
 _PARK = (
     r"\b(leave|park|set) (it|that|this) (for now|aside|for later)\b",
@@ -62,6 +71,12 @@ _PARK = (
     r"\b(more important|first things first|that can wait|it can wait)\b",
     r"\b(do|handle|take care of) .{0,40}\bfirst\b",
     r"\bmove on (from|for now)\b", r"\bforget (it|that) for now\b",
+    # V40.46: park said other plain ways.
+    r"\bnever ?mind (that|it|the \w+) for now\b",
+    r"\bforget (the|that|it)\b[^.]{0,50}\bfirst\b",
+    r"\bleave (the|that|it) \w+\b[^.]{0,50}\b(matter|matters|first|more important)\b",
+    r"\b(pick|come back to) (it|that) (back )?up later\b",
+    r"\b\w+ (matters|matter) more\b",
 )
 _RESUME = (
     r"\bgo back to\b", r"\bback to (the|that|this)\b",
@@ -72,6 +87,8 @@ _PRIORITY = (
     r"\bprioriti[sz]e\b", r"\bwhat (should|do) (we|you|i) do first\b",
     r"\bwhich (is|one is) more important\b",
     r"\bwhat comes first\b", r"\bin what order\b",
+    r"\bwhat should (we|you|i) (tackle|do|handle) first\b",
+    r"\bwhich (one )?(should|do) (we|you|i) (do|tackle|handle) first\b",
 )
 _NEED = (r"\b(pills?|medicine|medication|reminder|need you|"
          r"important|urgent|right now|help me now)\b",)
@@ -261,7 +278,20 @@ def observe_turn(text, is_owner=True, base=None, switches=None):
             return {"action": "priority", "kinds": kinds,
                     "problems": prioritize(problems,
                                            need=det["need"])}
-        if "park" in kinds and problems and "priority" not in kinds:
+        # V40.46: park+priority together ("leave the gate,
+        # the pills matter more") parks — the more important
+        # thing preempts, problem kept for later. But a plain
+        # priority QUESTION ("what should we do first, can
+        # you prioritize?") only asks the ranking.
+        if "park" in kinds and "priority" in kinds and re.search(
+                r"\b(what|which)\b[^.]{0,50}\bfirst\b|prioriti[sz]e",
+                _norm(text)) and not re.search(
+                r"\b(leave|never ?mind|forget|matter|matters|"
+                r"more important|for now|later)\b", _norm(text)):
+            return {"action": "priority", "kinds": kinds,
+                    "problems": prioritize(problems,
+                                           need=det["need"])}
+        if "park" in kinds and problems:
             p = _match(text, problems)
             if p and p["status"] == "active":
                 record(p["problem_id"], "parked", base=base,

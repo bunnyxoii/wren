@@ -65,6 +65,11 @@ _IMPORTANT_SIGNS = (
     r"keep (the|that|this) .{0,30}(reminder|going)",
     r"keep reminding", r"don'?t tell (anyone|anybody)",
     r"between (you and me|us)", r"my secret is",
+    # V40.46 hunt.
+    r"don'?t lose track of", r"keep (that|this|it) in the back of your mind",
+    r"back of your mind", r"might need .{0,30}again",
+    r"may need .{0,30}again", r"need .{0,30}again sometime",
+    r"remind me if i forget", r"don'?t let (that|this|it) slip",
 )
 _NEED_SIGNS = (
     r"i (really |truly |just )?need (you|this|that|it|help)",

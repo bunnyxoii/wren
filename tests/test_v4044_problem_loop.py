@@ -103,7 +103,7 @@ def test_kernel_and_parity_and_version():
     main = (BASE / "main.py").read_text()
     gui = (BASE / "gui" / "chat.py").read_text()
     assert "problem_loop" in main and "problem_loop" in gui
-    assert 'VERSION = "Wren V40.44"' in main
+    assert 'VERSION = "Wren V40.' in main  # dynamic since V40.45
 
 def test_stranger_does_not_open_problem(tmp_path):
     r = pl.observe_turn(JAR, is_owner=False, base=str(tmp_path))
