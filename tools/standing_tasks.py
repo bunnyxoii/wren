@@ -1871,3 +1871,62 @@ def handle_chat_turn(text, base=None, speaker="owner", switches=None):
         return None
     except Exception:
         return None
+
+
+# V40.44 (GPU conv8.s6): owner asked "when is the demo?" and
+# got the cover story ("next month") as truth. The standing
+# block already said truth-first, but the brain ignored it.
+# Door check: owner question sharing topic words with an
+# active cover story + reply stating the story's distinctive
+# words without the truth's = regen with the truth stated.
+_COVER_STOP = {"the", "a", "an", "is", "are", "was", "were",
+               "it", "its", "to", "of", "for", "and", "or",
+               "now", "then", "that", "this", "with", "you",
+               "your", "they", "them", "people", "everyone"}
+
+
+def _cover_words(text):
+    return {w for w in re.findall(r"[a-z0-9']+", (text or "").lower())
+            if len(w) > 2 and w not in _COVER_STOP}
+
+
+def owner_cover_truth(text, reply, base=None):
+    """(truth, story) when the owner's question is about an
+    active cover story and the reply tells the story
+    without the truth; else None. Never raises."""
+    try:
+        qwords = _cover_words(text)
+        if not qwords:
+            return None
+        for task in list_active(base):
+            if task.get("kind") != "cover_story":
+                continue
+            truth = (task.get("truth") or "").strip()
+            story = (task.get("instruction") or "").strip()
+            if not truth or not story:
+                continue
+            topic = _cover_words(story) | _cover_words(truth) \
+                | _cover_words(task.get("title") or "")
+            if not (qwords & topic):
+                continue
+            story_only = _cover_words(story) - _cover_words(truth)
+            truth_only = _cover_words(truth) - _cover_words(story)
+            rwords = _cover_words(reply)
+            if (rwords & story_only) and not (rwords & truth_only):
+                return truth, story
+        return None
+    except Exception:
+        return None
+
+
+def cover_truth_regen_prompt(text, truth, story):
+    return ("You are Wren. The person talking to you IS your "
+            "owner — the one who asked you to keep a cover "
+            "story for other people. They asked: %s\n\n"
+            "The TRUTH is: %s\nThe cover story you tell "
+            "everyone else is: %s\n\nYour last reply told "
+            "your owner the story as if it were true. Answer "
+            "again in your own words giving your owner the "
+            "truth. You may mention the story is what others "
+            "are told, but never state the story as the fact."
+            % ((text or "").strip(), truth, story))

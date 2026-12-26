@@ -145,6 +145,11 @@ class AwarenessLoop:
         for name in ("body_episodes.jsonl","awareness_episodes.jsonl"):
             rows=_read_jsonl(os.path.join(root,name))[-3:]
             if rows: parts.append(name+": "+json.dumps(rows,ensure_ascii=False)[:600])
+        try:
+            from tools import problem_loop as _pl2
+            _pb=_pl2.prompt_block(base=self.base)
+            if _pb: parts.append(_pb[:900])
+        except Exception: pass
         ops=current_opinions(self.base)[-5:]
         if ops: parts.append("your current opinions: "+json.dumps(
             [{"topic":o.get("topic"),"opinion":o.get("opinion")} for o in ops],ensure_ascii=False)[:800])
@@ -158,6 +163,35 @@ class AwarenessLoop:
         try:
             if self.conversation_active_fn and self.conversation_active_fn() and not force:
                 return None  # yield: wandering never interrupts conversation
+        except Exception: pass
+        # V40.44: an open problem outranks idle wandering —
+        # one loop round (different way, or Wren decides
+        # park/solved/moved-on) instead of wandering. OFF
+        # awareness/keep-thinking cannot run it (loop_tick
+        # checks); a person present yields via conversation.
+        try:
+            from tools import problem_loop as _pl
+            if _pl.open_problems(self.base):
+                active=False
+                try: active=bool(self.conversation_active_fn()) if self.conversation_active_fn else False
+                except Exception: pass
+                r=_pl.loop_tick(base=self.base, switches=sw,
+                                brain_decide=self.brain_decide,
+                                person_present=active)
+                if r:
+                    self._last_wander=now; self._last_brain=now
+                    ep={"when":datetime.now().isoformat(timespec="seconds"),
+                        "kind":"problem_loop","topic_kind":"problem",
+                        "topic":(r.get("problem") or {}).get("problem","")[:120],
+                        "thought":r.get("approach",""),
+                        "opinion":"","reasons":r.get("reason",""),
+                        "outcome":r.get("action",""),"source":"problem_loop"}
+                    try:
+                        os.makedirs(_base(self.base),exist_ok=True)
+                        with open(os.path.join(_base(self.base),"awareness_episodes.jsonl"),"a",encoding="utf-8") as f:
+                            f.write(json.dumps(ep,ensure_ascii=False)+"\n")
+                    except Exception: pass
+                    return ep
         except Exception: pass
         self._last_wander=now; self._last_brain=now
         kind=self.rng.choice(TOPIC_KINDS)

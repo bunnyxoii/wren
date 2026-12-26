@@ -284,6 +284,12 @@ def explain_door_result(user_text, door_result, generate_fn=None):
                   "result itself.")
     words = phrase_with_brain(generate_fn, "door_result", facts)
     if not words:
+        # V40.44 (GPU hard8 unknown): one retry before the
+        # labelled plain-result fallback — a transient empty
+        # explanation must not become the reply.
+        words = phrase_with_brain(generate_fn, "door_result",
+                                  facts)
+    if not words:
         return {"text": _labelled_fallback(result),
                 "source": "canned_fallback",
                 "brain_attempted": True}

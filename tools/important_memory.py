@@ -239,14 +239,57 @@ def _words(text):
             if len(w) > 3}
 
 
+# V40.44 (GPU v4042 explicit-release): release scaffolding
+# words ("topic switches", "holding onto", "still important")
+# appear in unrelated pinned question items and out-scored the
+# named topic (gallery opening), so the WRONG item retired.
+# Matching uses only the topic segment before the release
+# clause, scaffolding words never count, and a tie is
+# ambiguity (ask) — never retire a guess.
+_MATCH_STOP = {
+    "after", "these", "those", "topic", "topics", "switch",
+    "switches", "switched", "still", "important", "holding",
+    "hold", "onto", "anymore", "over", "done", "finished",
+    "need", "needs", "needed", "longer", "forget", "that",
+    "this", "what", "when", "where", "which", "there",
+    "their", "them", "then", "than", "with", "from", "have",
+    "just", "really", "please", "remember", "remind", "thing",
+    "things", "stuff", "open", "left", "keep", "keeping",
+}
+_RELEASE_CLAUSE_RE = re.compile(
+    r"\b(is over|is done|is finished|don'?t need|do not need|"
+    r"no longer need|you can forget|forget (it|that|about)|"
+    r"no longer matters|doesn'?t matter anymore)\b", re.I)
+
+
+def _match_words(text):
+    return {w for w in _words(text) if w not in _MATCH_STOP}
+
+
+def _topic_segment(text):
+    m = _RELEASE_CLAUSE_RE.search(text or "")
+    return (text or "")[:m.start()] if m else (text or "")
+
+
 def _best_match(text, items):
-    tw = _words(text)
-    best, best_score = None, 0
+    tw = _match_words(_topic_segment(text))
+    if not tw:
+        tw = _match_words(text)
+    scored = []
     for it in items:
-        score = len(tw & _words(it.get("text", "")))
-        if score > best_score:
-            best, best_score = it, score
-    return best, best_score
+        score = len(tw & _match_words(it.get("text", "")))
+        scored.append((score, it))
+    if not scored:
+        return None, 0
+    scored.sort(key=lambda x: -x[0])
+    best_score, best = scored[0]
+    # Tie at the top with real overlap = ambiguous: report
+    # no confident match so callers ask instead of retiring
+    # the wrong item.
+    if best_score > 0 and len(scored) > 1 and \
+            scored[1][0] == best_score:
+        return None, best_score
+    return (best if best_score > 0 else None), best_score
 
 
 def brain_judge(text, kind_hint, generate_fn):
@@ -366,17 +409,23 @@ def observe_turn(text, is_owner=True, base=None, generate_fn=None):
                     _norm(text)):
                 match, _ = _best_match(text, items)
                 return {"action": "ask",
-                        "item": match or items[-1],
+                        "item": match,
                         "why": "explicit release but brain unsure "
                                "— ask, never silent-keep"}
             return {"action": "none", "why": "brain: neither"}
         if kind == "unsure_retire" or verdict == "unsure":
             match, _ = _best_match(text, items)
             return {"action": "ask",
-                    "item": match or items[-1],
+                    "item": match,
                     "why": "unsure whether done — ask, never drop"}
         match, score = _best_match(text, items)
-        target = match if score > 0 else items[-1]
+        if match is None or score <= 0:
+            # V40.44: never retire an unrelated item on a
+            # guess — ask which one is released.
+            return {"action": "ask", "item": None,
+                    "why": "release named no clear open item "
+                           "— ask, never retire the wrong one"}
+        target = match
         retire(target["id"],
                "person said done/no longer needed: " +
                " ".join((text or "").split())[:200], base=base)

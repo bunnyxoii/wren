@@ -1,4 +1,4 @@
-# Wren V40.43
+# Wren V40.44
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Problem-solving loop, park/resume + prioritizing (V40.44)
+
+Wren keeps a problem-solving loop running until a problem is solved or Wren decides to move on: one way does not work, it tries a different way, and another. Problems are remembered (append-only, never dropped): Wren can park one when something more important comes up, go back to it later after stopping or after the more important thing, and its person can ask it back in plain words ("go back to that jar thing", "where were we with..."). Wren prioritizes with its own reasons — its person's needs and important things and a person present first, then an active problem, then a parked one, then idle wandering. Awareness/keep-thinking switches OFF means the background loop cannot run.
 
 ## Social understanding + opinions from everyday life (V40.43)
 

@@ -101,7 +101,18 @@ def explain_door_reply(text, reply, enabled=True):
                 "brain_attempted": False}
     try:
         from tools import say_it as _say
-        return _say.explain_door_result_with_brain(text, reply, brain)
+        out = _say.explain_door_result_with_brain(text, reply, brain)
+        try:
+            from tools import long_answer as _la
+            _plain, _fired = _la.ensure_unknown_plain(
+                text, out.get("text") or "",
+                lambda p: brain.generate("chat", p,
+                                         allow_request_split=True))
+            if _fired:
+                out = dict(out, text=_plain)
+        except Exception:
+            pass
+        return out
     except Exception:
         return {"text": reply, "source": "canned_fallback",
                 "brain_attempted": False}
@@ -1685,6 +1696,18 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 text, base=_tree_base(paths))
         except Exception:
             pass
+        # Problem loop (V40.44), same as CLI.
+        try:
+            from tools import problem_loop as _plmod
+            _plmod.observe_turn(text, is_owner=True,
+                                base=_tree_base(paths))
+            _pl_block = _plmod.prompt_block(
+                base=_tree_base(paths), current_text=text)
+            if _pl_block:
+                _opinion_ground = (_pl_block + "\n\n" +
+                                   _opinion_ground).strip()
+        except Exception:
+            pass
         try:
             from tools import body_awareness as _bamod
             _body_block = _bamod.prompt_block(base=_tree_base(paths), switches=switches_info.read_switches(paths.get("switches")))
@@ -1916,6 +1939,50 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                         allow_request_split=True)
                     if _gr.get("ok") and (_gr.get("text") or "").strip():
                         g = dict(g, text=_gr["text"])
+                # V40.44 GPU V40.42 guards: cover-story truth
+                # for the owner, corrected value stands,
+                # general knowledge not refused.
+                try:
+                    from tools import standing_tasks as _stm
+                    _ct = _stm.owner_cover_truth(text, g["text"],
+                                                 base=_tree_base(paths))
+                    if _ct:
+                        _gr = brain.generate(
+                            "chat", _stm.cover_truth_regen_prompt(
+                                text, _ct[0], _ct[1]),
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip():
+                            g = dict(g, text=_gr["text"])
+                except Exception:
+                    pass
+                try:
+                    if history_search.reply_misses_correction(
+                            text, g["text"], (paths or {}).get("chat_log")):
+                        _cb = history_search.correction_block(
+                            text, (paths or {}).get("chat_log"))
+                        _gr = brain.generate(
+                            "chat", _cb + "\n\nYour person asked: "
+                            + text + "\nAnswer now in your own "
+                            "words with the value that stands.",
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip() \
+                                and not history_search.reply_misses_correction(
+                                    text, _gr["text"],
+                                    (paths or {}).get("chat_log")):
+                            g = dict(g, text=_gr["text"])
+                except Exception:
+                    pass
+                try:
+                    from tools import long_answer as _la2
+                    _gk, _fired_gk = _la2.ensure_general_knowledge(
+                        text, g["text"],
+                        lambda p: brain.generate(
+                            "chat", p, allow_request_split=True))
+                    if _fired_gk:
+                        g = dict(g, text=_gk)
+                except Exception:
+                    pass
+
             except Exception:
                 pass
             # Identity guard (V37): the small brain sometimes

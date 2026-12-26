@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.43"
+VERSION = "Wren V40.44"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3177,7 +3177,20 @@ def _explain_door_reply(text, reply):
                 "brain_attempted": False}
     try:
         from tools import say_it as _say
-        return _say.explain_door_result_with_brain(text, reply, brain)
+        out = _say.explain_door_result_with_brain(text, reply, brain)
+        # V40.44: explicit-unknown honesty also after a door
+        # claimed the turn (GPU hard8 door fallback).
+        try:
+            from tools import long_answer as _la
+            _plain, _fired = _la.ensure_unknown_plain(
+                text, out.get("text") or "",
+                lambda p: brain.generate("chat", p,
+                                         allow_request_split=True))
+            if _fired:
+                out = dict(out, text=_plain)
+        except Exception:
+            pass
+        return out
     except Exception:
         return {"text": reply, "source": "canned_fallback",
                 "brain_attempted": False}
@@ -3335,6 +3348,20 @@ def cmd_talk(a):
                              base=BASE)
         _opinion_ground = _pplmod.opinion_grounding(
             a.text, base=BASE)
+    except Exception:
+        pass
+    # Problem loop (V40.44): plain-words problem/park/resume/
+    # priority cues kept append-only; open problems ride in
+    # the prompt door-ranked, brain decides in own words.
+    try:
+        from tools import problem_loop as _plmod
+        _plmod.observe_turn(a.text, is_owner=talker.is_owner(),
+                            base=BASE)
+        _pl_block = _plmod.prompt_block(base=BASE,
+                                        current_text=a.text)
+        if _pl_block:
+            _opinion_ground = (_pl_block + "\n\n" +
+                               _opinion_ground).strip()
     except Exception:
         pass
 
@@ -3962,6 +3989,50 @@ def cmd_talk(a):
                         allow_request_split=True)
                     if _gr.get("ok") and (_gr.get("text") or "").strip():
                         g = dict(g, text=_gr["text"])
+
+                # V40.44 GPU V40.42 guards: cover-story truth
+                # for the owner, corrected value stands,
+                # general knowledge not refused.
+                try:
+                    from tools import standing_tasks as _stm
+                    _ct = _stm.owner_cover_truth(a.text, g["text"],
+                                                 base=BASE)
+                    if _ct:
+                        _gr = brain.generate(
+                            "chat", _stm.cover_truth_regen_prompt(
+                                a.text, _ct[0], _ct[1]),
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip():
+                            g = dict(g, text=_gr["text"])
+                except Exception:
+                    pass
+                try:
+                    if history_search.reply_misses_correction(
+                            a.text, g["text"], dayreview.CHAT_LOG):
+                        _cb = history_search.correction_block(
+                            a.text, dayreview.CHAT_LOG)
+                        _gr = brain.generate(
+                            "chat", _cb + "\n\nYour person asked: "
+                            + a.text + "\nAnswer now in your own "
+                            "words with the value that stands.",
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip() \
+                                and not history_search.reply_misses_correction(
+                                    a.text, _gr["text"],
+                                    dayreview.CHAT_LOG):
+                            g = dict(g, text=_gr["text"])
+                except Exception:
+                    pass
+                try:
+                    from tools import long_answer as _la2
+                    _gk, _fired_gk = _la2.ensure_general_knowledge(
+                        a.text, g["text"],
+                        lambda p: brain.generate(
+                            "chat", p, allow_request_split=True))
+                    if _fired_gk:
+                        g = dict(g, text=_gk)
+                except Exception:
+                    pass
             except Exception:
                 pass
             # Identity guard (V37): the small brain sometimes

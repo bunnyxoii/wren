@@ -489,6 +489,20 @@ def history_block_for_turn(text, people_names=None, project_names=None,
         if chat_log_path is None:
             return ""
         turns = load_turns(chat_log_path)
+        # V40.44: ordinal follow-up / corrected value resolve
+        # door-side first — most recent pair / new value only,
+        # older pairs and superseded values cannot win.
+        _ord_block, _chosen = resolve_ordinal_choice(text, turns)
+        _corr_block = correction_block(text, chat_log_path)
+        _resolved = "\n\n".join(
+            b for b in (_ord_block, _corr_block) if b)
+        if _resolved and not is_recall_cue(text):
+            if should_search_history(text, people_names,
+                                     project_names):
+                _found = search_turns(turns, text, limit=limit)
+                _hist = format_history_block(_found)
+                return _resolved + ("\n\n" + _hist if _hist else "")
+            return _resolved
         if is_recall_cue(text):
             # Plain-language recall cue: look through the other
             # memory. Topic words search first; a cue naming no
@@ -1191,3 +1205,156 @@ def stale_reply_regenerate(current_text, reply, chat_log_path,
         return reply, False
     except Exception:
         return reply, False
+
+
+# ---------------------------------------------------------------------------
+# Ordinal choice + corrected-value resolution (V40.44, GPU V40.42)
+# thread24/14.second_one: "what about the second one?" after
+# topic switches answered an OLDER pair (lanterns teal/amber)
+# or derailed to a filler question. The door now resolves the
+# ordinal against the MOST RECENT choice pair in the log and
+# hands the brain that pair only. hard8.correction_supersedes:
+# a corrected label (KESTREL-99, not KESTREL-41) was not
+# answered with the new value; the door finds the correction
+# turn matching the question topic and states new-over-old.
+# Door finds it; brain explains in its own words.
+# ---------------------------------------------------------------------------
+
+_ORDINAL_RE = re.compile(
+    r"\b(first|second|third|fourth) one\b", re.I)
+_CHOICE_PAIR_RE = re.compile(
+    r"([A-Za-z][A-Za-z'-]{1,30}) first\b[^.?!]*?"
+    r"\b([A-Za-z][A-Za-z'-]{1,30}) second\b", re.I)
+_CORRECTED_RE = re.compile(
+    r"\b(?:is|it'?s|now is)\s+([A-Za-z0-9][A-Za-z0-9'-]{1,40})"
+    r"\s+now\b[^.?!]*?\bnot\s+([A-Za-z0-9][A-Za-z0-9'-]{1,40})",
+    re.I)
+_CORRECTED_RE2 = re.compile(
+    r"\b([A-Za-z][A-Za-z'-]{1,30}) is the one\b[^.?!]*?"
+    r"\bnot\s+([A-Za-z][A-Za-z'-]{1,30})\b", re.I)
+
+
+def resolve_ordinal_choice(text, turns):
+    """(block, chosen_word) for 'what about the second one?'
+    resolved to the most recent first/second choice pair in
+    the log, or ("", None). Older pairs are excluded so they
+    cannot win. Never raises."""
+    try:
+        m = _ORDINAL_RE.search(text or "")
+        if not m or not turns:
+            return "", None
+        ordinal = m.group(1).lower()
+        current = (text or "").strip()
+        best = None
+        for i, turn in enumerate(turns):
+            t = turn.get("text") or ""
+            if t.strip() == current:
+                continue
+            pm = _CHOICE_PAIR_RE.search(t)
+            if pm:
+                best = (i, turn, pm.group(1), pm.group(2))
+        if best is None:
+            return "", None
+        _i, turn, first, second = best
+        chosen = {"first": first, "second": second}.get(ordinal)
+        if not chosen:
+            return "", None
+        # A later correction naming the pair is part of the
+        # resolution (the pick may have flipped to second).
+        corr = ""
+        for turn2 in turns[_i + 1:]:
+            t2 = turn2.get("text") or ""
+            if first.lower() in t2.lower() and \
+                    second.lower() in t2.lower() and \
+                    _CORRECTION_RE.search(t2):
+                corr = t2.strip()[:300]
+        block = (
+            "Resolved from our conversation (door-checked): "
+            "the most recent choice pair mentioned was "
+            "\"%s first, %s second\" — from this turn: \"%s\". "
+            "The owner now asks about the %s one, which is "
+            "%s. Answer about %s (and the thing that pair was "
+            "for) in your own words. Do not answer about any "
+            "older choice pair or any filler topic in between."
+            % (first, second, (turn.get("text") or "").strip()[:300],
+               ordinal, chosen, chosen))
+        if corr:
+            block += (" A later correction also stands: \"%s\" "
+                      "— the corrected pick is what stands."
+                      % corr)
+        return block, chosen
+    except Exception:
+        return "", None
+
+
+def find_correction(text, turns):
+    """(new_value, old_value, correction_turn) for the latest
+    correction in the log sharing topic words with the
+    question, or (None, None, None). Never raises."""
+    try:
+        if not turns:
+            return None, None, None
+        qwords = content_words(text)
+        current = (text or "").strip()
+        best = None
+        for turn in turns:
+            t = turn.get("text") or ""
+            if t.strip() == current:
+                continue
+            m = _CORRECTED_RE.search(t) or _CORRECTED_RE2.search(t)
+            if not m:
+                continue
+            shared = qwords & content_words(t)
+            # Topic words only: the values themselves and
+            # correction scaffolding do not count.
+            shared -= {m.group(1).lower(), m.group(2).lower(),
+                       "correction", "remember", "label"}
+            if shared or not qwords:
+                best = (m.group(1), m.group(2), t.strip()[:300])
+        return best if best else (None, None, None)
+    except Exception:
+        return None, None, None
+
+
+def correction_block(text, chat_log_path):
+    """Prompt block stating a corrected value stands, or ""."""
+    try:
+        if not chat_log_path:
+            return ""
+        turns = load_turns(chat_log_path)
+        new, old, corr = find_correction(text, turns)
+        if not new:
+            return ""
+        return ("Corrected fact (door-checked from our "
+                "conversation): \"%s\" The value that stands "
+                "now is %s — %s is superseded. Answer with %s "
+                "only; do not repeat %s as current and do not "
+                "invent a story about it changing."
+                % (corr, new, old, new, old))
+    except Exception:
+        return ""
+
+
+def reply_misses_correction(text, reply, chat_log_path):
+    """True when a correction matching the question exists
+    and the reply omits the new value or presents the old
+    one. Never raises."""
+    try:
+        if not chat_log_path:
+            return False
+        turns = load_turns(chat_log_path)
+        new, old, _c = find_correction(text, turns)
+        if not new:
+            return False
+        low = (reply or "").lower()
+        if new.lower() not in low:
+            return True
+        # Old value present without negation = presented as
+        # current.
+        if old and old.lower() in low and not re.search(
+                r"\b(not|no longer|was|used to be|changed from)\b"
+                r"[^.]{0,40}" + re.escape(old.lower()), low):
+            return True
+        return False
+    except Exception:
+        return False

@@ -205,3 +205,78 @@ def ensure_unknown_plain(user_text, reply, generate_fn):
                 "it."), True
     except Exception:
         return reply, False
+
+
+# V40.44 (GPU v4042 capital_plus_unknown): capital of Finland
+# refused as "wasn't provided in our conversation" when paired
+# with a private unknown, though persona says capitals are
+# known. Door detects a refusal of an ordinary general fact
+# (capital/geography/science/how-why) and the brain re-answers
+# that part from what it knows; private part stays plain.
+_GENERAL_ASK_RE = re.compile(
+    r"\b(capital of|capital city|which country|what country|"
+    r"largest|smallest|longest|tallest|how many (?:days|months|"
+    r"continents|oceans|legs)|why does|why do|how does|how do|"
+    r"what is the (?:chemical|symbol)|who wrote|who painted|"
+    r"in what year|when was .{0,30}(?:invented|founded|built))\b",
+    re.I)
+_REFUSAL_RE = re.compile(
+    r"(don'?t know|do not know|wasn'?t provided|not provided|"
+    r"not in (?:our|the) conversation|not mentioned|"
+    r"no (?:specific )?information|haven'?t been told|"
+    r"was not (?:provided|mentioned|given))", re.I)
+
+
+def ensure_general_knowledge(user_text, reply, generate_fn):
+    """Reply refusing an ordinary general fact the owner
+    asked for gets one brain re-answer. Returns (text,
+    fired). Never raises; a re-answer that still refuses
+    keeps the original (never invent a fact door-side)."""
+    try:
+        if not _GENERAL_ASK_RE.search(user_text or ""):
+            return reply, False
+        # Refusal must attach to the general fact: "wasn't
+        # provided / not in our conversation" phrasing, or a
+        # don't-know in the same sentence as capital/general
+        # words. "Helsinki. I don't know the note." is fine.
+        _low = (reply or "").lower()
+        _bad_phrase = re.search(
+            r"(wasn'?t provided|not provided|not in (?:our|the) "
+            r"conversation|not mentioned in)", _low)
+        _sent_bad = any(
+            _REFUSAL_RE.search(sent) and re.search(
+                r"\b(capital|geography|country|city|fact)\b", sent)
+            for sent in re.split(r"[.!?;]", _low))
+        if not (_bad_phrase or _sent_bad):
+            return reply, False
+        prompt = (
+            "You are Wren. Your person asked: %s\n\n"
+            "Your last reply refused part of it as not in the "
+            "conversation. Ordinary general knowledge — "
+            "capitals, geography, science, how and why things "
+            "work, everyday facts you actually know — is yours "
+            "to answer from what you know, even when nobody "
+            "said it in this conversation, and even when the "
+            "same message also asks a private thing you do "
+            "not know. Answer again in your own words: give "
+            "the general fact you know, and say plainly only "
+            "the private part you do not know. Do not say a "
+            "capital or other general fact 'wasn't provided'."
+            % (user_text or "").strip())
+        try:
+            out = generate_fn(prompt)
+        except Exception:
+            out = None
+        chunk = ""
+        if isinstance(out, dict) and out.get("ok"):
+            chunk = (out.get("text") or "").strip()
+        elif isinstance(out, str):
+            chunk = out.strip()
+        if chunk and not re.search(
+                r"(capital|geography|general)[^.]{0,60}"
+                r"(don'?t know|wasn'?t provided|not provided)",
+                chunk, re.I):
+            return chunk, True
+        return reply, False
+    except Exception:
+        return reply, False

@@ -162,6 +162,23 @@ def collect(base=None, current_text=None):
     except Exception:
         pass
 
+    # Problems I am solving / have parked (V40.44): kept,
+    # resumable, prioritized — never silently dropped.
+    try:
+        from tools import problem_loop as _pl
+        probs=_pl.prioritize(_pl.open_problems(base=tree))
+        if probs:
+            sections["problems"]=[
+                "- [%s, priority %s] %s%s" % (
+                    q["status"], q["priority"], q["problem"][:160],
+                    (" | tried: "+"; ".join(
+                        a["approach"][:80]
+                        for a in q["approaches"][-3:]))
+                    if q["approaches"] else "")
+                for q in probs[:5]]
+    except Exception:
+        pass
+
     # What I want / wonder about.
     wants = []
     for name in ("interests.json", "curiosities.json"):
@@ -249,6 +266,11 @@ _HEADERS = (
      "you in everyday interactions (your opinions and "
      "feelings about people and the world grow from this; "
      "heard claims are not facts):"),
+    ("problems",
+     "Problems you are solving or have parked to go back to "
+     "later (keep trying different ways until solved or you "
+     "decide to move on; prioritize with reasons; parked is "
+     "remembered, never dropped):"),
     ("opinions",
      "Your own opinions so far (formed by your own thinking; "
      "they can change as you learn):"),
