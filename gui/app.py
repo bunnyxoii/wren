@@ -2633,6 +2633,15 @@ class WrenGui:
         except Exception:
             pass
         try:
+            # V40.48: awareness OFF stops its thread; turning
+            # it back ON resumes via this tick (start() itself
+            # refuses while OFF).
+            _loop = getattr(self, "_awareness_loop", None)
+            if _loop is not None:
+                _loop.start()
+        except Exception:
+            pass
+        try:
             self._thinker_tick()
         except Exception:
             pass

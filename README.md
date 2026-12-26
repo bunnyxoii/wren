@@ -1,4 +1,4 @@
-# Wren V40.47
+# Wren V40.48
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Large-brain GPU fixes (V40.48)
+
+The completed V40.47 large-brain GPU test (24B and 14B brains live, 220 of 224 live probes passing) found the last few real bugs, now fixed: a reminder list was glued unasked onto the end of talk replies (it rode along on dozens of answers) — reminders now surface at launch, when due, or when asked, never appended to a reply, and internal digest lines stay out of replies too. A thinking brain's untagged reasoning preamble ("being Wren — Okay, let's see. The user wants me to...") could leak into the reply; reasoning narration is now stripped generally, ordinary replies untouched. Recall of a just-talked-about thing could be crowded out by older same-topic conversation — the newest turns about the topic now always ride a recall cue, and history ranking weighs distinctive words over common ones. Turning awareness OFF now truly means the loop cannot run (it refuses to start and exits when switched off; turning it back ON resumes). The small-brain prompt tier had silently dropped load-bearing lines — what Wren never knows unless given it, that saying "I don't know" is good, living on this computer, seeing/hearing through screen/camera/microphone, and the renamed identity line ("You are Nova.") — all restored within budget on every tier.
 
 ## Always-aware, end to end (V40.47)
 

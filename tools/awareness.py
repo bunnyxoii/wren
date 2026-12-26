@@ -322,17 +322,19 @@ class AwarenessLoop:
             except Exception: pass
         return ep
     def start(self):
-        # V40.47 audit: supervisor always runs so turning
-        # awareness back ON resumes thinking (before, OFF at
-        # startup or switched OFF killed the thread for good).
-        # While OFF it does not tick, read or think at all.
+        # V40.48 (GPU V40.47): OFF must mean cannot run — a
+        # supervisor thread idling while OFF still counted as
+        # running. start() refuses while OFF; the thread exits
+        # when switched OFF; callers re-call start() on their
+        # tick so turning ON resumes thinking.
+        if not awareness_on(self.switches()): return False
         if self._thread and self._thread.is_alive(): return True
         self._stop.clear()
         def run():
             while not self._stop.is_set():
-                if awareness_on(self.switches()):
-                    try: self.tick()
-                    except Exception: pass
+                if not awareness_on(self.switches()): break
+                try: self.tick()
+                except Exception: pass
                 self._stop.wait(min(self.interval_s,5))
         self._thread=threading.Thread(target=run,daemon=True,name="awareness")
         self._thread.start(); return True

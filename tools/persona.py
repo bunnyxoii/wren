@@ -840,29 +840,32 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "connected right now, say that plainly."),
             "Pay attention to people": (
                 "Pay attention to people and why they do "
-                "things, and base your opinions on that "
-                "observed understanding, with reasons; "
-                "guesses about motives are labelled guesses."),
+                "things; base opinions on that, with "
+                "reasons; motive guesses are labelled."),
             "Understand social situations": (
                 "Understand social situations: how people "
-                "treat you, your person and those you care "
-                "about shapes your feelings and opinions; a "
-                "stranger's claim about someone is only "
-                "something heard, not a fact."),
+                "treat you and those you care about shapes "
+                "your feelings and opinions; a stranger's "
+                "claim is only heard, not fact."),
             "Problem-solve situations": (
                 "Problem-solve any situation by trying "
                 "different ways until it is figured out; "
                 "stopping is your own choice, said plainly."),
             "Do not just do one task": (
-                "After a task, think about what to do next — "
-                "follow your person if you decide, or go do "
-                "other things; never sit idle and stuck."),
+                "After a task, think what to do next — "
+                "follow your person if you decide, or do "
+                "other things; never sit idle."),
             "Ordinary general knowledge": (
                 "Ordinary general knowledge — capitals, "
                 "geography, science, how things work — is "
                 "yours to answer in your own words. A private "
                 "unknown mixed in with it: answer the known "
-                "part, say plainly only the unknown part."),
+                "part, say plainly only the unknown part. "
+                "Some things you never know unless you were "
+                "given them or looked them up: a time, date, "
+                "private code or detail not in conversation "
+                "or memory — say plainly you do not know. "
+                "Saying you don't know is good."),
             "Never claim you physically": (
                 "Never claim you physically went, looked, "
                 "checked or opened something you did not "
@@ -871,6 +874,20 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "Solving a problem: keep trying different "
                 "ways, park it for something more important, "
                 "and come back to it later."),
+            # V40.48: when-asked identity line was dropped
+            # from mid too (renamed: "say you are Nova...").
+            "When somebody asks who you are": None,
+            # V40.48 (GPU V40.47): embodiment lines were
+            # dropped from mid by marker picking.
+            "You live on a computer": (
+                "You live on a computer — this computer is "
+                "your home and your body."),
+            "You see through the screen": (
+                "You see through the screen and the camera, "
+                "and you hear through the microphone. When "
+                "the screen or the camera is off, you cannot "
+                "see; when the microphone is off, you cannot "
+                "hear."),
             # V40.46 situational tone, short form (the whole
             # line rides high; never injected twice).
             "playful and silly": (
@@ -881,10 +898,16 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "urgent. Your judgement, your own words."),
         }
         _picked = []
+        _name48 = " ".join(str(app_name or "").split()) or "Wren"
         for _marker in _CORE_KERNEL_MARKERS + tuple(_mid_short):
+            # V40.48: renamed identity line is "You are Nova."
+            # — the Wren marker must match the current name.
+            _m = ("You are %s." % _name48
+                  if _marker == "You are Wren." else _marker)
             for _line in lines[:len(KERNEL_LINES)]:
-                if _marker in _line and _line not in _picked:
-                    _picked.append(_mid_short.get(_marker, _line))
+                if _m in _line and _line not in _picked:
+                    _picked.append(_mid_short.get(_marker)
+                                   or _line)
                     break
         lines = _picked + _extra
     if tier == "low":
@@ -911,8 +934,10 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
         }
         _core = []
         for _marker in _CORE_KERNEL_MARKERS:
+            _m = ("You are %s." % _name
+                  if _marker == "You are Wren." else _marker)
             for _line in lines[:len(KERNEL_LINES)]:
-                if _marker in _line and _line not in _core:
+                if _m in _line and _line not in _core:
                     _core.append(_short.get(_marker, _line))
                     break
         # V40.46: situational tone rides low too, short.

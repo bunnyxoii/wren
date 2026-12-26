@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.47"
+VERSION = "Wren V40.48"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -1456,18 +1456,18 @@ def _soak_after_turn(text, stored_live, day):
                                     "text": text}, stored_live)
         checked = soakmod.check_watched(state, date=day)
         for gone in checked.get("gone", []):
-            print(f"[soak: watched file is gone: {gone}]")
+            print(f"[soak: watched file is gone: {gone}]", file=sys.stderr)
         soakmod.save_state(state)
         full, reason = soakmod.is_full(state)
         if not full:
             return None
         rep = soakmod.digest(force=False)
         if not rep.get("ok"):
-            print(f"[soak: {rep.get('message', 'digest refused')}]")
+            print(f"[soak: {rep.get('message', 'digest refused')}]", file=sys.stderr)
             return rep
         if rep.get("deferred"):
             print(f"[soak: {rep.get('message', 'the thought is still '
-                                         'going — nothing digested yet.')}]")
+                                         'going — nothing digested yet.')}]", file=sys.stderr)
             return rep
         carried = rep.get("carried", 0)
         print(f"[soak: buffer was full ({reason}) — digested "
@@ -1483,11 +1483,11 @@ def _soak_after_turn(text, stored_live, day):
                  f"was let go with no summary. "
                  if rep.get("nothing_important") else "")
               + f"Buffer now holds {rep['buffer_remaining']} item(s) — "
-              f"soaking again.]")
+              f"soaking again.]", file=sys.stderr)
         return rep
     except Exception as e:
         print(f"[soak: something went wrong ({e}) — nothing was lost, "
-              f"the buffer is unchanged.]")
+              f"the buffer is unchanged.]", file=sys.stderr)
         return None
 
 
@@ -4352,19 +4352,11 @@ def cmd_talk(a):
                 curiosity.mark_asked(cur.get("id"))
             except Exception:
                 pass
-    # Reminders (V6): one quiet block after the reply, never a
-    # popup. reminder_lines() itself returns nothing when master
-    # is off, or the reminders switch is off.
-    try:
-        _lines = trackermod.reminder_lines()
-    except Exception:
-        _lines = []
-    _lines = list(dict.fromkeys(_lines))  # V40.41: no dupes
-    if _lines:
-        print("Reminders:")
-        for _line in _lines:
-            print("  " + _line)
-        _log_chat("helper", "Reminders:\n" + "\n".join(_lines))
+    # V40.48 (GPU V40.47): no reminder list appended unasked
+    # after a talk reply — it rode along on 58 GPU replies and
+    # failed otherwise-correct answers. Reminders surface at
+    # launch, when due (reminder tick), or when asked
+    # (agenda/reminders doors), never glued to a reply.
     # No capabilities blurb is appended to talk replies: the reply
     # ends at the reply. What Wren can do is in the prompt itself
     # (the capability list in the persona kernel, audit gap 2),

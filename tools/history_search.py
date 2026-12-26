@@ -378,6 +378,18 @@ def search_turns(turns, query, limit=MAX_TURNS, min_shared=1):
     query_words = content_words(query)
     if not query_words:
         return []
+    # V40.48 (GPU V40.47 Gerald recall): rank by how
+    # distinctive the shared words are, not just how many —
+    # common words ("called", "workshop" in a workshop-heavy
+    # log) crowded the planted turn out of the block.
+    import math as _math
+    _df = {}
+    for _t in turns or []:
+        for _w in content_words(_t.get("text") or ""):
+            _df[_w] = _df.get(_w, 0) + 1
+    _n = max(1, len(turns or []))
+    def _idf(w):
+        return _math.log(1.0 + _n / (1.0 + _df.get(w, 0)))
     query_synonyms = _synonym_words(query_words)
     query_text = (query or "").strip()
     scored = []
@@ -398,10 +410,12 @@ def search_turns(turns, query, limit=MAX_TURNS, min_shared=1):
             min_shared == 1 and bool(syn_shared))
         if not strong:
             continue
-        scored.append((len(shared), len(syn_shared), i, turn))
-    scored.sort(key=lambda s: (s[0], s[1], s[2]), reverse=True)
+        scored.append((sum(_idf(w) for w in shared),
+                       len(shared), len(syn_shared), i, turn))
+    scored.sort(key=lambda s: (s[0], s[1], s[2], s[3]),
+                reverse=True)
     out = []
-    for _shared, _syn, _i, turn in scored[:limit]:
+    for _score, _shared, _syn, _i, turn in scored[:limit]:
         text = (turn.get("text") or "").strip()
         if len(text) > MAX_TURN_CHARS:
             text = text[:MAX_TURN_CHARS].rstrip() + "…"
@@ -540,6 +554,31 @@ def history_block_for_turn(text, people_names=None, project_names=None,
                 # ride — never generic-word neighbours.
                 found = [f for f in found
                          if _topic & content_words(f.get("text") or "")]
+                # V40.48: the newest turns about the topic
+                # always ride a recall cue — the thing just
+                # talked about must not be crowded out by
+                # older same-topic turns (Gerald, GPU V40.47).
+                _have = {f.get("index") for f in found}
+                _newest = []
+                for _i in range(len(turns) - 1, -1, -1):
+                    _t = turns[_i]
+                    if (_t.get("text") or "").strip() == \
+                            (text or "").strip():
+                        continue
+                    if _topic & content_words(_t.get("text") or ""):
+                        _newest.append(_i)
+                    if len(_newest) >= 3:
+                        break
+                for _i in _newest:
+                    if _i not in _have:
+                        _t = turns[_i]
+                        found.append({
+                            "date": _t.get("date") or "",
+                            "time": _t.get("time") or "",
+                            "speaker": _t.get("speaker") or "",
+                            "text": (_t.get("text") or "")
+                            [:MAX_TURN_CHARS],
+                            "index": _i})
             if not found:
                 older = [t for t in turns
                          if t.get("text", "").strip()

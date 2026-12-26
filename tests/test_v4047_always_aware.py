@@ -55,10 +55,13 @@ def test_supervisor_off_then_on_resumes(tmp_path):
     calls = []
     loop = _loop(tmp_path, switches,
                  brain=lambda p, f: calls.append(p) or "SILENCE")
-    assert loop.start() is True
+    # V40.48: OFF refuses to start at all (cannot run);
+    # turning ON + start() (GUI tick does this) resumes.
+    assert loop.start() is False
     time.sleep(0.25)
-    assert calls == []  # OFF: supervisor waits, never thinks
+    assert calls == []
     switches["awareness"] = True
+    assert loop.start() is True
     deadline = time.time() + 3
     while time.time() < deadline and not calls:
         time.sleep(0.05)

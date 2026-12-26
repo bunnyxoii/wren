@@ -160,6 +160,54 @@ def strip_reasoning_tags(text):
             r"^(?:let me think|thinking|reasoning)"
             r"(?: through this| about this|\.\.\.)?[:.]?\s+",
             "", text, flags=re.I)
+        # V40.48 (GPU V40.47): untagged reasoning preamble —
+        # "being Wren\n\nOkay, let's see. The user wants me
+        # to answer two questions: ... First, the capital...
+        # I know it's Reykjavik. But wait... Let me think...
+        # Yes, Reykjavik is..." Strip a leading lowercase
+        # fragment line, then reasoning-narration sentences
+        # one by one while they match; the first sentence
+        # that is not narration is the reply. Ordinary
+        # replies ("Okay, that sounds good.") never match.
+        text = re.sub(r"^[a-z][^.!?\n]{0,40}\n\s*\n", "", text)
+        _narration = (
+            r"(?:okay|ok|alright|so|well)[,.]?\s+"
+            r"(?:let's see|let me|let's think|let's work|"
+            r"i need to|i should|i'll think)\b[^.\n]*\.",
+            r"the user (?:wants|is asking|asked|wants me|"
+            r"is wondering)\b[^.\n]*\.",
+            r"let me think[^.\n]*(?:\.\.\.|\.)",
+            r"thinking (?:about|through) this\b[^.\n]*\.",
+        )
+        _after = (
+            r"first,?\s+(?:the|i|let)\b[^.\n]*\.",
+            r"i know (?:it'?s|that)\b[^.\n]*\.",
+            r"but wait\b[^.\n]*\.",
+            r"i should (?:make sure|check|verify)\b[^.\n]*\.",
+            r"second,?\s+(?:the|i|let)\b[^.\n]*\.",
+        )
+        _stripped_any = False
+        for _ in range(12):
+            _hit = None
+            for _pat in _narration + (_after if _stripped_any
+                                     else ()):
+                _m = re.match(_pat + r"\s*", text, flags=re.I)
+                if _m:
+                    _hit = _m
+                    break
+            if not _hit:
+                break
+            text = text[_hit.end():].lstrip()
+            _stripped_any = True
+            if not text:
+                break
+        # V40.48: an unasked trailing reminder/agenda list or
+        # soak digest glued to a reply is door/internal text,
+        # never the reply. A reply that IS the list (asked
+        # for) is kept whole.
+        text = re.sub(r"\n\s*Reminders:\s*\n(?:.*\n?)*$",
+                      "", text)
+        text = re.sub(r"\n\s*\[soak:[^\]]*\]\s*$", "", text)
         return text.strip()
     except Exception:
         return text.strip()
