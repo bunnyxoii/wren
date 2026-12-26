@@ -158,6 +158,9 @@ class AwarenessLoop:
         """Idle reflection: pick own topic, think, maybe form/revise opinion."""
         sw=self.switches()
         if not awareness_on(sw): return None
+        # V40.47: keep-thinking OFF means wandering cannot
+        # run (problem loop already checks this switch).
+        if sw.get("keep_thinking",True) is False: return None
         now=time.time()
         if not force and self._last_wander and now-self._last_wander < self.idle_interval_s: return None
         try:
@@ -256,6 +259,7 @@ class AwarenessLoop:
                 f.write(json.dumps(ep,ensure_ascii=False)+"\n")
             with open(os.path.join(_base(self.base),"awareness_state.json"),"w",encoding="utf-8") as f:
                 json.dump({"ts":now,"summary":facts[:800],"last_thought":self.last_thought,
+                           "parked_thought":(parsed["thought"] if decision["action"]=="parked" else ""),
                            "last_wandering":ep},f)
         except Exception: pass
         if self.on_thought:
@@ -263,6 +267,13 @@ class AwarenessLoop:
             except Exception: pass
         return ep
     def tick(self, force=False):
+        # V40.47: stop thinking to listen/answer — while a
+        # conversation is active, yield before any brain leg;
+        # the change is noticed next tick, after returning.
+        try:
+            if self.conversation_active_fn and self.conversation_active_fn() and not force:
+                return {"outcome":"yielded","thought":"","source":"conversation_active"}
+        except Exception: pass
         facts=self.gather()
         if facts is None: return None  # OFF: no read/think at all
         h=hashlib.sha256(facts.encode()).hexdigest()
@@ -303,21 +314,25 @@ class AwarenessLoop:
             with open(os.path.join(_base(self.base),"awareness_episodes.jsonl"),"a",encoding="utf-8") as f:
                 f.write(json.dumps(ep,ensure_ascii=False)+"\n")
             with open(os.path.join(_base(self.base),"awareness_state.json"),"w",encoding="utf-8") as f:
-                json.dump({"ts":now,"summary":facts[:800],"last_thought":self.last_thought},f)
+                json.dump({"ts":now,"summary":facts[:800],"last_thought":self.last_thought,
+                           "parked_thought":(decision.get("words","") if decision.get("action")=="parked" else "")},f)
         except Exception: pass
         if self.on_thought:
             try: self.on_thought(ep,decision)
             except Exception: pass
         return ep
     def start(self):
-        if not awareness_on(self.switches()): return False
+        # V40.47 audit: supervisor always runs so turning
+        # awareness back ON resumes thinking (before, OFF at
+        # startup or switched OFF killed the thread for good).
+        # While OFF it does not tick, read or think at all.
         if self._thread and self._thread.is_alive(): return True
         self._stop.clear()
         def run():
             while not self._stop.is_set():
-                if not awareness_on(self.switches()): break
-                try: self.tick()
-                except Exception: pass
+                if awareness_on(self.switches()):
+                    try: self.tick()
+                    except Exception: pass
                 self._stop.wait(min(self.interval_s,5))
         self._thread=threading.Thread(target=run,daemon=True,name="awareness")
         self._thread.start(); return True
@@ -335,6 +350,11 @@ def prompt_block(base=None, switches=None, max_age_s=300, include_opinions=True)
             parts.append("Your ongoing awareness (background thinking, any mode):\n"+str(st.get("summary",""))[:800])
             lw=st.get("last_wandering") or {}
             if lw.get("thought"): parts.append("A thought you had on your own ("+str(lw.get("topic_kind",""))+"): "+str(lw["thought"])[:400])
+            # V40.47: a thought parked because a conversation
+            # came first is not lost — it rides the next talk
+            # prompt so Wren can bring it up naturally.
+            if st.get("parked_thought"):
+                parts.append("A thought you parked while you stopped to listen/answer (bring it up naturally if it still fits, or let it go): "+str(st["parked_thought"])[:400])
     except Exception: pass
     ops=current_opinions(base)[-5:] if include_opinions else []  # V40.32: talk paths carry opinions once, via stored_self
     if ops:

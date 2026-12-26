@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.46"
+VERSION = "Wren V40.47"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3199,9 +3199,23 @@ def _explain_door_reply(text, reply):
 def cmd_talk(a):
     s = switches()
     try:
+        # V40.47 audit: CLI tick had no brain (hollow). Now
+        # Wren stops to listen/answer first, then returns to
+        # thinking/learning after the reply (atexit), with a
+        # real brain leg; OFF cannot run. GUI runs the thread.
+        import atexit as _atexit
         from tools import awareness as _aw
-        _loop=_aw.AwarenessLoop(switches=s, base=BASE, context_fn=lambda: {"mode":"cli"})
-        _loop.tick()  # one awareness think per CLI turn; GUI/voice run the thread
+        def _aware_decide(prompt, facts):
+            try:
+                from tools import brain as _brain
+                r = _brain.generate("chat", prompt)
+                return (r.get("text") or "") if isinstance(r, dict) else ""
+            except Exception:
+                return ""
+        _aware_loop = _aw.AwarenessLoop(
+            switches=s, base=BASE, brain_decide=_aware_decide,
+            context_fn=lambda: {"mode": "cli"})
+        _atexit.register(lambda _l=_aware_loop: _l.tick())
     except Exception: pass
     b = blocked()
     if b:

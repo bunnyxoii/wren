@@ -1,4 +1,4 @@
-# Wren V40.46
+# Wren V40.47
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Always-aware, end to end (V40.47)
+
+Wren's brain is always thinking and aware in the background, in any mode: noticing changes, wandering and reflecting in quiet moments, forming and revising opinions, learning from people and problems, and thinking about what to do next. When its person talks, Wren stops to listen and answer first — background thinking yields while a reply is generating or its person is typing, and a thought parked for the conversation is kept and can be brought up naturally later, never lost. Afterwards Wren returns to thinking, learning and growing on its own. Audited end to end and fixed: the window loop now yields to conversation instead of possibly interrupting; turning awareness OFF means it cannot run, read or think, and turning it back ON resumes thinking (before, OFF killed the loop for good); the chat-box path now does a real brain think after the reply instead of a hollow tick before it; keep-thinking OFF stops wandering. Switches stay owner-only.
 
 ## Situational tone + plain-words hunt (V40.46)
 

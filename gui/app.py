@@ -11323,7 +11323,9 @@ class WrenGui:
                 if decision.get("action")=="speak" and decision.get("words"):
                     try: self.root.after(0, lambda: self._append_chat("Wren", decision["words"]))
                     except Exception: pass
-            self._awareness_loop=_aw.AwarenessLoop(switches_fn=lambda: switches_info.read_switches(), brain_decide=_decide, on_thought=_on, context_fn=lambda: {"mode":"gui"})
+            # V40.47: always-aware yields while generating/
+            # typing (stop to listen/answer, then return).
+            self._awareness_loop=_aw.AwarenessLoop(switches_fn=lambda: switches_info.read_switches(), brain_decide=_decide, on_thought=_on, context_fn=lambda: {"mode":"gui"}, conversation_active_fn=lambda: self._heartbeat_busy())
             self._awareness_loop.start()
         except Exception:
             self._awareness_loop=None
