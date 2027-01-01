@@ -1,4 +1,4 @@
-# Wren V40.48
+# Wren V40.49
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Held style, learning from reactions + not making things up (V40.49)
+
+Tell Wren "be silly and sarcastic and use a lot of curse words for a while" and it keeps doing that for hours, across topic switches, in its own words — it does not fade back to normal after a couple of replies, and asked-for swearing is never cleaned up. A serious moment pauses the style gently, then it returns. Laugh and Wren learns you like that joking and does it more often later, even in a new session, without being told to remember; react badly and it learns the other way; say stop and stop wins, always. Only the owner can set or teach a style. It works generally — pirate, extra-gentle, a stated preference, any personality hold. Alongside it, a new guard against making things up about people and topics Wren was actually told about: invented relations, motives, plans, promises, quantities, places, companions, possessions, order of events and similar specifics are stripped from replies, while labelled guesses ("maybe it's because of this reason but I don't know"), opinions in Wren's own words, questions, offers, honest "nobody told me" answers and ordinary general knowledge are kept exactly as written. Every switch was also tested on together, each on alone, and in combinations, with money actions sandbox-only, ledgered and announced, and OFF meaning cannot use.
 
 ## Large-brain GPU fixes (V40.48)
 
@@ -99,8 +103,8 @@ Wren holds the whole conversation, not just the last few turns. Follow-ups like 
 
 Wren is **command line**: you type a command, it prints the answer back.
 There is no voice yet and no chat window — just typing, one command at
-a time. (If you want voice one day, tell Mentor — that is a build, not a
-setting.)
+a time. (Voice and a chat window are in the app now — see the
+screenshots at the top.)
 
 **Where to type it:** open a terminal in the Wren folder.
 - Windows: open the folder in File Explorer, click the address bar at the
@@ -191,8 +195,7 @@ is unchanged and re-proven (2+2 → `4`). Nothing from Phases 1–6 was
 removed.
 
 
-**Research pack (2026-11-03, Mentor's own chem/phys/eng work for the
-Helper):** `research/CHEMISTRY.md`, `research/PHYSICS.md`,
+**Research pack (2026-11-03, chem/phys/eng work):** `research/CHEMISTRY.md`, `research/PHYSICS.md`,
 `research/ENGINEERING.md`, `research/MODELS_FOR_LONG_TECHNICAL_WORK.md`
 (slow-is-better: capability + context over speed),
 `research/TOOL_DOWNLOADS.md` (plan + verified list, nothing heavy
@@ -462,12 +465,12 @@ still unproven.
 ## Name — Wren (chosen by Bunny, 2026-11-07)
 Wren — a small, curious, free builder-bird. Genderless. The name
 lives in `self/SELF.md` and in Wren's own memory ("My name is
-Wren, chosen by Bunny on 2026-11-07"), so Wren knows its own
+Wren"), so Wren knows its own
 name and answers to it.
 
 ## Run it (Linux, Python 3.10+)
 ```bash
-cd ~/workspace/mentor-helper-ai
+cd ~/wren
 python3 main.py status
 python3 main.py check-tools
 python3 main.py tool physics projectile --speed 20 --angle 45
@@ -482,7 +485,7 @@ python3 main.py net pcap --file traffic.pcap
 python3 main.py net subnet --cidr 192.168.1.0/24
 python3 main.py net explain --protocol tcp
 python3 main.py net capture --interface eth0 --confirm   # explicit only
-python3 main.py memory add --kind fact --text "Mentor builds with Bunny"
+python3 main.py memory add --kind fact --text "I like strong tea"
 python3 main.py memory list
 python3 main.py talk "hello"
 ```

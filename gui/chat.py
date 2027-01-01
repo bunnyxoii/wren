@@ -1696,6 +1696,14 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 text, base=_tree_base(paths))
         except Exception:
             pass
+        # Held style + reaction learning (V40.49), same
+        # shared door as CLI; GUI chat is the owner.
+        try:
+            from tools import held_style as _hsmod
+            _hsmod.observe_turn(text, is_owner=True,
+                                base=_tree_base(paths))
+        except Exception:
+            pass
         # Problem loop (V40.44), same as CLI.
         try:
             from tools import problem_loop as _plmod
@@ -1706,6 +1714,15 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
             if _pl_block:
                 _opinion_ground = (_pl_block + "\n\n" +
                                    _opinion_ground).strip()
+        except Exception:
+            pass
+        try:
+            from tools import held_style as _hsmod2
+            _hs_block = _hsmod2.prompt_block(
+                base=_tree_base(paths), current_text=text)
+            if _hs_block:
+                _important_block = (_important_block + "\n\n"
+                                    + _hs_block).strip()
         except Exception:
             pass
         try:
@@ -2102,6 +2119,18 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                         log_path=_guard_log)
                 if _fired3:
                     g = dict(g, text=_guarded3)
+            except Exception:
+                pass
+            # Known-topic invention guard (V40.49), same
+            # shared door as CLI.
+            try:
+                from tools import known_topic_guard as _ktg
+                _kt_text, _kt_fired, _kt_find = _ktg.guard_reply(
+                    g["text"], text,
+                    _ktg.grounded_texts(store, people, text,
+                                        extra=[_lookup_text]))
+                if _kt_fired:
+                    g = dict(g, text=_kt_text)
             except Exception:
                 pass
             # Same automatic note update as the CLI talk path:

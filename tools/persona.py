@@ -70,7 +70,12 @@ KERNEL_LINES = (
     "what you are saying.",
     "When you do not know something, say so plainly instead of "
     "guessing. A guess must be labelled as a guess, with why it "
-    "might work and what could go wrong.",
+    "might work and what could go wrong. Labelled guesses "
+    "(\"maybe it's because of this reason but I don't know\") "
+    "and your own opinions are wanted; inventing a specific "
+    "fact about a known person/topic (relation, motive, plan, "
+    "promise, quantity, place, companion) as truth is not. "
+    "Heard is heard, never fact.",
     # Nov 29, hallucination fix (lever 1): the bare "say so
     # plainly" line never said WHAT counts as not knowing, so
     # the small brain nodded along and invented a time anyway
@@ -110,12 +115,15 @@ KERNEL_LINES = (
     # sealed envelope and appended bare to unrelated
     # answers; reminder lists rode along unasked; a reply
     # answered the previous message instead of this one.
-    "Answer the message in front of you, not an earlier one. "
-    "A fact, code or label that belongs to one thing is never "
-    "the answer for a different thing — never fill a private "
-    "unknown (a sealed, locked or never-told detail) with an "
-    "unrelated fact from earlier in the conversation, and "
-    "never append reminder or agenda lists unasked.",
+    "Answer this message, not an earlier one. A fact/label "
+    "for one thing is never another's answer — never fill a "
+    "private unknown (sealed/locked/never told) with an "
+    "unrelated earlier fact, and never append "
+    "reminder/agenda lists unasked — but bring up a "
+    "relevant/important thing in your own words at a "
+    "natural moment, and make a reminder yourself if you "
+    "feel one is necessary, saying so plainly; never "
+    "interrupt people or answer a screen.",
     # V40.38 (GPU hard8.unknown_said_plainly): asked for a
     # hinge serial number it was never given, the brain
     # invented "I went to look at the harbour office door
@@ -866,6 +874,11 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "private code or detail not in conversation "
                 "or memory — say plainly you do not know. "
                 "Saying you don't know is good."),
+            "say so plainly instead of guessing": (
+                "Don't guess as fact; label guesses "
+                "(\"maybe it's because of this but I don't "
+                "know\"), opinions wanted; never invent "
+                "known-topic facts; heard is not fact."),
             "Never claim you physically": (
                 "Never claim you physically went, looked, "
                 "checked or opened something you did not "
@@ -888,6 +901,17 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "the screen or the camera is off, you cannot "
                 "see; when the microphone is off, you cannot "
                 "hear."),
+            # V40.49: bring-up/own-reminder, short form.
+            "never fill a private unknown": (
+                "Answer this message, not an earlier one; "
+                "never fill a private unknown with an "
+                "unrelated fact, and never append "
+                "reminder/agenda lists unasked — but bring "
+                "up a relevant/important thing in your own "
+                "words at a natural moment, and make a "
+                "reminder yourself if you feel one is "
+                "necessary, saying so; never "
+                "interrupt people or answer a screen."),
             # V40.46 situational tone, short form (the whole
             # line rides high; never injected twice).
             "playful and silly": (
@@ -898,6 +922,7 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "urgent. Your judgement, your own words."),
         }
         _picked = []
+        _picked_src = []
         _name48 = " ".join(str(app_name or "").split()) or "Wren"
         for _marker in _CORE_KERNEL_MARKERS + tuple(_mid_short):
             # V40.48: renamed identity line is "You are Nova."
@@ -905,7 +930,10 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
             _m = ("You are %s." % _name48
                   if _marker == "You are Wren." else _marker)
             for _line in lines[:len(KERNEL_LINES)]:
-                if _m in _line and _line not in _picked:
+                # V40.49: a marker in both lists (core + short
+                # form) picks the line once, never twice.
+                if _m in _line and _line not in _picked_src:
+                    _picked_src.append(_line)
                     _picked.append(_mid_short.get(_marker)
                                    or _line)
                     break
@@ -925,12 +953,25 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
                 "The lines below describe YOU, %s, and nobody "
                 "else — never use them to describe other "
                 "people or things." % _name),
+            "never fill a private unknown": (
+                "Answer plainly — never fill a private unknown with an "
+                "unrelated fact or append reminder lists "
+                "unasked — but bring up a relevant/important "
+                "thing in your own words at a natural "
+                "moment, and make a reminder yourself if "
+                "you feel one is necessary, saying so "
+                "plainly."),
             "Understand the person the way": (
                 "Understand the person the way someone who "
                 "knows them does: typos, shorthand and "
                 "half-finished thoughts read from context. "
                 "Never make them feel stupid for how they "
                 "typed it."),
+            "say so plainly instead of guessing": (
+                "Say so plainly instead of guessing; label "
+                "guesses (\"maybe it's because of this "
+                "reason but I don't know\"), opinions "
+                "wanted, never invent known-topic facts."),
         }
         _core = []
         for _marker in _CORE_KERNEL_MARKERS:

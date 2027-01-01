@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.48"
+VERSION = "Wren V40.49"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3212,8 +3212,17 @@ def cmd_talk(a):
                 return (r.get("text") or "") if isinstance(r, dict) else ""
             except Exception:
                 return ""
+        def _aware_on(ep, decision):
+            # V40.49: CLI parity with the GUI chat append — a
+            # thing Wren decided to bring up (incl. announcing
+            # a reminder it made itself) is said plainly after
+            # the reply, never glued onto it as a list.
+            if decision.get("action") == "speak" and \
+                    decision.get("words"):
+                print(decision["words"])
         _aware_loop = _aw.AwarenessLoop(
             switches=s, base=BASE, brain_decide=_aware_decide,
+            on_thought=_aware_on,
             context_fn=lambda: {"mode": "cli"})
         _atexit.register(lambda _l=_aware_loop: _l.tick())
     except Exception: pass
@@ -3362,6 +3371,17 @@ def cmd_talk(a):
                              base=BASE)
         _opinion_ground = _pplmod.opinion_grounding(
             a.text, base=BASE)
+    except Exception:
+        pass
+    # Held style + reaction learning (V40.49, Bunny Dec 31):
+    # a style instruction is held for hours across topics,
+    # reactions teach it, stop wins, owner only. One shared
+    # door (tools/held_style.py), same as the GUI half.
+    try:
+        from tools import held_style as _hsmod
+        _hsmod.observe_turn(a.text,
+                            is_owner=talker.is_owner(),
+                            base=BASE)
     except Exception:
         pass
     # Problem loop (V40.44): plain-words problem/park/resume/
@@ -3783,6 +3803,15 @@ def cmd_talk(a):
         except Exception:
             _important_block = _important_ask
         try:
+            from tools import held_style as _hsmod2
+            _hs_block = _hsmod2.prompt_block(
+                base=BASE, current_text=a.text)
+            if _hs_block:
+                _important_block = (_important_block + "\n\n"
+                                    + _hs_block).strip()
+        except Exception:
+            pass
+        try:
             from tools import body_awareness as _bamod
             _body_block = _bamod.prompt_block(base=BASE, switches=s)
             _body_recall = _bamod.recall_block(text, base=BASE)
@@ -4158,6 +4187,21 @@ def cmd_talk(a):
                                      / "guard-firings.jsonl"))
                 if _fired3:
                     g = dict(g, text=_guarded3)
+            except Exception:
+                pass
+            # Known-topic invention guard (V40.49): invented
+            # specifics about known people/topics (motive,
+            # identity, plan, quantity, ...) stripped clause
+            # by clause; labelled guesses/opinions kept. One
+            # shared door, same as the GUI half.
+            try:
+                from tools import known_topic_guard as _ktg
+                _kt_text, _kt_fired, _kt_find = _ktg.guard_reply(
+                    g["text"], a.text,
+                    _ktg.grounded_texts(store, people, a.text,
+                                        extra=[_lookup_text]))
+                if _kt_fired:
+                    g = dict(g, text=_kt_text)
             except Exception:
                 pass
             # The reply may end with NOTE: / QUESTION: lines the
