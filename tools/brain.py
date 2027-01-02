@@ -2444,6 +2444,21 @@ def generate(task, prompt, models_dir=None, max_tokens=None,
     b = switch_block()
     if b:
         return {"ok": False, "error": b, "route": None}
+    # V40.51 (GPU V40.50 hard8): an explicit word target in
+    # the owner's ask is NEED -- size the output reserve to
+    # it (need_sized_route grows toward capability) instead
+    # of truncating a 1200-word guide at the tier reserve.
+    # Owner talk turns only (allow_request_split), tail of
+    # the prompt where the owner's words sit.
+    if max_tokens is None and allow_request_split:
+        try:
+            from tools import long_answer as _la
+            _target = _la.requested_word_target(
+                str(prompt or "")[-4000:])
+            if _target:
+                max_tokens = int(_target * 1.7) + 200
+        except Exception:
+            pass
     if backend not in ("llama", "ollama", "gpt4all"):
         return {"ok": False, "error": f"Unknown backend {backend!r} "
                                        f"(llama, ollama, or gpt4all).",

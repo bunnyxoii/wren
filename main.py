@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.50"
+VERSION = "Wren V40.51"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -3982,11 +3982,26 @@ def cmd_talk(a):
                 _ufact = _lamod.unknown_prompt_fact(a.text)
                 if _ufact:
                     prompt = _ufact + "\n\n" + prompt
+                _pfact = _lamod.parts_prompt_fact(a.text)
+                if _pfact:
+                    prompt = _pfact + "\n\n" + prompt
             except Exception:
                 pass
             g = brain.generate("chat", prompt,
                                on_progress=_talk_progress,
                                allow_request_split=True)
+            if not g.get("ok") and not g.get("stopped"):
+                # V40.51: one changed-approach retry (short
+                # tail prompt) before plain failure -- a huge
+                # prompt failing once must not end the turn.
+                _retry = brain.generate(
+                    "chat",
+                    "Answer your person's message in your own "
+                    "words, using what is below.\n\n"
+                    + prompt[-16000:],
+                    allow_request_split=True)
+                if _retry.get("ok"):
+                    g = _retry
         except KeyboardInterrupt:
             # Ctrl+C is the CLI stop: tell the runner to stop
             # (the in-flight read unwinds promptly), say so
@@ -4087,6 +4102,55 @@ def cmd_talk(a):
                             "chat", p, allow_request_split=True))
                     if _fired_gk:
                         g = dict(g, text=_gk)
+                except Exception:
+                    pass
+                # V40.51 (GPU V40.50): multi-part completeness,
+                # ordinal value stands, bare apology re-answered
+                # from the found history. Shared doors, both
+                # chains.
+                try:
+                    from tools import long_answer as _la3
+                    _ap, _fired_ap = _la3.ensure_all_parts(
+                        a.text, g["text"],
+                        lambda p: brain.generate(
+                            "chat", p, allow_request_split=True))
+                    if _fired_ap:
+                        g = dict(g, text=_ap)
+                except Exception:
+                    pass
+                try:
+                    if history_search.reply_misses_ordinal(
+                            a.text, g["text"], dayreview.CHAT_LOG):
+                        _ob = history_search.ordinal_block(
+                            a.text, dayreview.CHAT_LOG)
+                        _gr = brain.generate(
+                            "chat", _ob + "\n\nYour person asked: "
+                            + a.text + "\nAnswer now in your own "
+                            "words about that one only.",
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip() \
+                                and not history_search.reply_misses_ordinal(
+                                    a.text, _gr["text"], dayreview.CHAT_LOG):
+                            g = dict(g, text=_gr["text"])
+                except Exception:
+                    pass
+                try:
+                    if history_search.is_bare_apology(g["text"]):
+                        _hb = history_search.history_block_for_turn(
+                            a.text, chat_log_path=dayreview.CHAT_LOG)
+                        _gr = brain.generate(
+                            "chat", (_hb + "\n\n" if _hb else "")
+                            + "Your person said: " + a.text
+                            + "\nAnswer what they asked in your "
+                            "own words from what you found above. "
+                            "If you truly cannot find it, say so "
+                            "plainly and ask for a hint -- do not "
+                            "just apologise.",
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip() \
+                                and not history_search.is_bare_apology(
+                                    _gr["text"]):
+                            g = dict(g, text=_gr["text"])
                 except Exception:
                     pass
             except Exception:
@@ -4211,8 +4275,16 @@ def cmd_talk(a):
                 from tools import known_topic_guard as _ktg
                 _kt_text, _kt_fired, _kt_find = _ktg.guard_reply(
                     g["text"], a.text,
-                    _ktg.grounded_texts(store, people, a.text,
-                                        extra=[_lookup_text]))
+                    _ktg.grounded_texts(
+                        store, people, a.text,
+                        extra=[_lookup_text] + [
+                            locals().get(_n) for _n in (
+                                "_history", "_recent",
+                                "_important_block",
+                                "_standing_block",
+                                "_stored_block", "_body_block",
+                                "_opinion_ground",
+                                "_delivery_block")]))
                 if _kt_fired:
                     g = dict(g, text=_kt_text)
             except Exception:

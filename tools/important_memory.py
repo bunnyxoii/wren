@@ -487,5 +487,14 @@ def prompt_block(base=None, current_text=None, max_chars=2400):
         txt = " ".join((it.get("text") or "").split())
         if len(txt) > per:
             txt = txt[:per - 1].rstrip() + "…"
-        lines.append("- [%s] %s" % (label, txt))
+        _fits = ""
+        if current_text:
+            _shared = {w for w in _words(current_text)
+                       & _words(it.get("text", ""))
+                       if len(w) >= 4}
+            if _shared:
+                _fits = ("  <-- this fits what your person "
+                         "is talking about right now; bring "
+                         "it up in your own words")
+        lines.append("- [%s] %s%s" % (label, txt, _fits))
     return "\n".join(lines)

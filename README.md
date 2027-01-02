@@ -1,4 +1,4 @@
-# Wren V40.50
+# Wren V40.51
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Large-brain GPU fixes (V40.51)
+
+The completed V40.50 large-brain GPU test (24B and 14B brains live, every switch on together, a brain in each slot all running at once) found the last few real bugs, now fixed: the not-making-things-up guard was stripping real answers — a capital city that is the answer, a joke punchline, a plain "no body connected", Wren mentioning a grounded open loop — while invented specifics about known people are still stripped and labelled guesses kept. A message asking two or three things now gets every part answered, including saying plainly only the private part it does not know. An explicit length ask (a 1200-word guide, a 500-800 word paper) sizes the reply room to the ask and continues until the asked length is actually reached. "What about the second one?" after topic switches answers the most recent choice, a bare apology gets re-answered from the found conversation, an important thing that fits the moment is flagged to bring up, and a failed brain call retries once a different way before saying plainly it could not answer.
 
 ## Cleanup before the large-brain test (V40.50)
 

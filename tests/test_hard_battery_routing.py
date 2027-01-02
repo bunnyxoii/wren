@@ -288,7 +288,7 @@ def test_long_answer_expands_when_brain_stops_early():
     assert len(text.split()) >= 1200 * 0.65
     assert "stopped" in calls[0] and "1200" in calls[0]
     # Already long enough: no brain call at all.
-    long_reply = " ".join("w%d" % i for i in range(900))
+    long_reply = " ".join("w%d" % i for i in range(1250))
     text, legs = la.expand_if_short(
         GUIDE_1200, long_reply,
         lambda p: (_ for _ in ()).throw(AssertionError()))

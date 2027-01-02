@@ -1487,3 +1487,48 @@ def reply_misses_correction(text, reply, chat_log_path):
         return False
     except Exception:
         return False
+
+
+def reply_misses_ordinal(text, reply, chat_log_path):
+    """V40.51 (GPU V40.50 thread24): ordinal follow-up
+    answered with an OLDER pair's value (amber for copper)
+    despite the resolved block. True when the resolved
+    chosen word is absent from the reply. Never raises."""
+    try:
+        if not chat_log_path:
+            return False
+        _block, chosen = resolve_ordinal_choice(
+            text, load_turns(chat_log_path))
+        if not chosen:
+            return False
+        return chosen.lower() not in (reply or "").lower()
+    except Exception:
+        return False
+
+
+def ordinal_block(text, chat_log_path):
+    """The resolved ordinal block alone, or "". Never raises."""
+    try:
+        if not chat_log_path:
+            return ""
+        block, _chosen = resolve_ordinal_choice(
+            text, load_turns(chat_log_path))
+        return block or ""
+    except Exception:
+        return ""
+
+
+_BARE_APOLOGY_RE = re.compile(
+    r"^\s*(i apologize|i'?m sorry|sorry)"
+    r"(\s+for\s+[^.?!\u2014-]{0,40})?[.!]?\s*$",
+    re.I)
+
+
+def is_bare_apology(reply):
+    """A reply that is only an apology, answering nothing
+    (GPU V40.50 recall: 'I apologize for the oversight.').
+    Never raises."""
+    try:
+        return bool(_BARE_APOLOGY_RE.match(reply or ""))
+    except Exception:
+        return False

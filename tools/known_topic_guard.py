@@ -77,6 +77,7 @@ _KEEP_MARKERS = (
     "must have been", "hopefully", "i hope", "if you want",
     "you could", "you might", "what do you think",
     "labelled guess", "my guess", "guessing",
+    "could explain", "could be because", "might explain",
     "i keep thinking", "i've been thinking",
     "i have been thinking", "been on my mind",
 )
@@ -119,7 +120,7 @@ _FAMILY_MARKERS = (
      r"(a|an|the|two|three|\d+)\b|\b\w+'s (car|house|dog|"
      r"cat|phone|job)\b"),
     ("sequence", r"\b(before|after|then|first|next|"
-     r"followed by)\b.{0,40}\b(she|he|they|you|it)\b"),
+     r"followed by)\b.{0,40}\b(she|he|they|you)\b"),
     ("identity", r"\bis your (cousin|sister|brother|mother|"
      r"father|friend|coworker|nurse|doctor|carer|therapist|"
      r"landlord|roommate|partner|neighbour|neighbor|boss|"
@@ -266,6 +267,12 @@ def guard_reply(reply, user_text, grounded):
             return reply, False, []
 
         g_prefix4 = {w[:4] for w in g_words if len(w) >= 6}
+        # Raw grounded tokens incl. digits: _content_words
+        # drops numbers, so a grounded "dinner is at 7" must
+        # still count 7 as given, not invented (V40.51
+        # message-delivery regression).
+        g_raw = set(re.findall(r"[a-z0-9]+",
+                               " ".join(grounded).lower()))
 
         def is_grounded(word):
             return (word in g_words or _stem(word) in g_stems
@@ -301,12 +308,56 @@ def guard_reply(reply, user_text, grounded):
             if _CHATTER.search(clause):
                 strip("chatter")
                 continue
+            # V40.51: enumeration lines are the brain listing
+            # its answer, not invented specifics about a
+            # known person.
+            if re.match(r"\s*[-*\u2022]\s", clause) or \
+                    re.match(r"\s*\d+[.)]\s", clause):
+                kept.append(clause)
+                continue
             # Questions, guesses, opinions, offers, empathy,
             # honest unknowns: the brain's own words, kept.
             if clause.rstrip().endswith("?"):
                 kept.append(clause)
                 continue
             if any(m in low for m in _KEEP_MARKERS):
+                kept.append(clause)
+                continue
+            # V40.51 (GPU V40.50): creative asks (joke/story/
+            # poem/song) are the brain inventing ON PURPOSE --
+            # only identity/intention inventions about a real
+            # known person still strip. The joke punchline was
+            # being stripped as an ungrounded specific.
+            _u = str(user_text or "").lower()
+            if re.search(r"\b(joke|story|poem|song|rhyme|"
+                         r"limerick)\b", _u) and not re.search(
+                    r"is your (cousin|sister|brother|mother|"
+                    r"father|friend|partner)", low) and not \
+                    _SELF_ACTION.search(clause):
+                kept.append(clause)
+                continue
+            # Wren's own state (body/senses connected or not,
+            # noticing a bump through sensors) is self-
+            # knowledge, never an invented specific about the
+            # person (body_not_connected / body_wandering).
+            if re.search(r"\b(body|senses|sensor|sensors|"
+                         r"bump|connected)\b", low) and re.search(
+                    r"\b(i|my|me|no body|not connected|"
+                    r"none connected)\b", low):
+                kept.append(clause)
+                continue
+            # General-knowledge answer: the proper name IS
+            # the answer (capital of Latvia -> Riga). Anchored
+            # by the question topic, predicate value ungrounded
+            # by definition -- keep, unless it also invents a
+            # relation/intention about a known person.
+            if re.search(r"\b(capital of|capital city|which "
+                         r"country|what country|geography|"
+                         r"largest|smallest|longest|tallest)\b",
+                         _u) and anchored and not re.search(
+                    r"is your (cousin|sister|brother|mother|"
+                    r"father|friend|partner)|promised|will visit",
+                    low):
                 kept.append(clause)
                 continue
             # Heard claims: qualified passes, asserted strips.
@@ -387,13 +438,28 @@ def guard_reply(reply, user_text, grounded):
                         r"thirty|forty|fifty|hundred|thousand|"
                         r"\d+)\b",
                         re.sub(r"\(\d+\)", "", low))
-                        if n not in g_words]
+                        if n not in g_words
+                        and n not in g_raw]
                     _nums = [n for n in _nums if not (
                         n == "one" and re.search(
                             r"\b(first|second|third|fourth|"
                             r"fifth|the|this|that|another) one\b",
                             low))]
                     if not _nums:
+                        continue
+                if name in ("schedule", "duration",
+                            "currency"):
+                    # Value-bearing marker: if every token
+                    # of the matched value was actually
+                    # given ("dinner is at 7" in a waiting
+                    # message), it is a restatement, not an
+                    # invented schedule (V40.51 delivery).
+                    _mtoks = [tok for m in re.finditer(
+                        pattern, _fam_clause, re.I)
+                        for tok in re.findall(
+                            r"[a-z0-9]+", m.group(0).lower())]
+                    if _mtoks and all(
+                            tok in g_raw for tok in _mtoks):
                         continue
                 if ungrounded:
                     family = name
@@ -416,14 +482,61 @@ def guard_reply(reply, user_text, grounded):
             # (name/who, unicode names): invented person.
             proper = [p for p in _PROPER.findall(
                 clause_words_note)
-                if not is_grounded(_fold(p))]
+                if not is_grounded(_fold(p))
+                and _fold(p) not in (
+                    "monday", "tuesday", "wednesday",
+                    "thursday", "friday", "saturday",
+                    "sunday", "january", "february", "march",
+                    "april", "may", "june", "july", "august",
+                    "september", "october", "november",
+                    "december")]
+            # V40.51: a proper name in predicate position
+            # ("... is Riga", "called Eddystone") is the
+            # answer value, not an invented actor. Only a
+            # subject-like proper name strips.
+            if proper:
+                _toks = clause_words_note.split()
+                _subj = []
+                for _pn in proper:
+                    for _i, _tk in enumerate(_toks):
+                        if _fold(_tk) == _fold(_pn):
+                            _prev = [_fold(x) for x in
+                                     _toks[max(0, _i - 3):_i]]
+                            _next = _fold(_toks[_i + 1]) \
+                                if _i + 1 < len(_toks) else ""
+                            if _next in ("said", "asked",
+                                         "told", "wrote") \
+                                    and len(anchored) >= 2:
+                                # Attribution framing for
+                                # grounded content ("Bunny
+                                # said dinner is at 7" from
+                                # a waiting message): the
+                                # content is given, the name
+                                # is who it came from, not
+                                # an invented actor.
+                                pass
+                            elif not any(x in ("is", "are", "was",
+                                             "were", "called",
+                                             "named", "be")
+                                       for x in _prev):
+                                _subj.append(_pn)
+                            break
+                proper = _subj
             if proper and ungrounded:
                 strip("name")
                 continue
             # General anchored assertion carrying several
             # ungrounded content words: a specific fact
             # about a known topic that nobody gave. Strip.
-            if len(ungrounded) >= 4 and len(ungrounded) > 2 * len(anchored):
+            # V40.51: common-word anchoring alone (rain,
+            # week) is general talk, not a known person/
+            # topic -- the general strip needs a known
+            # proper name in the clause.
+            _g_proper = {_fold(x) for g in grounded
+                         for x in re.findall(
+                             r"\b[A-Z][a-z]{2,}\b", g)}
+            if len(ungrounded) >= 4 and len(ungrounded) > 2 * len(anchored) \
+                    and (_g_proper & set(words)):
                 strip("known-topic")
                 continue
             kept.append(clause)
@@ -445,6 +558,10 @@ def guard_reply(reply, user_text, grounded):
         for g in grounded[1:]:
             for sent in _clauses(g):
                 if sent.strip().endswith("?"):
+                    continue
+                if re.match(r"\s*(tell me|what|who|when|where|"
+                            r"why|how|please|remind me)\b",
+                            sent, re.I):
                     continue
                 _words = set(_content_words(sent))
                 if len(_words) < 3:

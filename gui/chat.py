@@ -1922,9 +1922,21 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 _ufact = _lamod.unknown_prompt_fact(text)
                 if _ufact:
                     prompt = _ufact + "\n\n" + prompt
+                _pfact = _lamod.parts_prompt_fact(text)
+                if _pfact:
+                    prompt = _pfact + "\n\n" + prompt
             except Exception:
                 pass
             g = brain.generate("chat", prompt, allow_request_split=True)
+            if not g.get("ok") and not g.get("stopped"):
+                _retry = brain.generate(
+                    "chat",
+                    "Answer your person's message in your own "
+                    "words, using what is below.\n\n"
+                    + prompt[-16000:],
+                    allow_request_split=True)
+                if _retry.get("ok"):
+                    g = _retry
         except Exception as e:
             g = {"ok": False,
                  "error": "the brain call itself failed (%s)" % e}
@@ -2015,6 +2027,55 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                             "chat", p, allow_request_split=True))
                     if _fired_gk:
                         g = dict(g, text=_gk)
+                except Exception:
+                    pass
+                # V40.51 (GPU V40.50): multi-part completeness,
+                # ordinal value stands, bare apology re-answered
+                # from the found history. Shared doors, both
+                # chains.
+                try:
+                    from tools import long_answer as _la3
+                    _ap, _fired_ap = _la3.ensure_all_parts(
+                        text, g["text"],
+                        lambda p: brain.generate(
+                            "chat", p, allow_request_split=True))
+                    if _fired_ap:
+                        g = dict(g, text=_ap)
+                except Exception:
+                    pass
+                try:
+                    if history_search.reply_misses_ordinal(
+                            text, g["text"], (paths or {}).get("chat_log")):
+                        _ob = history_search.ordinal_block(
+                            text, (paths or {}).get("chat_log"))
+                        _gr = brain.generate(
+                            "chat", _ob + "\n\nYour person asked: "
+                            + text + "\nAnswer now in your own "
+                            "words about that one only.",
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip() \
+                                and not history_search.reply_misses_ordinal(
+                                    text, _gr["text"], (paths or {}).get("chat_log")):
+                            g = dict(g, text=_gr["text"])
+                except Exception:
+                    pass
+                try:
+                    if history_search.is_bare_apology(g["text"]):
+                        _hb = history_search.history_block_for_turn(
+                            text, chat_log_path=(paths or {}).get("chat_log"))
+                        _gr = brain.generate(
+                            "chat", (_hb + "\n\n" if _hb else "")
+                            + "Your person said: " + text
+                            + "\nAnswer what they asked in your "
+                            "own words from what you found above. "
+                            "If you truly cannot find it, say so "
+                            "plainly and ask for a hint -- do not "
+                            "just apologise.",
+                            allow_request_split=True)
+                        if _gr.get("ok") and (_gr.get("text") or "").strip() \
+                                and not history_search.is_bare_apology(
+                                    _gr["text"]):
+                            g = dict(g, text=_gr["text"])
                 except Exception:
                     pass
 
@@ -2145,8 +2206,16 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
                 from tools import known_topic_guard as _ktg
                 _kt_text, _kt_fired, _kt_find = _ktg.guard_reply(
                     g["text"], text,
-                    _ktg.grounded_texts(store, people, text,
-                                        extra=[_lookup_text]))
+                    _ktg.grounded_texts(
+                        store, people, text,
+                        extra=[_lookup_text] + [
+                            locals().get(_n) for _n in (
+                                "_history", "_recent",
+                                "_important_block",
+                                "_standing_block",
+                                "_stored_block", "_body_block",
+                                "_opinion_ground",
+                                "_delivery_block")]))
                 if _kt_fired:
                     g = dict(g, text=_kt_text)
             except Exception:
