@@ -410,19 +410,27 @@ def test_route_uses_trained_brain_when_picked(monkeypatch):
     assert picked["ok"], picked
     assert picked["pick"] == info["path"]
     routed = brain.route("decide", models_dir=models_dir)
-    assert routed["model"] == "dolphin-1b-trained"
+    # Decide runs on the user's main-brain pick (V40.32);
+    # the trained brain is that pick, named by its file.
+    assert routed["model"] == os.path.splitext(
+        os.path.basename(info["path"]))[0]
     assert routed["file"] == os.path.basename(info["path"])
     assert routed["on_disk"]["path"] == info["path"]
     assert routed["tier"] == "phone"
-    assert "adapter-7" in routed["status"]
-    assert "trained decide brain" in routed["status"]
+    assert routed["needs_pick"] is False
 
 
-def test_route_falls_back_to_stock_without_export():
+def test_route_uses_stock_when_user_picked_it():
+    # No auto-pick (V40.32): the stock 1B decides because
+    # the user picked it, not by fallback.
+    from tools import model_picker
     tmp = tempfile.mkdtemp()
     _setup(tmp)
     models_dir = _route_tree(tmp)
     _adapter(tmp, "adapter-8", active=True)
+    assert model_picker.set_pick(
+        "brain", "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
+        models_dir=models_dir)["ok"]
     routed = brain.route("decide", models_dir=models_dir)
     assert routed["model"] == "dolphin-1b"
     assert routed["file"] == "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"
@@ -440,7 +448,9 @@ def test_route_falls_back_when_export_file_missing(monkeypatch):
     assert ok, _msg
     os.unlink(info["path"])
     routed = brain.route("decide", models_dir=models_dir)
-    assert routed["model"] == "dolphin-1b"
+    # Nothing picked, nothing auto-picked (V40.32).
+    assert routed["model"] is None
+    assert routed["needs_pick"] is True
 
 
 def test_route_ignores_live_export_without_pick(monkeypatch):
@@ -458,14 +468,16 @@ def test_route_ignores_live_export_without_pick(monkeypatch):
         **_export_kwargs(tmp, base_dir))
     assert ok, _msg
     routed = brain.route("decide", models_dir=models_dir)
-    assert routed["model"] == "dolphin-1b"
-    assert routed["file"] == "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"
+    # A live export never auto-switches in (V40.32): with
+    # no pick, Wren asks plainly instead of deciding.
+    assert routed["model"] is None
+    assert routed["needs_pick"] is True
 
 
-def test_route_ignores_other_brain_pick(monkeypatch):
-    """Picking another brain as Main brain does not move
-    decide: the 3B is the owner's talk brain, the stock 1B
-    still decides."""
+def test_route_decide_follows_main_brain_pick(monkeypatch):
+    """Decide runs on the user's main-brain pick (V40.32,
+    no separate decide pick): picking the 3B moves decide
+    to the 3B, plainly the owner's choice."""
     from tools import model_picker
     _deps_ok(monkeypatch)
     tmp = tempfile.mkdtemp()
@@ -483,13 +495,14 @@ def test_route_ignores_other_brain_pick(monkeypatch):
         models_dir=models_dir)
     assert picked["ok"], picked
     routed = brain.route("decide", models_dir=models_dir)
-    assert routed["model"] == "dolphin-1b"
-    assert routed["file"] == "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"
+    assert routed["model"] == "dolphin-3b"
+    assert routed["file"] == "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf"
 
 
-def test_route_falls_back_when_pick_goes_stale(monkeypatch):
+def test_route_stale_pick_is_plain_no_silent_switch(monkeypatch):
     """The pick names the export, then the export file is
-    deleted: decide falls back to the stock 1B."""
+    deleted: NO silent fallback (V40.32) — plain error,
+    the owner chooses."""
     from tools import model_picker
     _deps_ok(monkeypatch)
     tmp = tempfile.mkdtemp()
@@ -505,7 +518,9 @@ def test_route_falls_back_when_pick_goes_stale(monkeypatch):
     assert picked["ok"], picked
     os.unlink(info["path"])
     routed = brain.route("decide", models_dir=models_dir)
-    assert routed["model"] == "dolphin-1b"
+    assert routed["model"] is None
+    assert routed["needs_pick"] is False
+    assert "NOT switched" in routed["status"]
 
 
 def test_picker_lists_trained_brain(monkeypatch):
@@ -526,7 +541,7 @@ def test_picker_lists_trained_brain(monkeypatch):
     assert ok, _msg
     choices = model_picker.list_choices(models_dir)
     assert os.path.basename(info["path"]) in choices
-    assert choices[0] == "auto"
+    assert choices[0] == model_picker.AUTO
 
 
 def test_picker_stores_trained_brain_by_name(monkeypatch):

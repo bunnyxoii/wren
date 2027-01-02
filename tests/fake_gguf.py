@@ -22,6 +22,7 @@ after. The hash behaviour itself is covered in
 tests/test_v32_fixes.py with the real files.
 """
 
+import json
 import struct
 from pathlib import Path
 
@@ -92,3 +93,67 @@ def make_fake_gguf(path, size_bytes=None, params=None):
         f.write(bytes(data))
         f.truncate(size_bytes)
     return Path(path)
+
+
+# V40.50 test-honesty helper: since V40.32 the user picks each
+# slot's brain and Wren never auto-picks, so a test that wants
+# routing to run must say the user picked — exactly like a
+# person using the Models tab. This writes those picks (the
+# same self/model_picks.json the picker writes) for the fake
+# files present, preferring the file each slot's old chain
+# would have used, so the routing outcomes under test are the
+# same ones the tests were written for. It does NOT weaken
+# the no-pick law: tests of that law simply do not call this.
+_SLOT_PREFS = {
+    "brain": ("Llama3.1-8B", "24B", "14B", "Qwen3.5-4B",
+              "Llama3.2-3B", "Llama3.2-1B", "Coder"),
+    "brain2": ("Llama3.2-3B", "Llama3.1-8B", "Llama3.2-1B"),
+    "brain3": ("Llama3.2-1B", "Llama3.2-3B", "Llama3.1-8B"),
+    "coder": ("Coder", "Llama3.1-8B", "Llama3.2-3B"),
+    "security": ("Llama3.1-8B", "Llama3.2-3B", "Llama3.2-1B"),
+    "vision": ("VL-7B", "Vision", "Llama3.1-8B"),
+    "reasoner": ("Llama3.1-8B", "24B", "14B", "Qwen3.5-4B",
+                 "Llama3.2-3B", "Llama3.2-1B"),
+}
+
+
+def write_user_picks(models_dir, names=None):
+    """Record user picks for every brain slot, chosen from
+    the .gguf files in models_dir (or `names` when given).
+    Returns the picks dict written ({} when no brain file)."""
+    models_dir = Path(models_dir)
+    if names is None:
+        try:
+            names = sorted(p.name for p in models_dir.iterdir()
+                           if p.name.endswith(".gguf"))
+        except Exception:
+            names = []
+    names = [n for n in names
+             if "minilm" not in n.lower()
+             and ".mmproj" not in n.lower()]
+    if not names:
+        return {}
+    picks = {}
+    for slot, prefs in _SLOT_PREFS.items():
+        chosen = None
+        for pref in prefs:
+            for name in names:
+                if pref in name:
+                    chosen = name
+                    break
+            if chosen:
+                break
+        picks[slot] = chosen or names[0]
+    self_dir = models_dir.parent / "self"
+    self_dir.mkdir(parents=True, exist_ok=True)
+    path = self_dir / "model_picks.json"
+    existing = {}
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(existing, dict):
+            existing = {}
+    except Exception:
+        existing = {}
+    existing.update(picks)
+    path.write_text(json.dumps(existing), encoding="utf-8")
+    return picks

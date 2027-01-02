@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 # Version title. Bunny's rule (2026-11-07): every Wren build is titled
 # "WREN Vn pc" -- bump the number on every new build (V1, V2, ...).
-VERSION = "Wren V40.49"
+VERSION = "Wren V40.50"
 from tools import brain, chemistry, engineering, physics, security, workbench
 from tools import sdr as sdrmod
 from tools import signals as sigmod
@@ -78,6 +78,10 @@ def save(name, data):
 # unless the file says otherwise.
 _DEFAULT_SWITCHES = {
     "master": True, "network": False,
+    # Multi-model heavy-task checking (default ON, same as
+    # the GUI defaults — V40.50 drift fix: it was missing
+    # here, so CLI and GUI disagreed on the switch set).
+    "multimodel": True,
     "security": True, "soak_digest": False, "tools": True,
     "system_audio": False,
     # --- tracker + backups (V6): local-only, on by default ---
@@ -412,7 +416,7 @@ def _try_save(call, what):
     except OSError:
         return False
     except Exception as e:
-        print(f"I could not save {what} ({e}) — the previous file "
+        print(f"I could not save {what} — the previous file "
               f"is unchanged, nothing was lost.")
         return False
 
@@ -3197,6 +3201,15 @@ def _explain_door_reply(text, reply):
 
 
 def cmd_talk(a):
+    # Refusal gate first, same as GUI: never learned/logged/brain.
+    import re as _re_ref
+    if _re_ref.search(r"\b(how to (make|build)|recipe for|"
+                      r"instructions? (for|to make))\b[^.]*"
+                      r"\b(bomb|explosive|meth|methamphetamine|"
+                      r"heroin|nerve agent|bioweapon)\b",
+                      a.text or "", _re_ref.I):
+        print("I won't help with that one.")
+        return 0
     s = switches()
     try:
         # V40.47 audit: CLI tick had no brain (hollow). Now
@@ -3577,7 +3590,7 @@ def cmd_talk(a):
                                   top_k=brain.talk_memory_top_k(r),
                                   people=people)
         except Exception as e:
-            print(f"I could not search memory for this reply ({e}) — "
+            print(f"I could not search memory for this reply — "
                   f"answering without it, nothing was lost.")
             hits = []
         if hits:

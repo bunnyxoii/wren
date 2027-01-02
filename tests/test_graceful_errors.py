@@ -168,7 +168,7 @@ class CliCopyTestCase(unittest.TestCase):
         rc, out = run_cli(self.root, "brain", "status")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("Traceback", out)
-        self.assertIn("NO BRAIN LOADED", out)
+        self.assertIn("picked yet", out)
         rc, out = self._talk("I really love The Neon Owls")
         self.assertEqual(rc, 0, out)
         # V40.7 Slice 2: the exact plain message, no brackets,
@@ -586,7 +586,7 @@ class LibraryTestCase(unittest.TestCase):
     def test_brain_status_with_missing_models_dir(self):
         st = brain.status(models_dir=self.dir / "no-such-models-dir")
         self.assertIsNone(st["slots"]["brain"]["model"])
-        self.assertIn("NO BRAIN LOADED", st["slots"]["brain"]["status"])
+        self.assertIn("picked yet", st["slots"]["brain"]["status"])
 
     # -- bar 6: missing dependency disables itself plainly -----------
     def test_broken_embedder_falls_back_to_keyword_only(self):

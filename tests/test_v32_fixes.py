@@ -40,7 +40,7 @@ BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fake_gguf import FAKE_SIZES, make_fake_gguf
+from fake_gguf import FAKE_SIZES, make_fake_gguf, write_user_picks
 
 from tools import auto_install as automod
 from tools import brain, dependency_check, fetch_model, model_picker
@@ -659,6 +659,7 @@ def test_route_uses_the_header_verdict_not_a_size_floor(tmp_path):
         make_fake_gguf(
             models / "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf",
             size_bytes=int(expected * frac), params=1_000_000)
+        write_user_picks(models)  # user picked it (V40.32)
         route = brain.route("chat", models_dir=models)
         assert route["file"] == "Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf", \
             (frac, route)
@@ -669,16 +670,24 @@ def test_slots_total_counts_a_shared_file_once(tmp_path):
     # once" total counts it once, not once per slot.
     models = tmp_path / "models"
     make_fake_gguf(models / "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf")
-    for slot in ("brain", "brain2", "brain3"):
+    for slot in ("brain", "brain2", "brain3", "coder",
+                 "security", "vision", "reasoner"):
         model_picker.set_pick(
             slot, "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf", models,
             base=tmp_path)
     summary = slots.slots_summary(models_dir=models)
-    rows = [r for r in summary["slots"] if r["kind"] == "gguf"]
+    rows = [r for r in summary["slots"] if r["kind"] == "gguf"
+            and r["estimated_ram_gb"] > 0]
     per_row = sum(r["estimated_ram_gb"] for r in rows)
-    # The total counts the one file once, not once per slot.
-    assert per_row > summary["estimated_all_gb"]
-    assert summary["estimated_all_gb"] > 0
+    # Every GGUF slot shares the one file: counted once in
+    # the distinct total, not once per slot. (estimated_all
+    # also carries music/picture/voice slots, so compare
+    # the GGUF distinct count itself.)
+    assert len(rows) > 1
+    assert len({r["model_path"] for r in rows}) == 1
+    assert slots._distinct_ram_gb(rows) < per_row
+    assert slots._distinct_ram_gb(rows) == rows[0]["estimated_ram_gb"]
+    assert summary["estimated_all_gb"] >= slots._distinct_ram_gb(rows)
 
 
 # ----------------------------------------------------------------
@@ -743,6 +752,14 @@ def test_music_and_picture_refusals_name_the_remedy(tmp_path):
     # libraries are present — here, when a pipeline factory is
     # injected) names the download page and the target folder.
     probe = {"has_avx2": True, "has_ssse3": True, "cpu_count": 4}
+    # This machine may have torch installed; the library
+    # refusal is under test, so say the libraries are missing.
+    import unittest.mock as _mock
+    _p1 = _mock.patch.object(music_gen, "missing_libraries",
+                             lambda *a: ["torch"])
+    _p2 = _mock.patch.object(image_gen, "missing_libraries",
+                             lambda *a: ["torch"])
+    _p1.start(); _p2.start()
     switches = tmp_path / "switches.json"
     switches.write_text(json.dumps(
         {"master": True, "music_gen": True, "image_gen": True}))
@@ -777,3 +794,4 @@ def test_music_and_picture_refusals_name_the_remedy(tmp_path):
         pipeline_factory=lambda *a, **k: None).status()
     assert st["state"] == "missing_model"
     assert "huggingface.co/runwayml/stable-diffusion-v1-5" in st["detail"]
+    _p1.stop(); _p2.stop()

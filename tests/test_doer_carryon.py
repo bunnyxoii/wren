@@ -445,7 +445,7 @@ def test_budget_exhausted_resume_still_runs_later_steps(tmp_path):
     # try (attempt 2) before it counts as failed.
     assert len(calls) == 11
     assert job["status"] == "done"
-    assert "budget is used up" in (job.get("still_to_figure_out") or "")
+    assert "carried on" in (job.get("still_to_figure_out") or "")
 
 
 def test_answer_yes_then_resume_runs_the_download(tmp_path):

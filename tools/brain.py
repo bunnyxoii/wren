@@ -1997,6 +1997,13 @@ def generate_thinker_thought(prompt, thinker_route, generate_fn=None,
                 "guide": _guide}
 
 
+# Last multi-model run, for multimodel_status(). Module-level
+# so status works before any run (V40.50: it was only set
+# inside generate_multimodel, so a fresh status crashed with
+# NameError).
+_LAST_MULTIMODEL = {}
+
+
 def generate_multimodel(task, prompt, models_dir=None, max_tokens=None,
                         generate_fn=None, ram_gb=None):
     """Run a heavy task through MORE THAN ONE model, for real:

@@ -189,7 +189,7 @@ def non_brain_refusal(filename):
         return None
     return {"ok": False, "error": (
         reason + " Pick a chat brain (a Dolphin or Qwen model), "
-        "or leave the slot on auto.")}
+        "in the Models tab — Wren never auto-picks.")}
 
 
 def _tree_base(models_dir=None, base=None):
@@ -562,7 +562,7 @@ def media_gate_note(slot_key, hardware_probe=None):
     ok, reasons = hardware_gate(probe)
     if not ok:
         return ("This PC cannot run %s models: %s — so the %s pick "
-                "stays on auto." % (kind, " ".join(reasons), kind))
+                "stays unpicked." % (kind, " ".join(reasons), kind))
     return ram_advice(probe)
 
 
@@ -635,7 +635,7 @@ def _set_media_pick(slot_key, wanted, base=None, hardware_probe=None):
     table = _media_table(slot_key)
     kind = {"music": "music", "picture": "picture",
             "voice_native": "voice"}.get(slot_key, slot_key)
-    if wanted in ("", AUTO):
+    if wanted in ("", AUTO) or wanted.lower() == "auto":
         picks = read_picks(base=base)
         picks.pop(slot_key, None)
         try:

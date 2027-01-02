@@ -856,8 +856,12 @@ def _via_markitdown(path):
             return None
         try:
             from markitdown import MarkItDown
-        except ImportError:
+        except Exception:
             return None
+    except Exception:
+        # Installed but broken here (binary-incompatible
+        # dependency): fall back, never crash the extract.
+        return None
     try:
         result = MarkItDown().convert(str(path))
         text = (result.text_content or "").strip()
@@ -869,7 +873,7 @@ def _via_markitdown(path):
 def _via_python_docx(path):
     try:
         import docx
-    except ImportError:
+    except Exception:
         return None
     try:
         doc = docx.Document(str(path))

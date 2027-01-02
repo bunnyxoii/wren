@@ -257,8 +257,10 @@ def test_file_ambiguous_asks_which(tmp_path):
     assert "Delete list.txt?" in reply
     assert "Deleted list.txt" in fo.handle_chat_turn(
         "yes", switches=sw, base=base)
-    assert not (arch / "list.txt").exists()
-    assert (docs / "list.txt").exists()
+    # Listing is sorted by path (archive before documents),
+    # so "the second one" is the documents copy shown second.
+    assert not (docs / "list.txt").exists()
+    assert (arch / "list.txt").exists()
 
 
 def test_file_denied_and_gated(tmp_path):

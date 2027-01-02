@@ -158,7 +158,8 @@ class VoiceLoopLoggingTestCase(unittest.TestCase):
             "no helper row for the spoken confirmation: %r" % (rows,))
         # The row is the same shape as every other chat row.
         noted = [r for r in rows if r["text"] == "Noted."][0]
-        self.assertEqual(sorted(noted), ["date", "speaker", "text"])
+        self.assertEqual(sorted(noted),
+                         ["date", "speaker", "text", "time"])
         # Store first, then speak: the log hook ran before the
         # speaker did (proved with a log_fn that records order).
         order = []

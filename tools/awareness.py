@@ -18,7 +18,16 @@ wandering uses only already-known context, never stranger input.
 """
 from __future__ import annotations
 import hashlib, json, os, random, re, threading, time, uuid
-from datetime import datetime
+from datetime import datetime, timedelta
+
+
+def _clean_words(text):
+    """Internal NOTE:/DONE:/QUESTION: marker lines never reach
+    the owner, whatever brain phrased them."""
+    return "\n".join(
+        _l for _l in str(text or "").splitlines()
+        if not _l.strip().upper().startswith(
+            ("NOTE:", "DONE:", "QUESTION:"))).strip()
 
 def _base(base=None):
     if base:
@@ -57,12 +66,16 @@ def store_opinion(entry, base=None):
         f.write(json.dumps(entry,ensure_ascii=False)+"\n")
     return entry
 def parse_reflection(text):
-    """Brain lines TOPIC_KIND/TOPIC/THOUGHT/OPINION/REASONS/SHARE; unstructured = thought only."""
-    out={"topic_kind":"","topic":"","thought":"","opinion":"","reasons":"","share":False}
+    """Brain lines TOPIC_KIND/TOPIC/THOUGHT/OPINION/REASONS/SHARE
+    plus optional REMINDER/REMIND_WHEN/ANNOUNCE (V40.49, Bunny
+    Dec 26: Wren may make a reminder itself when it feels one
+    is necessary); unstructured = thought only."""
+    out={"topic_kind":"","topic":"","thought":"","opinion":"","reasons":"","share":False,
+         "reminder":"","remind_when":"","announce":""}
     if not isinstance(text,str) or not text.strip(): return out
     found=False
     for line in text.strip().splitlines():
-        m=re.match(r"\s*(TOPIC_KIND|TOPIC|THOUGHT|OPINION|REASONS|SHARE)\s*:\s*(.+)",line,re.I)
+        m=re.match(r"\s*(TOPIC_KIND|TOPIC|THOUGHT|OPINION|REASONS|SHARE|REMINDER|REMIND_WHEN|ANNOUNCE)\s*:\s*(.+)",line,re.I)
         if m:
             found=True; k=m.group(1).lower(); v=m.group(2).strip()
             if k=="share": out["share"]=v.lower() in ("yes","true","share","speak")
@@ -70,6 +83,108 @@ def parse_reflection(text):
     if not found: out["thought"]=text.strip()
     if out["topic_kind"] not in TOPIC_KINDS: out["topic_kind"]="random"
     return out
+
+# --- Wren's own reminders (V40.49, Bunny Dec 26 2026) ---
+# "make sure Wren has the ability to bring things up it feels
+# are important at the right times or that it can make a
+# reminder if it feels them necessary" + an unasked reminder
+# is acceptable when relevant/important. The BRAIN decides
+# (stop-think-decide, own words); this door only stores what
+# the brain decided, through the existing tracker deadline
+# store the owner-asked reminder door uses — one store, one
+# firing tick, no doubling up. Gated: master + awareness +
+# reminders switches; OFF means cannot make one. Announced
+# plainly (the brain's own ANNOUNCE words when it gave them),
+# marked as Wren-made in the stored text so its source is
+# never a mystery, deduped, and retirable (marked done,
+# kept in the file — memories never fade).
+SELF_REMINDER_MARK = "(Wren made this reminder itself)"
+
+def _reminder_due(when_text, now=None):
+    """A brain-named when -> datetime, or None. Named times
+    only (tonight/tomorrow/in N minutes|hours/YYYY-MM-DD[ HH:MM]);
+    a vague or missing when is never guessed into a date."""
+    t=" ".join(str(when_text or "").split()).lower()
+    if not t: return None
+    now=now or datetime.now()
+    m=re.match(r"(\d{4})-(\d{2})-(\d{2})(?:[ t](\d{1,2}):(\d{2}))?$",t)
+    if m:
+        try:
+            return datetime(int(m.group(1)),int(m.group(2)),int(m.group(3)),
+                            int(m.group(4) or 9),int(m.group(5) or 0))
+        except ValueError: return None
+    if t in ("tonight","this evening"):
+        due=now.replace(hour=18,minute=0,second=0,microsecond=0)
+        return due if due>now else due+timedelta(days=1)
+    if t in ("tomorrow","tomorrow morning"):
+        return (now+timedelta(days=1)).replace(hour=9,minute=0,second=0,microsecond=0)
+    if t=="tomorrow evening":
+        return (now+timedelta(days=1)).replace(hour=18,minute=0,second=0,microsecond=0)
+    m=re.match(r"in (\d+)\s*(minutes?|mins?|hours?|hrs?)$",t)
+    if m:
+        n=int(m.group(1))
+        return now+(timedelta(minutes=n) if m.group(2).startswith("min") else timedelta(hours=n))
+    if t in ("in an hour","in 1 hour"): return now+timedelta(hours=1)
+    if t in ("in half an hour",): return now+timedelta(minutes=30)
+    return None
+
+def make_self_reminder(what, when_text, switches=None, base=None, announce="", now=None):
+    """Store a reminder WREN decided to make. Returns a plain
+    dict; never raises, never stores when gated off, when the
+    when is unusable, or as a duplicate of an open one."""
+    out={"ok":False,"stored":False,"reason":"","what":"","due":"","announce":""}
+    try:
+        sw=switches if isinstance(switches,dict) else {}
+        if not awareness_on(sw):
+            out["reason"]="awareness off"; return out
+        if sw.get("reminders",True) is False:
+            out["reason"]="reminders off"; return out
+        what=" ".join(str(what or "").split())[:200]
+        if not what:
+            out["reason"]="nothing to remind about"; return out
+        due=_reminder_due(when_text, now=now)
+        if due is None:
+            out["reason"]="no usable when — not guessed"; return out
+        root=os.path.dirname(_base(base)) if base else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        projects=os.path.join(root,"projects")
+        from tools import tracker as _trk
+        stamp="%s %02d:%02d"%(due.date().isoformat(),due.hour,due.minute)
+        stored="%s (%s) %s"%(what,stamp,SELF_REMINDER_MARK)
+        parsed=_trk.parse_deadlines(_trk.deadlines_path("personal",projects))
+        for d in parsed.get("deadlines",[]):
+            if not d.get("done") and (d.get("text") or "")==stored:
+                out.update(ok=True,reason="already stored",what=what,due=stamp)
+                return out
+        ok,msg,_p=_trk.add_deadline("personal",due.date().isoformat(),stored,projects_dir=projects)
+        if not ok:
+            out["reason"]=msg; return out
+        words=" ".join(str(announce or "").split())
+        if not words:
+            words="I made a reminder for %s: %s."%(stamp,what)
+        out.update(ok=True,stored=True,what=what,due=stamp,announce=words)
+        return out
+    except Exception as e:
+        out["reason"]=str(e); return out
+
+def retire_self_reminder(fragment, base=None):
+    """Retire Wren's own open reminder matching a fragment:
+    marked done with the reason kept, never deleted."""
+    try:
+        frag=" ".join(str(fragment or "").split()).lower()
+        if not frag: return {"ok":False,"reason":"nothing named"}
+        root=os.path.dirname(_base(base)) if base else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        projects=os.path.join(root,"projects")
+        from tools import tracker as _trk
+        path=_trk.deadlines_path("personal",projects)
+        parsed=_trk.parse_deadlines(path)
+        for idx,d in enumerate(parsed.get("deadlines",[])):
+            text=d.get("text") or ""
+            if not d.get("done") and SELF_REMINDER_MARK in text and frag in text.lower():
+                ok,msg,_p=_trk.mark_deadline_done(path,idx,note="retired — no longer needed")
+                return {"ok":bool(ok),"reason":msg,"text":text}
+        return {"ok":False,"reason":"no open Wren-made reminder matches"}
+    except Exception as e:
+        return {"ok":False,"reason":str(e)}
 
 class AwarenessLoop:
     def __init__(self, switches=None, switches_fn=None, base=None,
@@ -150,6 +265,13 @@ class AwarenessLoop:
             _pb=_pl2.prompt_block(base=self.base)
             if _pb: parts.append(_pb[:900])
         except Exception: pass
+        try:
+            from tools import important_memory as _imp
+            _root=os.path.dirname(_base(self.base)) if self.base else None
+            _items=_imp.open_items(base=_root)
+            if _items: parts.append("important/need things your person told you (bring one up when relevant, or make a reminder if you feel one is necessary): "+
+                json.dumps([i.get("text","") for i in _items],ensure_ascii=False)[:700])
+        except Exception: pass
         ops=current_opinions(self.base)[-5:]
         if ops: parts.append("your current opinions: "+json.dumps(
             [{"topic":o.get("topic"),"opinion":o.get("opinion")} for o in ops],ensure_ascii=False)[:800])
@@ -214,6 +336,10 @@ class AwarenessLoop:
           "it to yourself. Reply in exactly these lines, in your own words:\n"
           "TOPIC_KIND: one of "+" ".join(TOPIC_KINDS)+"\nTOPIC: short topic\nTHOUGHT: your wandering thought\n"
           "OPINION: your current opinion, or none\nREASONS: why you think so\nSHARE: yes or no\n"
+          "If something you know is important and a reminder would genuinely help your person, you may also "
+          "make one yourself — only when you feel it is necessary, never a list, never random. Then add:\n"
+          "REMINDER: what to remind about\nREMIND_WHEN: tonight, tomorrow, tomorrow morning, in N minutes/hours, or YYYY-MM-DD HH:MM\n"
+          "ANNOUNCE: how you would tell your person, in your own words\n"
           "Current awareness:\n"+facts+"\nWhat you already know about yourself/your life:\n"+seeds)
         decision={"action":"silent","words":"","source":"labelled_fallback_no_brain"}
         parsed=parse_reflection("")
@@ -224,7 +350,7 @@ class AwarenessLoop:
                 if isinstance(text,str) and text.strip():
                     parsed=parse_reflection(text)
                     decision={"action":"speak" if parsed["share"] else "silent",
-                              "words":parsed["thought"],"source":"brain"}
+                              "words":_clean_words(parsed["thought"]),"source":"brain"}
             except Exception: pass
         opinion=None
         if parsed["opinion"] and parsed["opinion"].lower()!="none" and decision["source"]=="brain":
@@ -247,6 +373,17 @@ class AwarenessLoop:
         try: active=bool(self.conversation_active_fn()) if self.conversation_active_fn else False
         except Exception: pass
         if active and decision["action"]=="speak": decision=dict(decision,action="parked")
+        # V40.49: the brain decided a reminder is necessary —
+        # door stores it (gated, deduped), announcement is the
+        # brain's own words; mid-conversation it parks instead
+        # of interrupting, and surfaces at the next opening.
+        reminder_result=None
+        if parsed.get("reminder") and decision["source"]=="brain":
+            reminder_result=make_self_reminder(parsed["reminder"],parsed.get("remind_when"),
+                switches=sw,base=self.base,announce=parsed.get("announce"))
+            if reminder_result.get("stored"):
+                decision=dict(decision,action=("parked" if active else "speak"),
+                              words=reminder_result["announce"])
         ep={"when":datetime.now().isoformat(timespec="seconds"),"kind":"wandering",
             "topic_kind":parsed["topic_kind"],"topic":parsed["topic"],
             "thought":parsed["thought"],"opinion":parsed["opinion"],"reasons":parsed["reasons"],
@@ -259,7 +396,7 @@ class AwarenessLoop:
                 f.write(json.dumps(ep,ensure_ascii=False)+"\n")
             with open(os.path.join(_base(self.base),"awareness_state.json"),"w",encoding="utf-8") as f:
                 json.dump({"ts":now,"summary":facts[:800],"last_thought":self.last_thought,
-                           "parked_thought":(parsed["thought"] if decision["action"]=="parked" else ""),
+                           "parked_thought":((decision.get("words") or parsed["thought"]) if decision["action"]=="parked" else ""),
                            "last_wandering":ep},f)
         except Exception: pass
         if self.on_thought:
@@ -290,6 +427,10 @@ class AwarenessLoop:
                 "to, go do other things, keep problem-solving by trying different ways (stopping is your "
                 "own choice, said plainly) — never stuck idle after one task. Pay attention to people and "
                 "why they do things. Room manners: never interrupt people or answer a screen. "
+                "If something important should be brought up now, bring it up in your own words. If you feel "
+                "a reminder is necessary, reply with exactly these lines instead: REMINDER: what\n"
+                "REMIND_WHEN: tonight, tomorrow, tomorrow morning, in N minutes/hours, or YYYY-MM-DD HH:MM\n"
+                "ANNOUNCE: how you would tell your person, in your own words. "
                 "If silence, reply exactly SILENCE. Otherwise one brief thought/reaction.")
         decision={"action":"silent","words":"","source":"labelled_fallback_no_brain"}
         if self.brain_decide:
@@ -297,7 +438,16 @@ class AwarenessLoop:
                 d=self.brain_decide(prompt,facts)
                 if isinstance(d,dict): decision=d
                 elif isinstance(d,str) and d.strip() and not d.strip().upper().startswith("SILENCE"):
-                    decision={"action":"speak","words":d.strip(),"source":"brain"}
+                    _pr=parse_reflection(d)
+                    if _pr.get("reminder"):
+                        _rr=make_self_reminder(_pr["reminder"],_pr.get("remind_when"),
+                            switches=self.switches(),base=self.base,announce=_pr.get("announce"))
+                        if _rr.get("stored"):
+                            decision={"action":"speak","words":_rr["announce"],"source":"brain","reminder":_rr}
+                        else:
+                            decision={"action":"silent","words":"","source":"brain","reminder":_rr}
+                    else:
+                        decision={"action":"speak","words":_clean_words(d),"source":"brain"}
                 elif isinstance(d,str): decision={"action":"silent","words":"","source":"brain"}
             except Exception: pass
         active=False

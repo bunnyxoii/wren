@@ -340,7 +340,7 @@ def test_switches_every_entry_has_plain_explanation():
                          "body_control", "body_learning",
                          # Keep thinking + Voice — real-time
                          # (V40.20).
-                         "keep_thinking", "voice_native"}
+                         "keep_thinking", "voice_native", "awareness"}
     for s in switches_info.SWITCHES:
         assert s["label"] and len(s["explanation"]) > 40
 

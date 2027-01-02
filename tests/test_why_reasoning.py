@@ -47,6 +47,10 @@ def make_models_dir(root, names):
     d = Path(root) / "models"
     for name in names:
         make_fake_gguf(d / name, FAKE_MODELS[name])
+    # V40.32 law: the user picks each slot's brain; these
+    # tests simulate that pick (Wren never auto-picks).
+    from fake_gguf import write_user_picks
+    write_user_picks(d, names)
     return d
 
 

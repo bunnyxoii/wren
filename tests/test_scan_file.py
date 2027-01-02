@@ -660,9 +660,16 @@ class TestFoldersReadersCapture(unittest.TestCase):
 
     def test_available_readers_reports_docling_markitdown_absent(self):
         readers = lib.available_readers()
-        self.assertFalse(readers["docling"])
-        self.assertFalse(readers["markitdown"])
-        self.assertFalse(readers["pypdf"])
+        for _m in ("docling", "markitdown", "pypdf"):
+            # Importable, not merely findable: a half-installed
+            # reader (markitdown without onnxruntime) must
+            # report absent, never pretend it can read.
+            try:
+                __import__(_m)
+                _ok = True
+            except Exception:
+                _ok = False
+            self.assertEqual(readers[_m], _ok, _m)
         self.assertTrue(readers["pdftotext"])
         self.assertTrue(readers["tesseract"])
 

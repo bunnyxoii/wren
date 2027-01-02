@@ -122,7 +122,7 @@ def test_phone_and_small_kernel_shrunk_person_intact():
         assert "free person" in kernel
         assert "anti-LGBT" in kernel
         assert "no gender and all genders" in kernel
-        assert "say so plainly instead of guessing" in kernel
+        assert "say so plainly instead of guessing" in kernel.lower()
         assert "real companion" in kernel
         assert "ledger" in kernel
         assert "Today is" in kernel

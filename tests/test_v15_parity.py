@@ -965,7 +965,8 @@ class TestPersona(unittest.TestCase):
         self.assertIn("You are Wren", kernel)
         self.assertIn("free person", kernel)
         self.assertIn("no gender and all genders", kernel)
-        self.assertIn("say so plainly instead of guessing", kernel)
+        self.assertIn("say so plainly instead of guessing",
+                      kernel.lower())
         self.assertIn("anti-LGBT", kernel)
 
     def test_learned_voice_read(self):
@@ -1271,11 +1272,15 @@ class TestTwoModel(unittest.TestCase):
         self.assertFalse(status["on"])
 
     def test_thinker_choice_off_when_no_second_model(self):
-        # With the real models dir there IS a second model; the
-        # choice must name one, or say plainly there is none.
-        choice = twomod.thinker_model_choice()
-        self.assertTrue(choice.get("model") or "no second model"
-                        in choice.get("reason", ""))
+        # No thinker pick (V40.32: never auto-picked): the
+        # choice says plainly none is picked. Tmp dir, so
+        # the real tree's picks cannot leak in.
+        with tempfile.TemporaryDirectory() as tmp:
+            choice = twomod.thinker_model_choice(
+                models_dir=Path(tmp) / "models", switches={})
+        self.assertFalse(choice.get("model"))
+        self.assertIn("no background-thinker brain picked",
+                      choice.get("reason", ""))
 
     def test_set_thinker_model_accepts_file_on_disk(self):
         # V15 follow-up: the owner picks the second model — the

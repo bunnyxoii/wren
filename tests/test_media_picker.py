@@ -181,7 +181,7 @@ class MediaPickTest(unittest.TestCase):
                          {"music": "musicgen-medium",
                           "picture": "sd-1-5"})
 
-    def test_auto_clears_a_media_pick(self):
+    def test_clearing_a_media_pick(self):
         model_picker.set_pick("music", "musicgen-medium",
                               base=self.root, hardware_probe=MODERN_PROBE)
         result = model_picker.set_pick(
@@ -288,14 +288,14 @@ class MediaPickTest(unittest.TestCase):
         self.assertEqual(
             model_picker.list_media_choices(
                 "music", hardware_probe=STRONG_PROBE),
-            ["auto", "musicgen-small", "musicgen-medium",
+            [model_picker.AUTO, "musicgen-small", "musicgen-medium",
              "musicgen-large"])
         self.assertEqual(
             model_picker.list_media_choices(
                 "picture", hardware_probe=STRONG_PROBE),
             # V33: each variant as a folder, then as a single
             # file — one list, one dropdown, one slot.
-            ["auto", "sd-turbo", "sd-turbo-single",
+            [model_picker.AUTO, "sd-turbo", "sd-turbo-single",
              "sd-1-5", "sd-1-5-single",
              "sdxl-turbo", "sdxl-turbo-single",
              "sdxl-base", "sdxl-base-single",
@@ -307,14 +307,14 @@ class MediaPickTest(unittest.TestCase):
         self.assertEqual(
             model_picker.list_media_choices(
                 "music", hardware_probe=MID_PROBE),
-            ["auto", "musicgen-small", "musicgen-medium",
+            [model_picker.AUTO, "musicgen-small", "musicgen-medium",
              "musicgen-large"])
         self.assertEqual(
             model_picker.list_media_choices(
                 "picture", hardware_probe=MID_PROBE),
             # V33: each variant as a folder, then as a single
             # file — one list, one dropdown, one slot.
-            ["auto", "sd-turbo", "sd-turbo-single",
+            [model_picker.AUTO, "sd-turbo", "sd-turbo-single",
              "sd-1-5", "sd-1-5-single",
              "sdxl-turbo", "sdxl-turbo-single",
              "sdxl-base", "sdxl-base-single",
@@ -326,26 +326,26 @@ class MediaPickTest(unittest.TestCase):
         self.assertEqual(
             model_picker.list_media_choices(
                 "music", hardware_probe=LOW_RAM_PROBE),
-            ["auto", "musicgen-small", "musicgen-medium",
+            [model_picker.AUTO, "musicgen-small", "musicgen-medium",
              "musicgen-large"])
         self.assertEqual(
             model_picker.list_media_choices(
                 "picture", hardware_probe=LOW_RAM_PROBE),
             # V33: each variant as a folder, then as a single
             # file — one list, one dropdown, one slot.
-            ["auto", "sd-turbo", "sd-turbo-single",
+            [model_picker.AUTO, "sd-turbo", "sd-turbo-single",
              "sd-1-5", "sd-1-5-single",
              "sdxl-turbo", "sdxl-turbo-single",
              "sdxl-base", "sdxl-base-single",
              "ssd-1b", "ssd-1b-single"])
 
-    def test_list_media_choices_t430_is_auto_only(self):
+    def test_list_media_choices_t430_is_unpicked_only(self):
         self.assertEqual(
             model_picker.list_media_choices(
-                "music", hardware_probe=T430_PROBE), ["auto"])
+                "music", hardware_probe=T430_PROBE), [model_picker.AUTO])
         self.assertEqual(
             model_picker.list_media_choices(
-                "picture", hardware_probe=T430_PROBE), ["auto"])
+                "picture", hardware_probe=T430_PROBE), [model_picker.AUTO])
         note = model_picker.media_gate_note(
             "music", hardware_probe=T430_PROBE)
         self.assertIn("cannot run", note)

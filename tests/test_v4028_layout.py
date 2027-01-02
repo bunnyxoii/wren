@@ -106,10 +106,10 @@ def _defaults(rel, name):
 
 def test_switch_defaults_do_not_drift():
     # No single registry home yet (needs main.py); until then
-    # the two copies must match, except gui-only "multimodel".
+    # the two copies must match exactly (multimodel included).
     main_defaults = _defaults("main.py", "_DEFAULT_SWITCHES")
     gui_defaults = _defaults("gui/switches_info.py", "_DEFAULTS")
-    assert set(gui_defaults) - set(main_defaults) == {"multimodel"}
+    assert set(gui_defaults) - set(main_defaults) == set()
     assert set(main_defaults) - set(gui_defaults) == set()
     for key, value in main_defaults.items():
         assert gui_defaults[key] == value, key
@@ -118,13 +118,13 @@ def test_switch_defaults_do_not_drift():
 
 
 def test_version_bumped_current():
-    assert 'VERSION = "Wren V40.49"' in _text("main.py")
-    assert 'DEFAULT_VERSION = "Wren V40.49"' in \
+    assert 'VERSION = "Wren V40.50"' in _text("main.py")
+    assert 'DEFAULT_VERSION = "Wren V40.50"' in \
         _text("gui/licenses.py")
-    assert "Wren installer -- Wren V40.49 --" in _text("install.py")
-    assert _text("README.md").startswith("# Wren V40.49")
-    assert "# Wren V40.49" in _text("INSTALL-README.md")
-    assert "V40.49" in _text("SWITCHES_AND_FEATURES.md")[:600]
+    assert "Wren installer -- Wren V40.50 --" in _text("install.py")
+    assert _text("README.md").startswith("# Wren V40.50")
+    assert "# Wren V40.50" in _text("INSTALL-README.md")
+    assert "V40.50" in _text("SWITCHES_AND_FEATURES.md")[:600]
     # Historical V40.27 changelog mentions are kept on purpose.
     assert "Plain-language asks (V40.27)" in _text("README.md")
 

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest
-from fake_gguf import FAKE_SIZES, make_fake_gguf
+from fake_gguf import FAKE_SIZES, make_fake_gguf, write_user_picks
 
 from tools import brain, gpt4all_backend, runner, runner_choice, slots
 from tools.runner import SYSTEM_PROMPT
@@ -49,6 +49,7 @@ def make_models_dir(root, names):
     d = Path(root) / "models"
     for name in names:
         make_fake_gguf(d / name, FAKE_MODELS[name])
+    write_user_picks(d, names)  # user picked (V40.32)
     return d
 
 

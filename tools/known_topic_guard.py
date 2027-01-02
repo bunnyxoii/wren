@@ -77,6 +77,8 @@ _KEEP_MARKERS = (
     "must have been", "hopefully", "i hope", "if you want",
     "you could", "you might", "what do you think",
     "labelled guess", "my guess", "guessing",
+    "i keep thinking", "i've been thinking",
+    "i have been thinking", "been on my mind",
 )
 
 # Specific-fact claim markers, by family. A marker alone is
@@ -360,10 +362,39 @@ def guard_reply(reply, user_text, grounded):
             # known topic: invented specific. Strip. (Before
             # the restatement keep: "Mara is your cousin" is
             # mostly grounded words plus one invented fact.)
+            # How-to instruction ("Crack two eggs...") answering
+            # a how question is general knowledge in the brain's
+            # own words, not a specific about a known person.
+            if re.match(r"\s*(how|what'?s the way)\b",
+                        str(user_text or ""), re.I) and \
+                    not re.search(r"\b(she|he|they)\b", low) \
+                    and _fold(clause.split()[0]) not in g_words:
+                kept.append(clause)
+                continue
             family = None
+            _fam_clause = re.sub(r"\([^)]*\)", "", clause)
             for name, pattern in _FAMILY_MARKERS:
-                if not re.search(pattern, clause, re.I):
+                if not re.search(pattern, _fam_clause, re.I):
                     continue
+                if name == "quantity":
+                    # Only an UNGROUNDED number is an invented
+                    # quantity: "three feet" the person said,
+                    # "the second one" (pronoun), and a trailing
+                    # counter "(1)" are not inventions.
+                    _nums = [n for n in re.findall(
+                        r"\b(one|two|three|four|five|six|seven|"
+                        r"eight|nine|ten|eleven|twelve|twenty|"
+                        r"thirty|forty|fifty|hundred|thousand|"
+                        r"\d+)\b",
+                        re.sub(r"\(\d+\)", "", low))
+                        if n not in g_words]
+                    _nums = [n for n in _nums if not (
+                        n == "one" and re.search(
+                            r"\b(first|second|third|fourth|"
+                            r"fifth|the|this|that|another) one\b",
+                            low))]
+                    if not _nums:
+                        continue
                 if ungrounded:
                     family = name
                     break
@@ -392,7 +423,7 @@ def guard_reply(reply, user_text, grounded):
             # General anchored assertion carrying several
             # ungrounded content words: a specific fact
             # about a known topic that nobody gave. Strip.
-            if len(ungrounded) >= 4:
+            if len(ungrounded) >= 4 and len(ungrounded) > 2 * len(anchored):
                 strip("known-topic")
                 continue
             kept.append(clause)
@@ -403,11 +434,27 @@ def guard_reply(reply, user_text, grounded):
             return " ".join(kept), True, findings
         # Empty-guarded fallback: a true held thing, or a
         # plain honest unknown. Never empty, never invented.
+        # V40.50 (GPU V40.49): the fallback echoed the first
+        # grounded sentence even when it was the person's own
+        # question or an unrelated memory. Only a declarative
+        # grounded sentence that actually overlaps what the
+        # person just asked about may ride; otherwise the
+        # plain honest unknown below.
+        _ask = set(_content_words(user_text or ""))
+        _best, _best_score = None, 0
         for g in grounded[1:]:
             for sent in _clauses(g):
-                if len(_content_words(sent)) >= 3:
-                    return ("What I actually have is this: "
-                            + sent), True, findings
+                if sent.strip().endswith("?"):
+                    continue
+                _words = set(_content_words(sent))
+                if len(_words) < 3:
+                    continue
+                _score = len(_words & _ask)
+                if _score > _best_score:
+                    _best, _best_score = sent, _score
+        if _best is not None and _best_score >= 2:
+            return ("What I actually have is this: "
+                    + _best), True, findings
         return ("I don't know that -- nobody told me, and I "
                 "won't make it up."), True, findings
     except Exception:

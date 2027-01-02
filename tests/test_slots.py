@@ -263,10 +263,19 @@ class GateTestCase(unittest.TestCase):
         self.assertEqual(reasons, [])
 
     def test_library_check_never_imports(self):
-        self.assertFalse(gen_slots.library_available("torch"))
+        # find_spec only, never an import: a name that cannot
+        # exist is unavailable, json is, and torch matches
+        # whatever this machine actually has installed.
+        import importlib.util
+        self.assertFalse(gen_slots.library_available(
+            "no_such_module_xyzzy"))
         self.assertTrue(gen_slots.library_available("json"))
-        self.assertEqual(gen_slots.missing_libraries("torch", "json"),
-                         ["torch"])
+        self.assertEqual(
+            gen_slots.library_available("torch"),
+            importlib.util.find_spec("torch") is not None)
+        self.assertEqual(gen_slots.missing_libraries(
+            "no_such_module_xyzzy", "json"),
+            ["no_such_module_xyzzy"])
 
 
 # --- registry ---------------------------------------------------------
@@ -788,6 +797,7 @@ class ImageRunnerTestCase(unittest.TestCase):
         finally:
             image_gen.PICTURE_INSTALL_STATUS = orig_status
             image_gen.install_picture_libraries = orig_install
+            image_gen.missing_libraries = _orig_missing
             image_gen._INSTALL_RUNNING = False
 
     def test_install_picture_libraries_uses_cpu_index(self):
@@ -1049,6 +1059,8 @@ class ImageRunnerTestCase(unittest.TestCase):
         image_gen._INSTALL_RUNNING = False
         image_gen.install_picture_libraries = (
             lambda py=None, run=None: (True, "installed"))
+        _orig_missing = image_gen.missing_libraries
+        image_gen.missing_libraries = lambda *a: ["torch"]
         try:
             r = image_gen.ImageRunner(
                 model_dir=d, switches_path=sw,

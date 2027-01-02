@@ -1,4 +1,4 @@
-# Wren V40.49
+# Wren V40.50
 
 ![Wren chat](screenshots/wren-chat-half-avatar.png)
 
@@ -11,6 +11,10 @@ Wren is a powerful AI companion and tool that can control any system it's connec
 Wren is an AI that becomes its own person and develops its own personality traits.
 
 Contact: zoeflapjacks@gmail.com · Donate: Cash App $Zoeflapjacks
+
+## Cleanup before the large-brain test (V40.50)
+
+Brain picking is now plain and stays yours: no brain is ever auto-picked or silently switched — an unpicked slot says so plainly and waits for your pick in the Models tab, a stale pick is reported instead of quietly replaced, and the same brain in several slots is counted once. The not-making-things-up guard no longer strips ordinary answers: a how-to reply, a grounded number you said yourself, and Wren mentioning something it has been thinking about all pass in the brain's own words, while invented specifics about known people are still stripped and labelled guesses still kept. A private message for one person no longer rides the recent-conversation thread into someone else's prompt. Internal note markers and raw memory-search errors no longer leak into replies. Stale tests overtaken by intentional changes were brought current, and picture-model config files were restored to their pinned copies. The V40.49 large-brain GPU test (233 of 247 live probes) found the rest: a fact buried in a long report was cut off before the brain ever saw it (long turns are now quoted by their distinctive sentences), the not-making-things-up fallback could echo your own question back (it now only uses a grounded sentence that matches what you asked, or says plainly it does not know), and general knowledge like capitals is never refused as "only know what you were told" on any brain size.
 
 ## Held style, learning from reactions + not making things up (V40.49)
 

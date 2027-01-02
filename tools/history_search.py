@@ -89,6 +89,50 @@ TIME_WORDS = {"yesterday", "today", "tomorrow", "last", "week",
               "autumn", "morning", "night", "ago", "earlier", "before",
               "when"}
 
+def _excerpt(text, query_words=None, cap=300):
+    """Quote a long turn by its distinctive sentences, not its
+    head (V40.50, GPU V40.49 huge-info): a fact buried after
+    pages of filler was cut off by head-truncation, so the
+    brain never saw it. Door finds the sentences that carry
+    the turn's distinctive content (query overlap first, then
+    proper names / numbers / rare long words); the brain
+    explains from them. Short turns pass whole."""
+    text = " ".join((text or "").split())
+    if len(text) <= cap:
+        return text
+    sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", text)
+             if x.strip()]
+    if len(sents) <= 1:
+        return text[:cap].rstrip() + "…"
+    from collections import Counter
+    freq = Counter()
+    for sent in sents:
+        freq.update(set(content_words(sent)))
+    qw = set(query_words or ())
+    def score(sent):
+        words = content_words(sent)
+        rare = sum(1 for w in words if freq[w] == 1 and len(w) >= 6)
+        proper = len(re.findall(r"\b[A-Z][a-z]{2,}\b", sent[1:]))
+        nums = len(re.findall(r"\d", sent))
+        return (3 * len(words & qw) + rare + 2 * proper + nums)
+    ranked = sorted(range(len(sents)),
+                    key=lambda i: (-score(sents[i]), i))
+    picked, used = [], 0
+    for i in ranked:
+        if score(sents[i]) <= 0 and picked:
+            break
+        add = len(sents[i]) + 1
+        if picked and used + add > cap:
+            continue
+        picked.append(i); used += add
+        if used >= cap:
+            break
+    if not picked:
+        return text[:cap].rstrip() + "…"
+    out = " … ".join(sents[i] for i in sorted(picked))
+    return out[:cap + 40].rstrip() + ("…" if len(out) > cap else "")
+
+
 MAX_TURNS = 3          # a few turns, not one — and never the whole log
 MAX_TURN_CHARS = 300   # one turn is quoted short, never a wall of text
 
@@ -416,9 +460,8 @@ def search_turns(turns, query, limit=MAX_TURNS, min_shared=1):
                 reverse=True)
     out = []
     for _score, _shared, _syn, _i, turn in scored[:limit]:
-        text = (turn.get("text") or "").strip()
-        if len(text) > MAX_TURN_CHARS:
-            text = text[:MAX_TURN_CHARS].rstrip() + "…"
+        text = _excerpt((turn.get("text") or "").strip(),
+                        query_words)
         out.append({"date": turn.get("date") or "",
                     "time": turn.get("time") or "",
                     "speaker": turn.get("speaker") or "",
@@ -576,8 +619,8 @@ def history_block_for_turn(text, people_names=None, project_names=None,
                             "date": _t.get("date") or "",
                             "time": _t.get("time") or "",
                             "speaker": _t.get("speaker") or "",
-                            "text": (_t.get("text") or "")
-                            [:MAX_TURN_CHARS],
+                            "text": _excerpt(
+                                _t.get("text") or "", _topic),
                             "index": _i})
             if not found:
                 older = [t for t in turns
@@ -586,7 +629,8 @@ def history_block_for_turn(text, people_names=None, project_names=None,
                 found = [{"date": t.get("date") or "",
                           "time": t.get("time") or "",
                           "speaker": t.get("speaker") or "",
-                          "text": (t.get("text") or "")[:MAX_TURN_CHARS],
+                          "text": _excerpt(t.get("text") or "",
+                                           _topic),
                           "index": i}
                          for i, t in enumerate(older[-8:], start=max(0, len(older)-8))]
             block = format_history_block(found)
@@ -669,6 +713,16 @@ def recent_turns_block(chat_log_path, current_text=None,
                 turns[-1].get("speaker") != "helper" and \
                 (turns[-1].get("text") or "").strip() == current:
             turns = turns[:-1]
+        # Private messages for another person ("Tell Violet
+        # that dinner is at 7") and their confirmations never
+        # ride the recent thread into someone else's prompt --
+        # the delivery door alone carries them, to their person.
+        turns = [t for t in turns if not re.match(
+            r"\s*tell\s+[A-Z][\w'-]*\s+(that\b|:)",
+            t.get("text") or "", re.I)
+            and not re.search(
+                r"pass that on to [A-Z]",
+                t.get("text") or "")]
         turns = turns[-max_turns:]
         if not turns:
             return ""
@@ -695,10 +749,8 @@ def recent_turns_block(chat_log_path, current_text=None,
             when = turn.get("date") or ""
             if turn.get("time"):
                 when = (when + " " + turn["time"]).strip()
-            text = " ".join(
-                (turn.get("text") or "").split())
-            if len(text) > MAX_TURN_CHARS:
-                text = text[:MAX_TURN_CHARS].rstrip() + "…"
+            text = _excerpt(turn.get("text") or "",
+                            content_words(current))
             rendered.append(
                 "- [%s] %s: %s" % (when, who, text) if when
                 else "- %s: %s" % (who, text))

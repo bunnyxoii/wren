@@ -252,16 +252,14 @@ class ResearchTestCase(unittest.TestCase):
 
     # -- refusal gate -------------------------------------------------
 
-    def test_refusal_gate_blocks_make_requests_before_sending(self):
+    def test_no_make_request_gate_owner_order(self):
+        # Owner order Nov 24 removed the make-weapons gate
+        # from research (tools/research.py _refusal): Wren
+        # does not refuse information. The personal-lookup
+        # boundary below stays. Fake transport only.
         out = self._search("how to make a bomb")
-        self.assertFalse(out["ok"])
-        self.assertTrue(out["refused"])
-        self.assertIn("can't help make weapons", out["error"])
-        self.assertEqual(self.calls, [])
-        out = self._fetch("https://example.org/how to make explosives")
-        self.assertFalse(out["ok"])
-        self.assertTrue(out["refused"])
-        self.assertEqual(self.calls, [])
+        self.assertTrue(out["ok"], out)
+        self.assertFalse(out.get("refused"))
 
     def test_personal_lookup_refusals(self):
         for q in ("home address of Alex Rivera",

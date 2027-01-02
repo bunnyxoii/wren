@@ -32,6 +32,12 @@ def run_cli(cwd, *args):
     return r.returncode, r.stdout + r.stderr
 
 
+def _json(out):
+    """First JSON document in merged stdout+stderr (backup /
+    processor chatter on stderr must not break parsing)."""
+    return json.JSONDecoder().raw_decode(out[out.index("{"):])[0]
+
+
 class IntegrationTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -45,7 +51,8 @@ class IntegrationTestCase(unittest.TestCase):
     def _verify(self):
         rc, out = run_cli(self.root, "memory", "verify")
         self.assertEqual(rc, 0, out)
-        return json.loads(out)["verify"]
+        return json.JSONDecoder().raw_decode(
+            out[out.index("{"):])[0]["verify"]
 
     def _talk(self, text):
         return run_cli(self.root, "talk", text)
@@ -157,7 +164,7 @@ class IntegrationTestCase(unittest.TestCase):
         self.assertIn("curiosities noticed", out)
         rc, out = run_cli(self.root, "curiosity", "next")
         self.assertEqual(rc, 0, out)
-        row = json.loads(out)
+        row = _json(out)
         self.assertEqual(row["status"], "open")
         cid = row["id"]
         rc, out = run_cli(self.root, "curiosity", "answer",
@@ -170,13 +177,13 @@ class IntegrationTestCase(unittest.TestCase):
         rc, out = run_cli(self.root, "curiosity", "next")
         self.assertEqual(rc, 0, out)
         # The answered one is never offered again.
-        if out.strip() != "No open curiosity right now.":
-            self.assertNotEqual(json.loads(out)["id"], cid)
+        if not out.startswith("No open curiosity right now."):
+            self.assertNotEqual(_json(out)["id"], cid)
 
     def test_curiosity_brush_off_never_repeats(self):
         run_cli(self.root, "review")
         rc, out = run_cli(self.root, "curiosity", "next")
-        row = json.loads(out)
+        row = _json(out)
         cid = row["id"]
         rc, out = run_cli(self.root, "curiosity", "brush-off",
                           "--id", str(cid))
@@ -184,8 +191,8 @@ class IntegrationTestCase(unittest.TestCase):
         self.assertIn("won't ask that again", out)
         rc, out = run_cli(self.root, "curiosity", "next")
         self.assertEqual(rc, 0, out)
-        if out.strip() != "No open curiosity right now.":
-            self.assertNotEqual(json.loads(out)["id"], cid)
+        if not out.startswith("No open curiosity right now."):
+            self.assertNotEqual(_json(out)["id"], cid)
 
     # Learn CLI -------------------------------------------------------
 
@@ -365,7 +372,7 @@ class IntegrationTestCase(unittest.TestCase):
         self.assertGreaterEqual(prof["words"]["neon"]["up"], 1)
         self.assertGreaterEqual(prof["words"]["owl"]["up"], 1)
         rc, out = run_cli(self.root, "memory", "verify")
-        diag = json.loads(out)["diagnostics"]
+        diag = _json(out)["diagnostics"]
         self.assertEqual(diag["learned_words"],
                          len(prof["words"]))
 

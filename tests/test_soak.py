@@ -878,7 +878,8 @@ class SoakCLITestCase(unittest.TestCase):
     def _verify(self):
         rc, out = run_cli(self.root, "memory", "verify")
         self.assertEqual(rc, 0, out)
-        return json.loads(out)["verify"]
+        return json.JSONDecoder().raw_decode(
+            out[out.index("{"):])[0]["verify"]
 
     def test_cli_status_says_wren_and_soak_off(self):
         rc, out = run_cli(self.root, "status")

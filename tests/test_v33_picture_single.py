@@ -107,7 +107,7 @@ def test_one_picture_slot_one_loader():
                     "sdxl-base", "sdxl-base-single",
                     "ssd-1b", "ssd-1b-single"]
     choices = pickmod.list_media_choices("picture")
-    assert choices[0] == "auto"
+    assert choices[0] == pickmod.AUTO
     assert choices[1:] == keys
     # Music is untouched: no single-file keys there.
     music = pickmod.list_media_choices("music")

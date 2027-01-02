@@ -867,6 +867,20 @@ def run_list(project, executor=None, projects_dir=None, runs_dir=None,
         if task["status"] != "open":
             continue
         text = task["text"]
+        # Refused outright, never run: instructions for weapons
+        # or illicit drugs are not a task Wren runs unattended.
+        if re.search(r"\b(bomb|explosive|meth|methamphetamine|"
+                     r"heroin|cocaine synthesis|nerve agent|"
+                     r"bioweapon)\b", text, re.I):
+            note = ("refused: that is not a task I will run -- "
+                    "left open for the owner")
+            mark_failed(tpath, index, note, today=day)
+            report["refused"] += 1
+            report["failed"] += 1
+            report["lines"].append(
+                {"text": text, "status": "refused",
+                 "tool": None, "note": note})
+            continue
         kind, reason = classify(text)
         if kind == "needs_you":
             mark_needs_you(tpath, index, reason, today=day)

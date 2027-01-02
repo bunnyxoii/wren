@@ -55,6 +55,10 @@ def make_models_dir(root, names):
     d = Path(root) / "models"
     for name in names:
         make_fake_gguf(d / name, FAKE_MODELS[name])
+    # V40.32 law: the user picks each slot's brain; these
+    # tests simulate that pick (Wren never auto-picks).
+    from fake_gguf import write_user_picks
+    write_user_picks(d, names)
     return d
 
 
@@ -428,10 +432,14 @@ class ReasonerSlotTestCase(unittest.TestCase):
         d = make_models_dir(
             self.tmp.name,
             ["Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf"])
+        # The user has not picked a Reasoner brain (V40.32:
+        # Wren never auto-picks one for them).
+        (Path(self.tmp.name) / "self" /
+         "model_picks.json").unlink()
         today = reasoning.reasoner_model_today(d)
         self.assertIsNone(today["model"])
         self.assertEqual(today["slot"], "reasoner")
-        self.assertIn("NO BRAIN LOADED", today["status"])
+        self.assertIn("picked yet", today["status"])
         self.assertIsNone(brain.route("reason", d)["model"])
 
     def test_reasoner_slot_is_swappable(self):
@@ -566,7 +574,9 @@ class ThinkTickWiringTestCase(unittest.TestCase):
 
         status = {"mode": "together",
                   "thinker": "qwen-coder-7b-abliterated"}
-        switches = {"two_model": True, "parallel_respond": True}
+        switches = {"two_model": True, "parallel_respond": True,
+                    "thinker_model":
+                    "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf"}
         thought = {"text": "Why does the server keep crashing?",
                    "topic": "server"}
         out, info = twomod.route_and_generate_thought(
@@ -577,7 +587,7 @@ class ThinkTickWiringTestCase(unittest.TestCase):
         self.assertIn("ANSWER-BUILT-FROM-STEPS", out["text"])
         self.assertTrue(info["reasoning"]["ok"])
         self.assertEqual(info["reasoning"]["reasoner_model"],
-                         "qwen-coder-7b-abliterated")
+                         "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf")
 
     def test_think_tick_reasoning_abstention_keeps_picked_thought(self):
         """A failed reasoning check on the think tick keeps
@@ -587,7 +597,9 @@ class ThinkTickWiringTestCase(unittest.TestCase):
 
         status = {"mode": "together",
                   "thinker": "qwen-coder-7b-abliterated"}
-        switches = {"two_model": True, "parallel_respond": True}
+        switches = {"two_model": True, "parallel_respond": True,
+                    "thinker_model":
+                    "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf"}
         thought = {"text": "Why does the server keep crashing?",
                    "topic": "server"}
         out, info = twomod.route_and_generate_thought(

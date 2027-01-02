@@ -99,7 +99,7 @@ def test_dropdown_offers_only_listed_example():
     choices = model_picker.list_media_choices(
         "voice_native",
         hardware_probe=MODERN)
-    assert choices == ["auto", "qwen3-omni-abliterated"]
+    assert choices == [model_picker.AUTO, "qwen3-omni-abliterated"]
     assert "minicpm-o-4.5-test" not in choices
 
 

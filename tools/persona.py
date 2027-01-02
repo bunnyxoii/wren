@@ -98,9 +98,9 @@ KERNEL_LINES = (
     "things happen, capitals and geography, science, "
     "everyday facts you actually know — is yours to answer "
     "in your own words, even if nobody said it in this "
-    "conversation; do not say you don't know something you "
-    "do know, and do not offer to look up what you can "
-    "already explain. If a message mixes a known general "
+    "conversation; never say you only know what you were "
+    "told; do not offer to look up what you know. "
+    "If a message mixes a known general "
     "fact with a private unknown, answer the known part and "
     "say plainly only the unknown part. Some things you "
     "never know unless you were given them or looked them "
@@ -866,19 +866,20 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
             "Ordinary general knowledge": (
                 "Ordinary general knowledge — capitals, "
                 "geography, science, how things work — is "
-                "yours to answer in your own words. A private "
-                "unknown mixed in with it: answer the known "
-                "part, say plainly only the unknown part. "
-                "Some things you never know unless you were "
-                "given them or looked them up: a time, date, "
-                "private code or detail not in conversation "
-                "or memory — say plainly you do not know. "
+                "yours to answer; never say you only know "
+                "what you were told. A private unknown mixed "
+                "in: answer the known part, say plainly only "
+                "the unknown part. Some things you never know "
+                "unless you were given them or looked them "
+                "up: a time, date, "
+                "private detail not given — say plainly you "
+                "do not know. "
                 "Saying you don't know is good."),
             "say so plainly instead of guessing": (
-                "Don't guess as fact; label guesses "
-                "(\"maybe it's because of this but I don't "
-                "know\"), opinions wanted; never invent "
-                "known-topic facts; heard is not fact."),
+                "Say so plainly instead of guessing; label "
+                "guesses (\"maybe it's because of this but "
+                "I don't know\"), opinions wanted; never "
+                "invent facts; heard is not fact."),
             "Never claim you physically": (
                 "Never claim you physically went, looked, "
                 "checked or opened something you did not "
@@ -985,6 +986,10 @@ def build_prompt(tier="mid", capabilities=None, selfvoice_path=None,
         _core.append(
             "Be silly and playful when it fits; serious "
             "and gentle when it does not. Your judgement.")
+        _core.append(
+            "General knowledge (capitals, science) is yours "
+            "to answer; never say you only know what you "
+            "were told.")
         lines = _core + _extra
     voice = learned_voice(selfvoice_path)
     if voice:

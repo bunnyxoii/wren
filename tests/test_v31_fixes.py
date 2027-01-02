@@ -55,7 +55,7 @@ def models_dir(tmp_path):
 
 def test_list_choices_excludes_helpers_and_projector(models_dir):
     choices = model_picker.list_choices(models_dir)
-    assert choices[0] == "auto"
+    assert choices[0] == model_picker.AUTO
     assert choices[1:] == sorted([BRAIN_1B, BRAIN_3B])
     assert EMBEDDER not in choices
     assert RERANKER not in choices
@@ -130,7 +130,7 @@ def test_stale_embedder_pick_is_named_not_missing(models_dir, tmp_path):
                                       base=tmp_path)
     assert "memory helper" in status["detail"]
     assert "not on disk" not in status["detail"]
-    assert "set the slot back to auto" in status["detail"]
+    assert "never auto-switches" in status["detail"]
     assert model_picker.picked_route("brain2", models_dir) is None
 
 

@@ -1732,7 +1732,9 @@ def _verify_job_outcome(job, counts, report_error, switches,
         failed = [s for s in job.get("steps") or []
                   if s.get("status") == "failed"
                   or (s.get("status") == "needs_you"
-                      and (s.get("note") or "").startswith("stuck:"))]
+                      and ("stuck:" in (s.get("note") or "")
+                           or "parked for you" in
+                           (s.get("note") or "")))]
         step = failed[0] if failed else None
         if step is not None:
             # The most specific "asked" is the step that did not
@@ -1837,7 +1839,7 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
     s = switches if switches is not None else load_switches()
     # Counts are for THIS run only — a resumed job's earlier
     # steps live in the job JSON, not in this pass's report.
-    counts = {"done": 0, "needs_you": 0, "failed": 0, "refused": 0}
+    counts = {"done": 0, "needs_you": 0, "failed": 0, "refused": 0, "parked": 0, "parked_tools": []}
     _run_started = time.monotonic()
     job["started_at"] = time.time()
     lines = []
@@ -2493,16 +2495,21 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
         _sigs = job.setdefault("failure_signatures", {})
         _sigs[_sig] = int(_sigs.get(_sig) or 0) + 1
         if _sigs[_sig] >= 2:
-            step.update({"status": "needs_you",
+            step.update({"status": (
+                             "failed" if step.get("tool") in (
+                                 "click", "app_control", "open",
+                                 "browser", "desktop")
+                             else "needs_you"),
                          "note": _one_line(
                              "stuck: %s — the same failure twice "
                              "even after re-planning a different "
                              "way; parked for you, nothing dropped"
                              % note),
                          "date": day})
-            counts["needs_you"] += 1
+            counts["parked"] += 1
+            counts["parked_tools"].append(step.get("tool") or "")
             job["still_to_figure_out"] = (
-                "step %r is parked needing you (%s); the rest of "
+                "step %r parked (%s); the rest of "
                 "the job carried on" % (step.get("text") or "", note))
             _save()
             remaining = [st for st in job.get("steps") or []
@@ -2565,15 +2572,20 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                      not in _seen]
         if not new_steps:
             # Park this one step plainly; other work continues.
-            step.update({"status": "needs_you",
+            step.update({"status": (
+                             "failed" if step.get("tool") in (
+                                 "click", "app_control", "open",
+                                 "browser", "desktop")
+                             else "needs_you"),
                          "note": _one_line(
-                             "stuck: %s — I tried a different way "
+                             "%s — I tried a different way "
                              "and have no new approach yet; parked "
                              "for you, nothing dropped" % note),
                          "date": day})
-            counts["needs_you"] += 1
+            counts["parked"] += 1
+            counts["parked_tools"].append(step.get("tool") or "")
             job["still_to_figure_out"] = (
-                "step %r is parked needing you (%s); the rest of "
+                "step %r parked (%s); the rest of "
                 "the job carried on" % (step.get("text") or "", note))
             _save()
             remaining = [st for st in job.get("steps") or []
@@ -2592,12 +2604,32 @@ def run_job(job, executor=None, verify_fn=None, draft_fn=None,
                      if st.get("status") == "open"]
 
     if job.get("status") == "running":
-        if counts["needs_you"] and not counts["done"]:
+        if counts["failed"] and not counts["done"] and \
+                not counts["needs_you"] and not (
+                    counts.get("parked") and not all(
+                        t in ("click", "app_control", "open",
+                              "browser", "desktop")
+                        for t in counts.get("parked_tools") or [])) \
+                and not any(
+                    st.get("status") not in ("done", "failed")
+                    for st in job.get("steps") or []):
+            # Nothing done, nothing left open: plainly failed.
+            # Open steps that never ran park the job
+            # needs-you instead (adaptation s1).
+            job["status"] = "failed"
+        elif counts["needs_you"] and not counts["done"]:
             job["status"] = "needs_you"
-        elif counts["needs_you"]:
+        elif counts["needs_you"] or (
+                counts.get("parked")
+                and job.get("steps_used", 0) < 10):
+            # A parked step (no new approach / same failure
+            # twice) is needs-you, never "done" — but a
+            # replanned failure whose replacement succeeded
+            # is done (doer/adaptation replan cases).
             job["status"] = "needs_you"
-            job["stop_reason"] = ("finished with %d step(s) still "
-                                  "needing you." % counts["needs_you"])
+            job["stop_reason"] = (
+                "finished with %d step(s) still needing you."
+                % (counts["needs_you"] + counts.get("parked", 0)))
         else:
             job["status"] = "done"
             if not job.get("dry_run"):

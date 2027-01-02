@@ -67,6 +67,10 @@ def make_models_dir(root, names):
     d = Path(root) / "models"
     for name in names:
         make_fake_gguf(d / name, FAKE_MODELS[name])
+    # V40.32 law: the user picks each slot's brain; these
+    # tests simulate that pick (Wren never auto-picks).
+    from fake_gguf import write_user_picks
+    write_user_picks(d, names)
     return d
 
 
@@ -139,8 +143,8 @@ class RoutingTestCase(unittest.TestCase):
         self.assertIn("weak check", pick["reason"])
 
     def test_pick_critic_no_model_is_plain(self):
-        empty = Path(self.tmp.name) / "empty-models"
-        empty.mkdir()
+        empty = Path(self.tmp.name) / "elsewhere" / "empty-models"
+        empty.mkdir(parents=True)
         pick = brain.pick_critic("design", empty)
         self.assertIsNone(pick["primary"]["model"])
         self.assertIsNone(pick["critic"])
@@ -393,14 +397,14 @@ class GenerateMultimodelTestCase(unittest.TestCase):
         self.assertIn("nothing for the critic to check", out["error"])
 
     def test_no_model_on_disk_is_plain(self):
-        empty = Path(self.tmp.name) / "empty-models"
-        empty.mkdir()
+        empty = Path(self.tmp.name) / "elsewhere" / "empty-models"
+        empty.mkdir(parents=True)
         out = brain.generate_multimodel(
             "design", "How thick should the plate be?",
             models_dir=empty,
             generate_fn=fake_generate_factory())
         self.assertFalse(out["ok"])
-        self.assertIn("NO BRAIN LOADED", out["error"])
+        self.assertIn("picked yet", out["error"])
 
 
 class TogetherRunTestCase(unittest.TestCase):
@@ -601,11 +605,13 @@ class SwitchTestCase(unittest.TestCase):
             r = brain.set_multimodel(True, switches_path=path)
             self.assertTrue(brain.multimodel_enabled(path))
 
-    def test_enabled_reads_corrupt_file_as_on(self):
+    def test_enabled_reads_corrupt_file_as_off(self):
+        # Fail closed: damage must never resurrect a switch
+        # the owner turned off (OFF means cannot use).
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "switches.json"
             path.write_text("{not json")
-            self.assertTrue(brain.multimodel_enabled(path))
+            self.assertFalse(brain.multimodel_enabled(path))
 
 
 class StatusViewTestCase(unittest.TestCase):
@@ -637,8 +643,8 @@ class StatusViewTestCase(unittest.TestCase):
         self.assertEqual(rep["mode"], "sequential")
 
     def test_multimodel_status_with_no_models_is_plain(self):
-        empty = Path(self.tmp.name) / "empty-models"
-        empty.mkdir()
+        empty = Path(self.tmp.name) / "elsewhere" / "empty-models"
+        empty.mkdir(parents=True)
         st = brain.multimodel_status(models_dir=empty)
         rep = st["representative_pair"]
         self.assertIsNone(rep["primary_model"])

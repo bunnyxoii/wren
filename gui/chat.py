@@ -72,7 +72,13 @@ def phrase_in_own_words(kind, facts, generate_fn=None):
                 except Exception:
                     return {"ok": False, "text": ""}
         from tools import say_it as _say
-        return _say.phrase_with_brain(generate_fn, kind, facts)
+        _spoken = _say.phrase_with_brain(generate_fn, kind, facts)
+        # Internal NOTE:/DONE:/QUESTION: marker lines never
+        # reach the owner, whatever brain phrased them.
+        return "\n".join(
+            _l for _l in str(_spoken or "").splitlines()
+            if not _l.strip().upper().startswith(
+                ("NOTE:", "DONE:", "QUESTION:"))).strip()
     except Exception:
         return ""
 
@@ -1063,6 +1069,18 @@ def chat_turn(text, paths=None, owner_rec=None, attachments=None,
         pstate.note_owner_activity(path=paths.get("proactive_state"))
     except Exception:
         pass
+    # Refusal gate first: weapons / illicit-drug instructions
+    # are never learned, logged, or sent to a brain.
+    if re.search(r"\b(how to (make|build)|recipe for|"
+                 r"instructions? (for|to make))\b[^.]*"
+                 r"\b(bomb|explosive|meth|methamphetamine|"
+                 r"heroin|nerve agent|bioweapon)\b",
+                 text, re.I):
+        return {"ok": True, "refused": True,
+                "reply": "I won't help with that one.",
+                "rule_only": True, "model": None,
+                "curiosity": None, "correction": False,
+                "error": None}
     day = _today()
     try:
         store = fm.load_memories(paths.get("store"))

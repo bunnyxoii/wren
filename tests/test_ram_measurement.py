@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 from unittest import mock
 
-from fake_gguf import FAKE_SIZES, make_fake_gguf
+from fake_gguf import FAKE_SIZES, make_fake_gguf, write_user_picks
 
 from tools import brain, gen_slots, image_gen, music_gen, runner
 
@@ -348,6 +348,7 @@ def test_brain_still_routes_with_unknown_ram(tmp_path, monkeypatch):
     models.mkdir()
     make_fake_gguf(models / "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf",
                    FAKE_SIZES["Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf"])
+    write_user_picks(models)  # user picked it (V40.32)
     monkeypatch.setattr(brain, "system_ram_gb", lambda: None)
     route = brain.route("chat", models)
     assert route["model"] == "dolphin-3b"

@@ -96,9 +96,13 @@ def test_no_new_switch():
     # SWITCHES 64 / _DEFAULTS 70 / main _DEFAULT_SWITCHES 69.
     # V40.20 adds two switches (keep_thinking, voice_native):
     # SWITCHES 66 / _DEFAULTS 72 / main _DEFAULT_SWITCHES 71.
+    # V40.50: multimodel was in the GUI defaults but missing
+    # from main's — drift fixed, counts agree at 73.
     assert len(switches_info.SWITCHES) == 67
-    assert len(switches_info._DEFAULTS) == 72
-    assert len(mainmod._DEFAULT_SWITCHES) == 72
+    assert len(switches_info._DEFAULTS) == 73
+    assert len(mainmod._DEFAULT_SWITCHES) == 73
+    assert set(switches_info._DEFAULTS) == set(
+        mainmod._DEFAULT_SWITCHES)
 
 
 def test_flip_to_realtime_bundles_what_it_needs(tmp_path):
